@@ -1,86 +1,19 @@
 namespace gallery
 
-@derive(Copy, Eq)
-pub enum Msg { Bars, Labels, Highlight, Reset }
-
-@derive(Copy, Eq)
-pub struct State {
-    bars: bool = true
-    labels: bool = true
-    highlight: bool = false
-}
-
-pub fn State.update(mut s: State, msg: Msg) {
-    match msg {
-        .Bars => s.bars = !s.bars
-        .Labels => s.labels = !s.labels
-        .Highlight => s.highlight = !s.highlight
-        .Reset => s = State {}
-    }
-}
-
-fn chart(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
-    let panel = v.style(ui.Style { bg: .Some(plasma.ink(p.surface)), radius: 14.0, pad: ui.Insets.xy(18.0, 14.0) })
-    let title = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD), color: .Some(plasma.ink(p.text)) })
-    let muted = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(plasma.ink(p.muted)) })
-    v.col("preview", ui.Box { style: panel, gap: 12.0 }) { mut v =>
-        v.row("head", ui.Box { align: .Center }) { mut v =>
-            v.text("label", "Activity", title)
-            v.space()
-            plasma.status(mut v, "mode", if s.bars { "Bars" } else { "Dots" }, 0x77e0c0)
-        }
-        v.canvas("plot", ui.Size { w: 408.0, h: 78.0 }) { mut c, _ =>
-            let values = [15u32,23,18,29,38,25,47,34,28,51,37,43,62,46,32,27,43,56,65,48,53,37,66,55]
-            for i in 0..24u64 {
-                let x = 8.0 + 17.0 * i.to_f32()
-                let y = 72.0 - values[i].to_f32()
-                let color = if s.highlight && values[i] >= 50 { 0x77e0c0 } else { p.accent }
-                c.line(ui.canvas.Pt.new(x,y), ui.canvas.Pt.new(x,if s.bars { 72.0 } else { y+0.1 }),
-                    ui.canvas.StrokeStyle { width: 9.0, ink: plasma.ink(color), caps: ui.CAP_ROUND })
-            }
-        }
-        v.row("axis", ui.Box { h: .Fixed(16.0) }) { mut v =>
-            if s.labels {
-                v.text("a","12 am",muted)
-                v.space()
-                v.text("b","Noon",muted)
-                v.space()
-                v.text("c","11 pm",muted)
-            }
-        }
-    }
-}
-
-fn draw(s: State, mut v: ui.View<Msg>) {
-    let p = plasma.Palette {}
-    let root = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), pad: ui.Insets.all(24.0) })
-    let title = v.style(ui.Style { font: ui.Font.sized(24.0, ui.FACE_BOLD), color: .Some(plasma.ink(p.text)) })
-    let caption = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: .Some(plasma.ink(p.muted)) })
-    v.col("gallery", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
-        v.row("heading", ui.Box { align: .Center }) { mut v =>
-            v.text("title","Plasma UI",title)
-            v.space()
-            v.text("caption","Component gallery",caption)
-        }
-        chart(s,mut v,p)
-        v.col("controls", ui.Box { gap: 8.0 }) { mut v =>
-            plasma.setting(mut v,"bars","Show bars",s.bars,p,.Bars)
-            plasma.setting(mut v,"labels","Show time labels",s.labels,p,.Labels)
-            plasma.setting(mut v,"highlight","Highlight peaks",s.highlight,p,.Highlight)
-        }
-        v.row("footer", ui.Box { align: .Center }) { mut v =>
-            v.text("hint","Tab to focus, Space to toggle",caption)
-            v.space()
-            ui.kit.button(mut v,"reset","Reset",ui.kit.ButtonStyle { radius: 8.0 },.Dark,.Reset)
-        }
-    }
-}
-
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    s.update(msg)
+    s.update(move msg)
     move cmds
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost } { ui.run("Plasma UI", 492.0, 508.0, State {}, draw, on) }
+    provide { ui.WindowHost } {
+        let window = ui.Window.open(820.0,508.0,"Plasma UI",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let _ = window.set_min_size(770.0,490.0)
+        let scene = ui.Scene.new<Msg>(820.0,508.0)
+        let state = State {}
+        window.run_with(mut scene,mut state,50,draw,on)
+    }
+    0
 }

@@ -1,0 +1,68 @@
+namespace gallery
+
+priv fn example_code(page: u64) -> str {
+    match page {
+        1 => "plasma.button(mut v, \"add\", \"Add item\", .Primary, p, .Click)"
+        2 => "plasma.checkbox(mut v, \"hidden\", \"Show hidden files\",\n    s.checked, p, .Check)"
+        3 => "plasma.choice(mut v, \"layout\", [\"List\", \"Grid\"],\n    s.second, p, { x => .Pick(x) })"
+        4 => "plasma.setting_row(mut v, \"save\", \"Auto save\",\n    \"Save changes when the editor loses focus.\",\n    s.enabled, 64.0, p, .Flip)"
+        5 => "let style = plasma.field_style(mut v, p)\nv.field(\"name\", \"File name\", s.value,\n    ui.FieldSpec { h: .Fixed(29.0), style },\n    { move t => .Edit(move t) })"
+        _ => "plasma.status(mut v, \"state\", \"Connected\", 0x91d7ba)"
+    }
+}
+
+priv fn current(s: State) -> str {
+    match s.page {
+        1 => "Items: ${s.clicks}"
+        2 => if s.checked { "Hidden files visible" } else { "Hidden files excluded" }
+        3 => if s.second { "Grid view" } else { "List view" }
+        4 => if s.enabled { "Auto save on" } else { "Auto save off" }
+        5 => if s.value.trim().len == 0 { "Enter a file name" } else { "${s.value.len} bytes" }
+        _ => match s.phase { 0 => "Connected", 1 => "Connecting", _ => "Disconnected" }
+    }
+}
+
+fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let label = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
+    let note = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.text)
+    let code = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: 5.0, pad: ui.Insets.all(14.0) })
+    v.row("preview",ui.Box { h: .Fixed(54.0), align: .Center }) { mut v =>
+        v.text("heading","Preview",label)
+        v.space()
+        v.text("value",current(s),note)
+    }
+    plasma.rule(mut v,"preview-line",p)
+    v.row("sample",ui.Box { h: .Fixed(if s.compact { 72.0 } else { 96.0 }), gap: 10.0, align: .Center }) { mut v =>
+        match s.page {
+            1 => {
+                plasma.button(mut v,"add","Add item",.Primary,p,.Click)
+                plasma.button(mut v,"clear","Clear",.Normal,p,.Clear)
+            }
+            2 => plasma.checkbox(mut v,"hidden","Show hidden files",s.checked,p,.Check)
+            3 => plasma.choice(mut v,"layout",["List","Grid"],s.second,p,{ x => .Pick(x) })
+            4 => plasma.setting_row(mut v,"save","Auto save",if s.hints { "Save changes when the editor loses focus." } else { "" },s.enabled,64.0,p,.Flip)
+            5 => {
+                v.text("title","File name",label)
+                let style = plasma.field_style(mut v,p)
+                v.field("name","File name",s.value,ui.FieldSpec { h: .Fixed(29.0), style },{ move t => .Edit(move t) })
+            }
+            _ => {
+                let color = match s.phase { 0 => s.color(2), 1 => s.color(3), _ => p.muted }
+                plasma.status(mut v,"state",current(s),color)
+                v.space()
+                plasma.button(mut v,"cycle","Next state",.Normal,p,.Cycle)
+            }
+        }
+    }
+    plasma.rule(mut v,"usage-line",p)
+    v.row("source",ui.Box { h: .Fixed(54.0),align: .Center }) { mut v =>
+        v.text("title","Usage",label)
+        v.space()
+        v.text("language","Blood",note)
+    }
+    v.col("snippet",ui.Box { style: code, gap: 4.0 }) { mut v =>
+        let lines = std.text.lines(example_code(s.page))
+        for i in 0..lines.len() { v.text("line${i}",lines[i],mono) }
+    }
+}

@@ -1,59 +1,136 @@
 namespace plasma
 
-/// All colors are opaque sRGB. Pass a custom palette to match the host app.
 @derive(Copy)
 pub struct Palette {
-    background: u32 = 0x111119
-    surface: u32 = 0x1d1d2a
-    hover: u32 = 0x29283b
-    text: u32 = 0xf4f2fd
-    muted: u32 = 0xacaac0
-    accent: u32 = 0xbca6ff
-    track: u32 = 0x53536b
-    thumb: u32 = 0xffffff
-    active_thumb: u32 = 0x24194a
+    background: u32 = 0x0f0f10
+    surface: u32 = 0x19191b
+    control: u32 = 0x222225
+    hover: u32 = 0x28282c
+    border: u32 = 0x2a2a2d
+    outline: u32 = 0x39393e
+    text: u32 = 0xececef
+    muted: u32 = 0xa4a4ac
+    accent: u32 = 0xa99cf4
+    track: u32 = 0x454549
+    thumb: u32 = 0x0b0b0c
+    active_thumb: u32 = 0x16121f
+}
+
+pub fn Palette.light() -> Palette {
+    Palette { background: 0xf1f2f4, surface: 0xffffff, control: 0xeceef1, hover: 0xe0e2e7,
+        border: 0xe1e3e7, outline: 0xcaced6, text: 0x17181c, muted: 0x5b606a, accent: 0x6a55d8,
+        track: 0xb7bac3, thumb: 0xffffff, active_thumb: 0xffffff }
 }
 
 pub fn ink(color: u32) -> ui.Color { ui.Color.from_rgb(color, 1.0) }
 
-/// A single focusable control. The caller owns the boolean and chooses the message.
-pub fn setting<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, palette: Palette, move msg: Msg) {
-    let action = v.style(ui.Style {
-        bg: .Some(ink(palette.surface)), hover_bg: .Some(ink(palette.hover)),
-        pressed_bg: .Some(ink(palette.hover)), color: .Some(ink(palette.text)),
-        font: ui.Font.sized(15.0, ui.FACE_MEDIUM), radius: 11.0,
-        pad: ui.Insets { left: 18.0, right: 78.0, top: 17.0, bottom: 17.0 }
+pub fn type_style<Msg>(mut v: ui.View<Msg>, size: f32, face: u8, color: u32) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size,face), color: .Some(ink(color)) })
+}
+
+pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
+    let style = v.style(ui.Style { bg: .Some(ink(p.border)) })
+    v.rect(key,ui.Box { h: .Fixed(1.0), style })
+}
+
+@derive(Copy)
+pub enum Action { Primary, Normal, Quiet, Danger }
+
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: Action, p: Palette, move msg: Msg) {
+    let fill = match kind { .Primary => p.accent, .Danger => 0xc44053, .Normal => p.control, .Quiet => p.surface }
+    let fg = match kind { .Primary => p.active_thumb, .Danger => 0xffffff, _ => p.text }
+    let style = v.style(ui.Style {
+        bg: .Some(ink(fill)), color: .Some(ink(fg)), radius: 5.0,
+        border: .Some(ink(p.outline)), border_w: if kind is .Normal { 1.0 } else { 0.0 },
+        hover_bg: .Some(if kind is .Normal || kind is .Quiet { ink(p.hover) } else { ui.Color.over_srgb(ink(fill),ink(fg),0.1) }),
+        font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center), pad: ui.Insets.xy(10.0,5.0)
     })
-    v.stack(key, ui.Box { h: .Fixed(54.0) }) { mut v =>
+    v.button_box(key,label,.Hug,.Fixed(27.0),style,move msg)
+}
+
+/// Two mutually exclusive options. Both are keyboard accessible.
+pub fn choice<Msg>(mut v: ui.View<Msg>, key: str, labels: [str;2], second: bool, p: Palette, pick: |bool| -> Msg) {
+    let rail = v.style(ui.Style { bg: .Some(ink(p.control)), pad: ui.Insets.all(2.0), radius: 6.0 })
+    v.row(key,ui.Box { style: rail, w: .Hug, gap: 1.0 }) { mut v =>
+        for i in 0..2u64 {
+            let selected = second == (i == 1)
+            let st = v.style(ui.Style {
+                font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center), pad: ui.Insets.xy(12.0,4.0), radius: 4.0,
+                bg: .Some(ink(if selected { p.accent } else { p.control })),
+                hover_bg: .Some(ink(if selected { p.accent } else { p.hover })),
+                color: .Some(ink(if selected { p.active_thumb } else { p.muted }))
+            })
+            v.button_box("opt${i}",labels[i],.Hug,.Fixed(25.0),st,pick(i == 1))
+            v.describe(if selected { ui.SELECTED } else { ui.SELECTABLE }, labels[i])
+        }
+    }
+}
+
+pub fn field_style<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), pad: ui.Insets.xy(8.0,3.0),
+        font: ui.Font.sized(12.0,ui.FACE_REGULAR), radius: 5.0, border_w: 1.0, border: .Some(ink(p.outline)),
+        pressed_border: .Some(ink(p.accent)), caret_ink: .Some(ink(p.text)) })
+}
+
+pub fn setting<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, p: Palette, move msg: Msg) {
+    setting_row(mut v,key,label,"",checked,42.0,p,move msg)
+}
+
+/// Label and switch form a single focus target with a shared checked state.
+pub fn setting_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, detail: str, checked: bool, height: f32, p: Palette, move msg: Msg) {
+    let top = (height - if detail.len == 0 { 18.0 } else { 38.0 }) * 0.5
+    let action = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), hover_bg: .Some(ink(p.control)),
+        font: ui.Font.sized(13.0,ui.FACE_MEDIUM), pad: ui.Insets { top, right: 54.0 }, radius: 3.0 })
+    let secondary = type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    v.stack(key,ui.Box { h: .Fixed(height) }) { mut v =>
         let owner = v.scope_id().child("control")
-        v.button_box("control", label, .Fill, .Fill, action, move msg)
+        v.button_box("control",label,.Fill,.Fill,action,move msg)
         v.describe_switch(checked)
-        v.row("indicator", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { right: 18.0 } }) { mut v =>
+        v.row("indicator",ui.Box { h: .Fill, align: .Center }) { mut v =>
             v.decorative()
-            v.space()
-            let rail = v.style(ui.Style {
-                corners: .Capsule, focus_for: owner,
-                bg: .Some(ink(if checked { palette.accent } else { palette.track }))
-            })
-            let knob = v.style(ui.Style {
-                corners: .Circle, bg: .Some(ink(if checked { palette.active_thumb } else { palette.thumb }))
-            })
-            v.row("rail", ui.Box { w: .Fixed(40.0), h: .Fixed(22.0), style: rail,
-                pad: ui.Insets.all(3.0), align: .Center }) { mut v =>
+            if detail.len > 0 {
+                v.col("copy",ui.Box { w: .Fill, pad: ui.Insets { top: 21.0 } }) { mut v => v.text("detail",detail,secondary) }
+            } else { v.space() }
+            let rail = v.style(ui.Style { corners: .Capsule, focus_for: owner,
+                bg: .Some(ink(if checked { p.accent } else { p.track })) })
+            let knob = v.style(ui.Style { corners: .Circle, bg: .Some(ink(if checked { p.active_thumb } else { p.thumb })) })
+            v.row("rail",ui.Box { w: .Fixed(35.0), h: .Fixed(20.0), style: rail,
+                pad: ui.Insets.all(2.0), align: .Center }) { mut v =>
                 if checked { v.space() }
-                v.col("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: knob }) { mut _v => () }
+                v.rect("knob",ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: knob })
             }
         }
     }
 }
 
-/// A text label with a colored dot. Include the status in the label for nonvisual readers.
 pub fn status<Msg>(mut v: ui.View<Msg>, key: str, label: str, color: u32) {
-    let chip = v.style(ui.Style { bg: .Some(ink(color).with_alpha(0.12)), pad: ui.Insets.xy(10.0, 5.0), corners: .Capsule })
     let dot = v.style(ui.Style { bg: .Some(ink(color)), corners: .Circle })
-    let text = v.style(ui.Style { color: .Some(ink(color)), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
-    v.row(key, ui.Box { w: .Hug, style: chip, align: .Center, gap: 7.0 }) { mut v =>
-        v.col("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: dot }) { mut _v => () }
-        v.text("label", label, text)
+    let text = type_style(mut v,12.0,ui.FACE_MEDIUM,color)
+    v.row(key,ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v =>
+        v.rect("dot",ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: dot })
+        v.text("label",label,text)
+    }
+}
+
+pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, p: Palette, move msg: Msg) {
+    let action = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ink(p.text)),
+        font: ui.Font.sized(13.0,ui.FACE_MEDIUM), pad: ui.Insets { left: 24.0, top: 4.0 } })
+    let mark = v.style(ui.Style { bg: .Some(ink(if checked { p.accent } else { p.background })),
+        radius: 4.0, border_w: 1.0, border: .Some(ink(if checked { p.accent } else { p.muted })) })
+    v.stack(key,ui.Box { h: .Fixed(28.0) }) { mut v =>
+        v.button_box("control",label,.Fill,.Fill,action,move msg)
+        v.describe(if checked { ui.CHECKED } else { 0u8 },label)
+        v.row("indicator",ui.Box { h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            v.row("box",ui.Box { w: .Fixed(16.0),h: .Fixed(16.0),style: mark,align: .Center,justify: .Center }) { mut v =>
+                if checked {
+                    v.canvas("check",ui.Size { w: 12.0,h: 12.0 }) { mut c,_ =>
+                        let pen = ui.canvas.StrokeStyle { width: 1.6, ink: ink(p.active_thumb), caps: ui.CAP_ROUND }
+                        c.line(ui.canvas.Pt.new(1.5,6.0),ui.canvas.Pt.new(4.5,9.0),pen)
+                        c.line(ui.canvas.Pt.new(4.5,9.0),ui.canvas.Pt.new(10.5,3.0),pen)
+                    }
+                }
+            }
+        }
     }
 }

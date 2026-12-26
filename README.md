@@ -4,11 +4,11 @@ A small native desktop component library for [Blood](https://github.com/anomalyc
 
 [**Browse the components**](plasma/controls.blood) · [**Explore the gallery source**](gallery/main.blood)
 
-![Plasma UI on Linux showing a bar chart with highlighted peaks, three settings and a reset button](docs/gallery.png)
+![Plasma UI on Linux with a searchable sidebar and a live Appearance pane](docs/gallery.png)
 
 ## Try the gallery
 
-Use the switches to change the plot, hide the time labels or highlight peaks. Press Tab to focus a control and Space to activate it. Reset restores the defaults.
+Open **Appearance** to change the theme, accent, density, sidebar icons, status bar and setting descriptions. The changes apply across the gallery until you close it. Filter components in the sidebar, try a control and see the Blood code behind it. **Reset** restores just the current page.
 
 The gallery is experimental and has been tested on Linux x86-64 with Blood 0.0.23. You need Bash, Git, the [Blood compiler](https://github.com/anomalyco/blood/releases/tag/v0.0.23) and the [native UI dependencies](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/ui/README.md#add-it-to-a-project), including wgpu-native v29 and a Vulkan driver.
 
@@ -19,7 +19,9 @@ git clone --depth 1 --branch v0.0.23 https://github.com/anomalyco/blood.git buil
 ./run.sh
 ```
 
-If you already have the Blood 0.0.23 source, skip the second clone and set `BLOOD_SOURCE` to its root directory. For a custom wgpu-native installation, follow [Blood’s Clang wrapper instructions](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/ui/README.md#linux-install-wgpu-native-outside-the-system-search-paths) and export `BLOOD_CC` before running the gallery.
+If you already have Blood 0.0.23 sources, set `BLOOD_SOURCE` to their root directory or link that directory to `build/blood` instead of cloning again. For wgpu-native outside system directories, link its installation directory to `build/wgpu-native` so the launcher can find `include/webgpu/webgpu.h` and `lib/libwgpu_native.so`. Alternatively, export `BLOOD_CC` with your [Clang wrapper](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/ui/README.md#linux-install-wgpu-native-outside-the-system-search-paths).
+
+The launcher finds Blood on PATH or in `~/.blood/bin` and reuses the existing binary between edits. Run `./run.sh --rebuild` after changing toolchains, dependencies or native libraries. On Wayland, `PLASMA_BACKEND=x11 ./run.sh` selects XWayland when available.
 
 ### Why a source checkout?
 
@@ -27,18 +29,23 @@ The compiler can check the locked packages directly. On Linux, Blood 0.0.23 reje
 
 ## Components
 
-- `plasma.setting` makes the entire row a switch with one keyboard focus target. Pass a stable key, its visible label, the current value, a palette and a message.
-- `plasma.status` pairs a colored indicator with a text label.
-- `plasma.Palette` sets the colors for the settings rows. Override individual fields to match your app.
+| Component | API |
+| --- | --- |
+| Push button | `plasma.button` with primary, normal, quiet and danger variants |
+| Checkbox | `plasma.checkbox` |
+| Two-option segmented control | `plasma.choice` |
+| Switch | `plasma.setting` or `plasma.setting_row` for a label with help text |
+| Text field | `plasma.field_style` with Blood's `v.field` |
+| Status indicator | `plasma.status` with a colored dot and label |
 
-Inside a draw function with a view named `v` and a `Msg.Highlight` message, use the setting like this.
+Inside a draw function with a view named `v` and a `Msg.Flip` message, the switch takes its value from application state.
 
 ```blood
 let colors = plasma.Palette { accent: 0x77e0c0 }
-plasma.setting(mut v, "peaks", "Highlight peaks", s.highlight, colors, Msg.Highlight)
+plasma.setting(mut v, "save", "Auto save", s.enabled, colors, Msg.Flip)
 ```
 
-The [gallery](gallery/main.blood) shows how to handle the message and redraw the chart. The chart and its sample data belong to the example.
+See the [live examples](gallery/examples.blood) and [message handlers](gallery/model.blood). The gallery uses a neutral dark palette by default. Start with `plasma.Palette.light()` for a light interface.
 
 ## Development
 

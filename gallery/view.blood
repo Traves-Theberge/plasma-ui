@@ -1,0 +1,136 @@
+namespace gallery
+
+fn navigation(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let logo = plasma.type_style(mut v,14.0,ui.FACE_SEMIBOLD,p.text)
+    let section = plasma.type_style(mut v,11.0,ui.FACE_MEDIUM,p.muted)
+    let label = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let search = plasma.field_style(mut v,p)
+    v.col("sidebar",ui.Box { w: .Fixed(196.0), h: .Fill, pad: ui.Insets.xy(9.0,0.0) }) { mut v =>
+        v.row("brand",ui.Box { h: .Fixed(48.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(6.0,0.0) }) { mut v =>
+            icon(mut v,8,p.accent)
+            v.text("title","Plasma UI",logo)
+        }
+        v.field("query","Filter components",s.query,ui.FieldSpec { h: .Fixed(27.0), style: search },{ move q => .Query(move q) })
+        let found = false
+        for i in 0..7u64 {
+            if i == 0 || i == 1 {
+                if s.query.len == 0 {
+                    v.row("section${i}",ui.Box { h: .Fixed(37.0), align: .Center, pad: ui.Insets { top: 8.0, left: 8.0 } }) { mut v =>
+                        v.text("heading",if i == 0 { "GALLERY" } else { "COMPONENTS" },section)
+                    }
+                } else if i == 0 { v.spacer("gap",.Fill,.Fixed(10.0)) }
+            }
+            if !s.matches(i) { continue }
+            found = true
+            let active = s.page == i
+            let h = if s.compact { 27.0f32 } else { 32.0f32 }
+            let style = v.style(ui.Style {
+                bg: .Some(plasma.ink(if active { p.control } else { p.background })),
+                hover_bg: .Some(plasma.ink(p.hover)), radius: 5.0,
+                font: ui.Font.sized(13.0,ui.FACE_MEDIUM),
+                pad: ui.Insets { left: if s.icons { 33.0 } else { 9.0 }, top: (h-24.0)*0.5 },
+                color: .Some(plasma.ink(if active { p.text } else { p.muted }))
+            })
+            v.stack("tab${i}",ui.Box { h: .Fixed(h) }) { mut v =>
+                v.button_box("target",title(i),.Fill,.Fill,style,.Page(i))
+                v.describe(if active { ui.SELECTED } else { ui.SELECTABLE },title(i))
+                if s.icons {
+                    v.row("glyph",ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(9.0,0.0) }) { mut v =>
+                        v.decorative()
+                        icon(mut v,i,if active { p.accent } else { p.muted })
+                    }
+                }
+            }
+        }
+        if !found { v.text("empty","No matches",label) }
+    }
+}
+
+fn copy(mut v: ui.View<Msg>, p: plasma.Palette, label: str, detail: str) {
+    let name = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
+    let description = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    v.col("copy",ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+        v.text("label",label,name)
+        if detail.len > 0 { v.text("hint",detail,description) }
+    }
+}
+
+fn swatches(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let names = ["Lilac","Blue","Mint","Amber","Rose"]
+    for i in 0..5u64 {
+        let active = i == s.accent
+        let color = s.color(i)
+        let style = v.style(ui.Style { bg: .Some(plasma.ink(color)), color: .Some(ui.Color.clear()),
+            corners: .Circle, radius: 10.0, border_w: 1.0, border: .Some(plasma.ink(color)),
+            hover_border: .Some(plasma.ink(p.text)), pad: ui.Insets.zero() })
+        v.stack("color${i}",ui.Box { w: .Fixed(20.0),h: .Fixed(20.0) }) { mut v =>
+            v.button_box("pick",names[i],.Fill,.Fill,style,.Accent(i))
+            v.describe(if active { ui.SELECTED } else { ui.SELECTABLE },names[i])
+            if active {
+                v.row("check",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.decorative()
+                    v.canvas("tick",ui.Size { w: 16.0,h: 16.0 }) { mut c,_ => tick(mut c,p.active_thumb) }
+                }
+            }
+        }
+    }
+}
+
+fn appearance(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let h = if !s.hints { 44.0f32 } else if s.compact { 54.0f32 } else { 68.0f32 }
+    v.row("theme",ui.Box { h: .Fixed(h), align: .Center,gap: 8.0 }) { mut v =>
+        copy(mut v,p,"Theme",if s.hints { "Choose a light or dark workspace." } else { "" })
+        plasma.choice(mut v,"mode",["Dark","Light"],s.light,p,{ x => .Light(x) })
+    }
+    plasma.rule(mut v,"line1",p)
+    v.row("accent",ui.Box { h: .Fixed(h),align: .Center,gap: 10.0 }) { mut v =>
+        copy(mut v,p,"Accent color",if s.hints { "Used for selections, switches and primary actions." } else { "" })
+        swatches(s,mut v,p)
+    }
+    plasma.rule(mut v,"line2",p)
+    v.row("density",ui.Box { h: .Fixed(h),align: .Center,gap: 8.0 }) { mut v =>
+        copy(mut v,p,"Density",if s.hints { "Adjust the spacing between rows." } else { "" })
+        plasma.choice(mut v,"spacing",["Default","Compact"],s.compact,p,{ x => .Compact(x) })
+    }
+    plasma.rule(mut v,"line3",p)
+    plasma.setting_row(mut v,"icons","Sidebar icons",if s.hints { "Show an icon beside each component." } else { "" },s.icons,h,p,.Icons)
+    plasma.rule(mut v,"line4",p)
+    plasma.setting_row(mut v,"footer","Status bar",if s.hints { "Show version information at the bottom of the window." } else { "" },s.footer,h,p,.Footer)
+    plasma.rule(mut v,"line5",p)
+    plasma.setting_row(mut v,"hints","Setting descriptions",if s.hints { "Show a short explanation under each setting." } else { "" },s.hints,h,p,.Hints)
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = s.palette()
+    let root = v.style(ui.Style { bg: .Some(plasma.ink(p.background)) })
+    let panel = v.style(ui.Style { bg: .Some(plasma.ink(p.surface)) })
+    let line = v.style(ui.Style { bg: .Some(plasma.ink(p.border)) })
+    let title_style = plasma.type_style(mut v,15.0,ui.FACE_SEMIBOLD,p.text)
+    let footer = plasma.type_style(mut v,11.0,ui.FACE_REGULAR,p.muted)
+    v.col("root",ui.Box { h: .Fill,style: root }) { mut v =>
+        v.row("workspace",ui.Box { h: .Fill }) { mut v =>
+            navigation(s,mut v,p)
+            v.rect("split",ui.Box { w: .Fixed(1.0),h: .Fill,style: line })
+            v.col("pane",ui.Box { h: .Fill,w: .Fill,style: panel }) { mut v =>
+                v.row("header",ui.Box { h: .Fixed(48.0),pad: ui.Insets.xy(20.0,0.0),align: .Center }) { mut v =>
+                    v.text("title",title(s.page),title_style)
+                    v.describe_heading()
+                    v.space()
+                    plasma.button(mut v,"reset","Reset",.Normal,p,.Reset)
+                }
+                plasma.rule(mut v,"header-line",p)
+                v.col("body${s.page}",ui.Box { w: .Fill,h: .Fill,pad: ui.Insets.xy(20.0,1.0) }) { mut v =>
+                    if s.page == 0 { appearance(s,mut v,p) } else { examples(s,mut v,p) }
+                }
+            }
+        }
+        if s.footer {
+            plasma.rule(mut v,"foot-line",p)
+            v.row("status",ui.Box { h: .Fixed(26.0),pad: ui.Insets.xy(14.0,0.0),align: .Center }) { mut v =>
+                v.text("version","Plasma UI  0.1.0",footer)
+                v.space()
+                v.text("toolchain","Blood 0.0.23",footer)
+            }
+        }
+    }
+}

@@ -1,22 +1,56 @@
 namespace gallery.tests
 
-test "each switch changes only its own setting" {
+test "switching pages preserves changes and reset is scoped to the current page" {
     let s = gallery.State {}
-    s.update(.Bars)
-    assert !s.bars && s.labels && !s.highlight
-    s.update(.Labels)
-    assert !s.bars && !s.labels && !s.highlight
-    s.update(.Highlight)
-    assert !s.bars && !s.labels && s.highlight
+    s.update(.Light(true))
+    s.update(.Page(1))
+    s.update(.Click)
+    s.update(.Reset)
+    assert s.light && s.clicks == 0 && s.page == 1
+    s.update(.Page(0))
     s.update(.Reset)
     assert s == gallery.State {}
 }
 
-test "toggling any switch twice restores the preview" {
+test "navigation filter matches a substring regardless of case" {
     let s = gallery.State {}
-    for msg in [gallery.Msg.Bars, .Labels, .Highlight] {
-        s.update(msg)
-        s.update(msg)
-        assert s == gallery.State {}
-    }
+    assert s.matches(0)
+    s.update(.Query(" FIELD "))
+    assert s.matches(5) && !s.matches(4)
+}
+
+test "accent and theme affect colors independently" {
+    let s = gallery.State {}
+    let initial = s.palette().accent
+    s.update(.Accent(2))
+    assert s.palette().accent != initial
+    let dark = s.palette().accent
+    s.update(.Light(true))
+    assert s.palette().accent != dark && s.palette().accent == s.color(2)
+}
+
+test "example controls retain independent state" {
+    let s = gallery.State {}
+    s.update(.Click)
+    s.update(.Check)
+    s.update(.Pick(true))
+    s.update(.Flip)
+    s.update(.Edit("sample.blood"))
+    s.update(.Cycle)
+    assert s.clicks == 1 && !s.checked && s.second && !s.enabled
+    assert s.value == "sample.blood" && s.phase == 1
+    s.update(.Page(5))
+    s.update(.Reset)
+    assert s.value == "Untitled" && s.clicks == 1 && s.phase == 1
+}
+
+test "appearance reset restores hidden controls and density" {
+    let s = gallery.State {}
+    s.update(.Compact(true))
+    s.update(.Hints)
+    s.update(.Icons)
+    s.update(.Footer)
+    s.update(.Accent(4))
+    s.update(.Reset)
+    assert s == gallery.State {}
 }
