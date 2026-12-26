@@ -1,0 +1,59 @@
+namespace plasma
+
+/// All colors are opaque sRGB. Pass a custom palette to match the host app.
+@derive(Copy)
+pub struct Palette {
+    background: u32 = 0x111119
+    surface: u32 = 0x1d1d2a
+    hover: u32 = 0x29283b
+    text: u32 = 0xf4f2fd
+    muted: u32 = 0xacaac0
+    accent: u32 = 0xbca6ff
+    track: u32 = 0x53536b
+    thumb: u32 = 0xffffff
+    active_thumb: u32 = 0x24194a
+}
+
+pub fn ink(color: u32) -> ui.Color { ui.Color.from_rgb(color, 1.0) }
+
+/// A single focusable control. The caller owns the boolean and chooses the message.
+pub fn setting<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, palette: Palette, move msg: Msg) {
+    let action = v.style(ui.Style {
+        bg: .Some(ink(palette.surface)), hover_bg: .Some(ink(palette.hover)),
+        pressed_bg: .Some(ink(palette.hover)), color: .Some(ink(palette.text)),
+        font: ui.Font.sized(15.0, ui.FACE_MEDIUM), radius: 11.0,
+        pad: ui.Insets { left: 18.0, right: 78.0, top: 17.0, bottom: 17.0 }
+    })
+    v.stack(key, ui.Box { h: .Fixed(54.0) }) { mut v =>
+        let owner = v.scope_id().child("control")
+        v.button_box("control", label, .Fill, .Fill, action, move msg)
+        v.describe_switch(checked)
+        v.row("indicator", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { right: 18.0 } }) { mut v =>
+            v.decorative()
+            v.space()
+            let rail = v.style(ui.Style {
+                corners: .Capsule, focus_for: owner,
+                bg: .Some(ink(if checked { palette.accent } else { palette.track }))
+            })
+            let knob = v.style(ui.Style {
+                corners: .Circle, bg: .Some(ink(if checked { palette.active_thumb } else { palette.thumb }))
+            })
+            v.row("rail", ui.Box { w: .Fixed(40.0), h: .Fixed(22.0), style: rail,
+                pad: ui.Insets.all(3.0), align: .Center }) { mut v =>
+                if checked { v.space() }
+                v.col("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: knob }) { mut _v => () }
+            }
+        }
+    }
+}
+
+/// A text label with a colored dot. Include the status in the label for nonvisual readers.
+pub fn status<Msg>(mut v: ui.View<Msg>, key: str, label: str, color: u32) {
+    let chip = v.style(ui.Style { bg: .Some(ink(color).with_alpha(0.12)), pad: ui.Insets.xy(10.0, 5.0), corners: .Capsule })
+    let dot = v.style(ui.Style { bg: .Some(ink(color)), corners: .Circle })
+    let text = v.style(ui.Style { color: .Some(ink(color)), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
+    v.row(key, ui.Box { w: .Hug, style: chip, align: .Center, gap: 7.0 }) { mut v =>
+        v.col("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: dot }) { mut _v => () }
+        v.text("label", label, text)
+    }
+}

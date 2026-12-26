@@ -1,0 +1,22 @@
+namespace gallery.tests
+
+test "each switch changes only its own setting" {
+    let s = gallery.State {}
+    s.update(.Bars)
+    assert !s.bars && s.labels && !s.highlight
+    s.update(.Labels)
+    assert !s.bars && !s.labels && !s.highlight
+    s.update(.Highlight)
+    assert !s.bars && !s.labels && s.highlight
+    s.update(.Reset)
+    assert s == gallery.State {}
+}
+
+test "toggling any switch twice restores the preview" {
+    let s = gallery.State {}
+    for msg in [gallery.Msg.Bars, .Labels, .Highlight] {
+        s.update(msg)
+        s.update(msg)
+        assert s == gallery.State {}
+    }
+}
