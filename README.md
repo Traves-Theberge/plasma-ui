@@ -2,7 +2,7 @@
 
 A GPUI-style native desktop framework for [Blood](https://github.com/anomalyco/blood). Plasma draws controls into a `ui.View<Msg>` and sends typed messages back to your application. Your application owns the state, window and effects.
 
-**Plasma 0.2.0** · **Blood 0.0.24** · Linux x86-64 · [Windows untested](docs/getting-started.md#prepare-windows) · Experimental
+**Plasma 0.2.0** · **Blood 0.0.24** · Linux x86-64 · [Windows starter app tested](docs/getting-started.md#what-is-proven-on-windows) · Experimental
 
 [Get started](docs/getting-started.md) · [Run the gallery](#build-and-run-the-example) · [Add Plasma to an app](#use-plasma-in-a-blood-package) · [API guide](docs/api.md) · [Screenshots](docs/screenshots/README.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/PARITY.md)
 

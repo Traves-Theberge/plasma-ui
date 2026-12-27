@@ -141,6 +141,55 @@ pub fn Labels.segments<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, labels
     }
 }
 
+/// Focus this ID in response to a pick so arrows move the page and focus together.
+pub fn tab_id(group: ui.Id, index: u64) -> ui.Id { group.child("tab${index}").child("target") }
+
+/// Page tabs on the caller's own background, with a line under the current one.
+/// An out-of-range selection marks no tab. The caller draws the selected page.
+pub fn tabs<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], selected: u64, p: Palette, pick: |u64| -> Msg) {
+    let words = Labels {}
+    words.tabs(mut v,key,labels,selected,p,pick)
+}
+
+pub fn Labels.tabs<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, labels: [str], selected: u64, p: Palette, pick: |u64| -> Msg) {
+    if labels.len() == 0 { return }
+    let last = labels.len()-1
+    let m = p.metrics()
+    let pad = ui.Insets.xy(m.action_pad,p.tokens.type_scale.button_inset(m.control))
+    v.row(key,ui.Box { w: .Hug, gap: p.tokens.space.seam }) { mut v =>
+        for i in 0..labels.len() {
+            let active = selected == i
+            let face = v.style(ui.Style {
+                font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+                pad, radius: p.tokens.corners.control,
+                bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke,
+                pressed_border: .Some(ink(p.focus)), hover_bg: .Some(ink(p.hover)),
+                color: .Some(ink(if active { p.text } else { p.muted }))
+            })
+            v.stack("tab${i}",ui.Box { w: .Hug }) { mut v =>
+                v.button_box("target",labels[i],.Hug,.Fixed(m.control),face,pick(i))
+                target_width(mut v,.Hug)
+                v.describe(if active { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE },"${i+1} ${words.of} ${labels.len()}")
+                if last > 0 {
+                    let prev = if i == 0 { last } else { i-1 }
+                    let next = if i == last { 0 } else { i+1 }
+                    v.on_key(.Left,ui.Mods {},pick(if v.rtl() { next } else { prev }))
+                    v.on_key(.Right,ui.Mods {},pick(if v.rtl() { prev } else { next }))
+                    v.on_key(.Home,ui.Mods {},pick(0))
+                    v.on_key(.End,ui.Mods {},pick(last))
+                }
+                if active {
+                    v.col("mark",ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(m.action_pad,0.0) }) { mut v =>
+                        v.decorative()
+                        let line = v.style(ui.Style { bg: .Some(ink(p.accent)), radius: p.tokens.corners.mark })
+                        v.rect("line",ui.Box { h: .Fixed(2.0), style: line })
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn field_style<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(ink(p.control)), color: .Some(ink(p.text)), pad: ui.Insets.xy(p.metrics().gap,p.metrics().row_pad),
         font: ui.Font.sized(p.tokens.type_scale.body,ui.FACE_REGULAR), radius: p.tokens.corners.control,

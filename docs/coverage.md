@@ -4,7 +4,7 @@ Use this page to decide which controls to take from Plasma, which to take from B
 
 | Plasma source | HAVE | PARTIAL | MISSING | Total |
 | --- | --- | --- | --- | --- |
-| `main` | 25 | 29 | 99 | 153 |
+| `main` | 25 | 30 | 98 | 153 |
 | Earlier revision `83417068f153` | 5 | 37 | 111 | 153 |
 
 - **HAVE** means a public API with documentation, focus and accessibility tests, light and dark captures and native evidence.
@@ -21,6 +21,7 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | Switches and settings rows | `setting`, `setting_row`, `switch_row` | PARTIAL |
 | Checkboxes, including mixed | `checkbox`, `checkbox_with` | PARTIAL |
 | Exclusive choices | `choice`, `segments` | PARTIAL |
+| Page tabs (`main` only) | `tabs` | PARTIAL |
 | Labeled text input with help or error | `field` | PARTIAL |
 | Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |
 | Inline notice | `notice` | PARTIAL |
@@ -37,12 +38,12 @@ This sorts the MISSING rows by whether Blood 0.0.24 or 0.0.25 offers a counterpa
 
 | Source | Earlier revision | `main` |
 | --- | --- | --- |
-| `ui.kit` has a counterpart | 17 | 15 |
+| `ui.kit` has a counterpart | 17 | 14 |
 | `ui.View` has a building block | 7 | 6 |
 | No counterpart identified, so compose or build it | 87 | 78 |
-| **MISSING** | **111** | **99** |
+| **MISSING** | **111** | **98** |
 
-**From `ui.kit`:** accordion, avatar, badge, drawer, empty state, keyboard hint, menu, popover, progress, radio, skeleton, slider, spinner, tabs, toast, toast queue and tooltip. `main` has its own popover and slider.
+**From `ui.kit`:** accordion, avatar, badge, drawer, empty state, keyboard hint, menu, popover, progress, radio, skeleton, slider, spinner, tabs, toast, toast queue and tooltip. `main` has its own popover, slider and tabs.
 
 **From `ui.View`:** springs for motion, `image`, `icon`, `scroll`, virtual `list`, and `editor` for both multiline text and full editing. You supply the styling. `main` has its own motion API. Icon support on Linux was not checked.
 
