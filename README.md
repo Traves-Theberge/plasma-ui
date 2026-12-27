@@ -84,7 +84,7 @@ Dep { name: "plasma", source: .Git {
 Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
 ```
 
-On Linux, opening a window also needs wgpu-native where Blood accepts it. [Get started](docs/getting-started.md) has a complete app, that setup, license status and Blood 0.0.25 results. [Component coverage](docs/coverage.md) lists what Plasma lacks and what Blood already provides.
+On Linux, opening a window also needs wgpu-native where Blood accepts it. [Get started](docs/getting-started.md) has a complete app, that setup and Blood 0.0.25 results. [Component coverage](docs/coverage.md) lists what Plasma lacks and what Blood already provides.
 
 Run `blood pkg lock`, inspect `blood pkg info plasma` and run `blood check`. Keep `package.lock` with the application. Use `blood pkg fetch` on a fresh checkout. Inside this workspace the [gallery manifest](examples/gallery/package.blood) uses `Dep { name: "plasma" }` instead.
 
@@ -144,3 +144,7 @@ blood lint examples/accessible
 The package check needs jq and a matching Blood Git checkout. Add `--native` after the revision to build the resolved package with the Linux staging helper and exercise it on private Xvfb. The [native prerequisites](docs/native.md#repeat-locally) also apply. The optional `./scripts/test-overlay` checks a trusted local Input Overlay checkout using a temporary copy.
 
 Run `flock --close "$HOME/.cache/blood-heavy.lock" ./scripts/test-contracts` for [component comparisons and performance budgets](docs/profiling.md) across the plain and screen-reader galleries. See the [idle audit](docs/idle.md) for the static-scene regression check and the [native probes](docs/native.md) for rendering and accessibility tests. Follow the [project rules](AGENTS.md) for the shared Blood lock and review process. The [screenshot guide](docs/screenshots/README.md) explains how to refresh the gallery captures.
+
+## License
+
+Plasma UI is available under the [MIT License](LICENSE). Blood, wgpu-native and other dependencies have their own licenses.

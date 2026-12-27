@@ -9,7 +9,7 @@ Use this guide to add Plasma to a new Blood app and open a window that shows it 
 | Access | [github.com/joenilan/plasma-ui](https://github.com/joenilan/plasma-ui) is public. Cloning or depending on it needs no invitation or token. |
 | Version | Plasma 0.2.0, following the `main` branch. Update when you choose with `blood pkg update plasma`. |
 | Toolchain | Built for Blood 0.0.24. It also passes the [0.0.25 checks](#blood-0025) below. |
-| License | None has been published. Ask the owner before redistributing Plasma or shipping it in a product. |
+| License | [MIT](../LICENSE). You can use, change, share and sell it, including inside a product. Keep the copyright and permission notice in every copy or substantial portion. It comes with no warranty. Blood, wgpu-native and other dependencies have their own licenses. |
 | Platforms | Linux x86-64 is tested. The app in this guide was [run on one Windows x86-64 machine](#what-is-proven-on-windows). The gallery is Linux only. |
 | Stability | Experimental, with [no compatibility promise](#versions-and-stability). |
 
