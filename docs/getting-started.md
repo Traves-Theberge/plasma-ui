@@ -1,6 +1,6 @@
 # Get started with Plasma
 
-Use this guide to add Plasma to a new Blood app and open a window that shows it beside Blood's own `ui.kit`. The Linux x86-64 steps are tested. The [Windows steps](#prepare-windows) were followed on [one Windows 11 machine](#what-is-proven-on-windows). See [component coverage](coverage.md) for what Plasma includes and what you would build yourself.
+Use this guide to add Plasma to a new Blood app and open a window that shows it beside Blood's own `ui.kit`. The Linux x86-64 steps are tested. The app was also built and run on [one Windows 11 machine](#what-is-proven-on-windows), without using the `winget` and `install.ps1` steps in [Windows setup](#prepare-windows). See [component coverage](coverage.md) for what Plasma includes and what you would build yourself.
 
 ## What you get
 
@@ -190,7 +190,7 @@ The first run lets an agent check rendering without a desktop. Only the second r
 | `toolchain 0.0.24 is not installed` | Another Blood version is running. Repeat [step 2](#prepare-windows). |
 | `native link failed` with `errno 13` | Close the running `demo-app.exe`, then [build again](https://github.com/anomalyco/blood/issues/4298). |
 | `I/O errno 2` during the build | Move the project to a shorter path. |
-| `undefined symbol: __udivti3` | This is a [Blood bug](https://github.com/anomalyco/blood/issues/9582). Add `--opt=2` to the build command. The guide app did not trigger it in the cross-compile check below. |
+| `undefined symbol: __udivti3` | This is a [Blood bug](https://github.com/anomalyco/blood/issues/9582). Add `--opt=2` to the build command. The guide app did not trigger it, either on the Windows machine below or when compiled for Windows from Linux. |
 | `exit 2` and no window | Blood could not open the window. Set `$env:BLOOD_UI_FORCE_WARP = "1"` and run again. If that works, the graphics driver is the likely cause. Clear it with `Remove-Item Env:BLOOD_UI_FORCE_WARP`. |
 
 **To report a failure**, send the first command that failed, its complete output and exit code, and the output of this block. Attach `plasma.png` if it was created. Remove your user name from any paths first.
@@ -215,12 +215,12 @@ Select-String -Path package.lock -Pattern plasma-ui -Context 0,3
 | `blood build` for the app above | Built in 7.0 seconds (one run) |
 | First run, no window | Saved the picture with both columns, `D3D12 + DirectWrite`, `exit 0` |
 | Second run, window | Opened as A/B. The switch, segments and button on each side changed both sides. Closing it gave `exit 0`. |
-| Keyboard | Tab, Space and Right reached and changed the Plasma switch and segments, with visible focus. |
+| Keyboard | Partly checked. Tab moved focus in the left (Plasma) column only, and pressing Space changed nothing on screen. Reaching the `ui.kit` column and operating controls by keyboard are not proven. |
 | Gallery tests, 0.0.24 | 162 run, 162 passed. Two could not link because they call the Linux typesetting code. |
 
 The mouse and keyboard checks posted window messages to the app instead of using the physical devices. The app also builds without loading the Visual Studio environment from step 3 on this machine, where Blood found the Build Tools itself. Blood was unpacked from the release zip after checking its SHA-256, so the `winget` commands and `install.ps1` were not run. Screen readers, IME input, other graphics cards and Windows 10 are untested. wgpu-native was not installed or needed. Blood still calls Windows support experimental.
 
-**The gallery does not work on Windows yet.** It and the accessible example call Linux C code for text, saved preferences and screen readers, with no Windows version. `run.sh` and everything in `scripts/` also need Linux. The [drag example](../examples/drag/) has no Linux-only code and compiled in the same check, but nobody has run it on Windows.
+**The gallery does not work on Windows yet.** It and the accessible example call Linux C code for text, saved preferences and screen readers, with no Windows version. `run.sh` and everything in `scripts/` also need Linux. The [drag example](../examples/drag/) has no Linux-only code and compiled for Windows from Linux, but nobody has linked or run it on Windows.
 
 ### If the window does not open on Linux
 

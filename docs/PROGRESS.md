@@ -59,6 +59,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-27 | Tabs moved from MISSING to PARTIAL with horizontal page tabs. The gallery passed all 164 tests on Linux. The starter app ran on Windows for the first time, on one machine. Mouse clicks worked in both columns. Keyboard activation is not proven. On Windows, 162 gallery tests passed and two could not link the Linux typesetting code. Alert Dialog stays active, and closing it should now give 26 HAVE / 29 PARTIAL / 98 MISSING. | [Tabs](PARITY.md#52-collection-interactions), [Windows run](getting-started.md#what-is-proven-on-windows) |
 | 2026-12-27 | The gallery passed 163 tests. The alert controller rejects stale replies and returns a cancellable ticket. The redraw allocation test caught and verified a fix for string copies. | [Alert Dialog](alert-dialog.md#controller-checks) |
 | 2026-12-27 | Defined the Alert Dialog contract and checked the role and state boundary in the pinned SDK and ATK. | [Alert Dialog](alert-dialog.md#contract) |
 | 2026-12-27 | Verified Dialog and moved to Alert Dialog. The earlier Git package and the local consumer check cover different revisions. | [Release probes](dialog.md#release-probes), [compatibility](dialog.md#compatibility) |
