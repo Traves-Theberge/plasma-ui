@@ -1,5 +1,24 @@
 # Plasma gallery screenshots
 
+## Current gallery
+
+**Measured on 2026-12-26.** These captures show the native Plasma 0.2.0 gallery built with Blood 0.0.24. The private Xvfb display was 1280 × 1024 at 96 dpi and 1× scale. Each window is 820 × 486. The session uses simulated data.
+
+| Example | Dark | Light |
+| --- | --- | --- |
+| Appearance | [![Dark appearance](../gallery.png)](../gallery.png) | [![Light appearance](../gallery-light.png)](../gallery-light.png) |
+| Simulated session | [![Dark session](../overlay.png)](../overlay.png) | [![Light session](../overlay-light.png)](../overlay-light.png) |
+
+Refresh these four files from the repository root with the [native prerequisites](../native.md#repeat-locally). The capture script checks theme and session colors, stops each simulation and closes the window.
+
+```sh
+lock="$HOME/.cache/blood-heavy.lock"
+flock --close "$lock" scripts/native/build plain
+flock --close "$lock" scripts/native/idle/run --gallery build/native/plain --readme docs --seconds 3
+```
+
+## Component checks
+
 See the [before and after accessibility captures](../semantics.md#gallery-captures) for the checkbox, field and status examples in both themes.
 
 The [keyboard navigation captures](../keyboard.md) show manual and automatic activation. The [focus management captures](../management.md) show a disabled trigger and its successor. The [focus trap checks](../focus.md) show the current modal and inline controls in both themes.

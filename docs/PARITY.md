@@ -1,10 +1,10 @@
 # Plasma parity and roadmap
 
-**Definition of done · local Plasma 0.2.0 on Blood 0.0.24 · 2026-12-26**
+**Definition of done · Plasma 0.2.0 on Blood 0.0.24 · 2026-12-26**
 
-**Measured inventory, assessed against source.** 4 HAVE / 38 PARTIAL / 111 MISSING of 153 distinct capabilities. These counts measure scope. Work per capability varies. Existing usable behavior is recorded even where an entire reference family is incomplete.
+**Measured inventory, assessed against source.** 5 HAVE / 37 PARTIAL / 111 MISSING of 153 distinct capabilities. These counts measure scope. Work per capability varies. Existing usable behavior is recorded even where an entire reference family is incomplete.
 
-**Measured change.** Intake was 0 HAVE / 42 PARTIAL / 111 MISSING. [Focus Trap](focus.md) brought the inventory to 1 HAVE / 41 PARTIAL / 111 MISSING. [Focus management](management.md) brought it to 2 HAVE / 40 PARTIAL / 111 MISSING. [Keyboard navigation](keyboard.md) moved from PARTIAL to HAVE. The [accessibility semantics pass](semantics.md) moved the count from 3 HAVE / 39 PARTIAL / 111 MISSING to 4 HAVE / 38 PARTIAL / 111 MISSING. Native screen-reader delivery remains a separate requirement.
+**Measured change.** Intake was 0 HAVE / 42 PARTIAL / 111 MISSING. [Focus Trap](focus.md) brought the inventory to 1 HAVE / 41 PARTIAL / 111 MISSING. [Focus management](management.md) brought it to 2 HAVE / 40 PARTIAL / 111 MISSING. [Keyboard navigation](keyboard.md) moved from PARTIAL to HAVE. The [accessibility semantics pass](semantics.md) moved the count from 3 HAVE / 39 PARTIAL / 111 MISSING to 4 HAVE / 38 PARTIAL / 111 MISSING. Native screen-reader delivery remains a separate requirement. The [Git consumer check](consumer.md#verified-git-dependency) moved Packaging to HAVE, bringing the total to 5 HAVE / 37 PARTIAL / 111 MISSING.
 
 See [current work, milestones and holds](PROGRESS.md). This audit owns each capability and its status. Link the tests, captures and measurements before promoting a row. Run `./scripts/check-parity --update` to refresh both inventories, then `./scripts/check-parity` to verify them. Recheck changed upstream catalogs as a separate revision so scope changes stay visible.
 
@@ -75,7 +75,7 @@ Focus Trap bounds keyboard traversal. Focus management handles entry, return and
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Packaging | F | PARTIAL | Local workspace works. Verify an approved immutable package and clean native consumer builds. |
+| Packaging | F | HAVE | [Verified 0.2.0 Git revision](consumer.md#verified-git-dependency), offline lock, clean build and native gallery run. Linux still uses temporary SDK staging. |
 
 ### 2. Layers, placement and feedback
 

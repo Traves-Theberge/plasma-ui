@@ -4,7 +4,7 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-26** · **1 of 36 milestones complete** · **4 of 153 capabilities verified** · 38 partial · 111 missing
+**Measured on 2026-12-26** · **2 of 36 milestones complete** · **5 of 153 capabilities verified** · 37 partial · 111 missing
 
 **In progress** · [1.2 Accessible controls and screen readers](PARITY.md#12-accessible-controls-and-screen-readers) · 2 of 6 checks complete for Accessibility bridge
 
@@ -27,7 +27,7 @@
 
 ## On hold
 
-No holds are active. The [versioned package](PARITY.md#16-versioned-package) is ready for verification from a clean consumer. The overlay keeps its [existing snapshot](consumer.md#next-pin-for-input-overlay) until a separate migration.
+No holds are active. A clean consumer verified the [Plasma 0.2.0 Git dependency](consumer.md#verified-git-dependency). The overlay keeps its [existing snapshot](consumer.md#next-pin-for-input-overlay) until a separate migration.
 
 ## LinX handoff
 
@@ -47,6 +47,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-26 | Completed versioned packaging. The resolved 0.2.0 library passed the external gallery check and private native run. | [Clean checkout and Git consumer](consumer.md#verified-git-dependency) |
 | 2026-12-26 | Verified one assistive activation before starting XTest. The counter and dialog remained correct after invalid requests. | [AT-SPI action trial](semantics.md#assistive-activation) |
 | 2026-12-26 | Verified the private Linux client could read mixed state, correction and prioritized announcements. The ordinary host remains gated. | [External client](semantics.md#external-client) |
 | 2026-12-26 | Completed Accessibility semantics. All six checks passed, bringing verified coverage from three to four capabilities. | [Gallery, contrast, tests, performance and consumer check](semantics.md) |
@@ -70,7 +71,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 
 | Phase | Milestones done | Verified | Partial | Missing |
 |---|---:|---:|---:|---:|
-| [1. Focus, theme and host contracts](PARITY.md#1-focus-theme-and-host-contracts) | 1/6 | 4/16 | 9 | 3 |
+| [1. Focus, theme and host contracts](PARITY.md#1-focus-theme-and-host-contracts) | 2/6 | 5/16 | 8 | 3 |
 | [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 0/5 | 0/16 | 4 | 12 |
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 0/6 | 0/30 | 9 | 21 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 0/4 | 0/17 | 8 | 9 |
@@ -86,7 +87,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [1.3 Themes and density](PARITY.md#13-themes-and-density) | Planned | 0/3 | Theme |
 | [1.4 Languages, text and motion](PARITY.md#14-languages-text-and-motion) | Planned | 0/4 | Direction |
 | [1.5 Responsive layout and performance](PARITY.md#15-responsive-layout-and-performance) | Planned | 0/3 | Layout and resizing |
-| [1.6 Versioned package](PARITY.md#16-versioned-package) | Planned | 0/1 | Packaging |
+| [1.6 Versioned package](PARITY.md#16-versioned-package) | Complete | 1/1 | — |
 | [2.1 Layer ownership and dismissal](PARITY.md#21-layer-ownership-and-dismissal) | Planned | 0/5 | Root View |
 | [2.2 Anchored popups](PARITY.md#22-anchored-popups) | Planned | 0/3 | Placement and collision |
 | [2.3 Dialogs and confirmations](PARITY.md#23-dialogs-and-confirmations) | Planned | 0/2 | Dialog |

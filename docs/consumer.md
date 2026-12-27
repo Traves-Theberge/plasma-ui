@@ -4,7 +4,7 @@ Input Overlay consumes Plasma from the `blood/` directory on the `blood` branch 
 
 | Check | Where to run it | What it verifies |
 | --- | --- | --- |
-| `./scripts/test-package` | Plasma root | Blood resolves the committed 0.1.0 package using a temporary local tag and checks its matching gallery. |
+| `./scripts/test-package` | Plasma root | Blood resolves the exact Git revision (HEAD by default) and checks its matching gallery. Add `HEAD --native` to build and run it. |
 | `./scripts/test-overlay` | Plasma root | The overlay builds and runs against local 0.2.0 in a temporary workspace. The consumer checkout stays unchanged. |
 | `./run.sh --build` then `tests/private.sh` | Input Overlay's `blood/` directory | The app builds and runs its private demo with its verified local 0.2.0 snapshot. |
 
@@ -16,6 +16,30 @@ cd "$HOME/git/input-overlay-blood/blood"
 tests/private.sh
 ```
 
+## Verified Git dependency
+
+Use the [dependency entries](../README.md#use-plasma-in-a-blood-package) with a full Git revision and `path: "plasma"`. Keep the lockfile with your application. A release tag is unnecessary for this pin.
+
+**Measured on 2026-12-26 with Blood 0.0.24.** The [package test](../scripts/test-package) created a local bare clone and an empty package cache. It locked a separate consumer containing only the matching gallery, verified all 11 dependencies offline, compared the fetched library byte for byte with the Git archive and passed `blood check gallery`. The test uses local Git transport. It does not test access to GitHub.
+
+| Resolved field | Measured value |
+| --- | --- |
+| Package | `plasma` 0.2.0 |
+| Revision | `83417068f1538f90747603e361b09aa798187ba3` |
+| Path | `plasma` |
+| Hash | `blake3:4fbc4449a14052a2b6d8fb35ba0555461aee2a9e6766abd7d23702b55867aeac` |
+| Capabilities and FFI | `[]` and `false` |
+
+The library decides which announcements to send. The [gallery host](../examples/gallery/main.blood) calls the native API through its direct UI grant. This keeps the package usable without granting FFI to Plasma.
+
+With the [Linux prerequisites](../README.md#linux-prerequisites) and [native test tools](native.md#repeat-locally) installed, reproduce the check from the repository root.
+
+```sh
+flock --close "$HOME/.cache/blood-heavy.lock" ./scripts/test-package 83417068f1538f90747603e361b09aa798187ba3 --native
+```
+
+**Measured in one private Xvfb run.** The native step built the release gallery from the resolved package using the [temporary Linux workspace](#current-blood-0024-workspace). It recorded zero presentations during three idle seconds, six during the 2.5-second simulation and zero in the three seconds after stopping. A separate clean checkout at the same revision passed both lints, all 60 gallery tests and the native build. The direct external Linux build still needs the SDK header issue resolved.
+
 ## Local 0.2.0 compatibility check
 
 Run `./scripts/test-overlay` in Plasma to check a trusted copy of the current Blood consumer with this working tree. It builds a temporary native workspace, runs the app tests, compiles the Linux host and runs the private offline demo. The recording of the active frame is written to `build/overlay-demo.png`. The real consumer files, Git revision, lock and executable remain unchanged. The individual component pages and the [offline session](sessions.md) exercise the public APIs in isolation and together.
@@ -24,7 +48,7 @@ The [compatibility script](../scripts/test-overlay) copies the consumer’s work
 
 The separate native build uses the locked ABI, color, GPU, motion and UI packages, including the UI subpackages. It takes only `shell_linux.c`, `shell_linux.h`, `wayland_linux.c` and `x11_linux.c` from the overlay’s `pkg/ui/linux`. The overlay supplies its local HTML, HTTP, schedule, TLS and verify packages. No old tracked UI or ABI package is copied wholesale.
 
-**Measured after both workspaces migrated to Blood 0.0.24.** Frozen verification passed for all ten packages at `41b020de0f8213cccfbd1d538d937ca0eb4b9c1a`. All 67 app tests passed. The Linux host built and the private Xvfb demo passed. Before and after comparisons matched for the consumer’s Git index, sources, manifests, lockfile, Plasma snapshot and verified binaries. This exercises the working-tree Plasma library. A Git pin for Plasma 0.2.0 still requires a separate approved revision.
+**Measured after both workspaces migrated to Blood 0.0.24.** Frozen verification passed for all ten packages at `41b020de0f8213cccfbd1d538d937ca0eb4b9c1a`. All 67 app tests passed. The Linux host built and the private Xvfb demo passed. Before and after comparisons matched for the consumer’s Git index, sources, manifests, lockfile, Plasma snapshot and verified binaries. This exercises the working-tree Plasma library. The [Git dependency test](#verified-git-dependency) runs separately.
 
 **Measured in the local checkouts.** Input Overlay's `plasma.sha256` identifies the five Blood files in the earlier 0.2.0 snapshot. The current workspace adds `focus.blood`, `scopes.blood`, `keyboard.blood` and `announcements.blood`. It changes `selection.blood` to use its shared barrier and updates `forms.blood` and `controls.blood` for accessibility. A future review must include the complete Plasma package. Copying selection alone would omit a dependency. Existing verified copies in the app's `build/plasma/` remain usable. A clean overlay bootstrap from this updated Plasma directory will fail checksum verification until the overlay lead reviews and adopts it. The app's launcher checks the expected version, source, dependencies and capabilities. Its first build needs the matching sibling sources or an existing verified snapshot. A fresh checkout without either cannot obtain this version from Git.
 
@@ -36,15 +60,15 @@ The separate native build uses the locked ABI, color, GPU, motion and UI package
 
 ### Next pin for Input Overlay
 
-**Target Plasma 0.2.0 on Blood 0.0.24.** The overlay adopted an earlier snapshot of this Plasma version as a local workspace member. Upgrading Plasma’s toolchain does not refresh that snapshot. Its last Git pin was 0.1.0 at `1771878ac298af335713c837e619cc9ba0d2c393`. There is no approved 0.2.0 commit or tag. The overlay's lock covers external packages. Its checksums separately identify Plasma.
+**Target Plasma 0.2.0 on Blood 0.0.24.** The overlay adopted an earlier snapshot of this Plasma version as a local workspace member. Upgrading Plasma’s toolchain does not refresh that snapshot. Its last Git pin was 0.1.0 at `1771878ac298af335713c837e619cc9ba0d2c393`. The [tested 0.2.0 revision](#verified-git-dependency) is available for a separate consumer migration. The overlay's lock covers external packages. Its checksums separately identify Plasma.
 
-1. After Joe approves a commit, run `./scripts/test-package HEAD` in Plasma. Check the resolved version, commit and subtree hash.
+1. Run `./scripts/test-package 83417068f1538f90747603e361b09aa798187ba3 --native` in Plasma. Check the resolved version, commit and subtree hash.
 2. With the overlay lead, change the dependency in `app/package.blood` to a Git source with the approved full revision and `path: "plasma"`. Remove the local workspace member. Replace the launcher's snapshot bootstrap with a frozen fetch and verification of the Git source. Keep the version check and direct UI grant.
 3. Use the same `BLOOD_PKG_OFFICIAL_REPO` for all commands. Run `blood pkg lock`, inspect `blood pkg info plasma` and the lock diff, then test a fresh checkout without a pre-existing snapshot. Run `./run.sh --check`, `./run.sh --test`, `./run.sh --build` and `tests/private.sh` in the consumer.
 
 ## What Blood 0.0.23 resolves
 
-**Measured locally.** The existing [library manifest](../plasma/package.blood) at revision `1771878ac298af335713c837e619cc9ba0d2c393` already declared `plasma` version `0.1.0`, with no entry or host capabilities. The package smoke test still targets this revision by default. The gallery is now under `examples/gallery`.
+**Measured locally.** The existing [library manifest](../plasma/package.blood) at revision `1771878ac298af335713c837e619cc9ba0d2c393` already declared `plasma` version `0.1.0`, with no entry or host capabilities. Run `./scripts/test-package 1771878 --tag` to repeat the temporary tag check. The gallery is now under `examples/gallery`.
 
 The local [package test](../scripts/test-package) provides a throwaway Git tag, runs Blood's resolver in a workspace containing only the gallery, verifies a frozen offline fetch, compares the fetched subtree and checks the application. Blood reported the following values for the tag and for the overlay's former exact revision pin.
 
@@ -57,7 +81,7 @@ The local [package test](../scripts/test-package) provides a throwaway Git tag, 
 | Dependencies | `ui` |
 | Capabilities and FFI | `[]` and `false` |
 
-The installed `blood guide packages` documents Git tag, branch and revision selectors. An exact tag plus the generated lock is the versioned distribution path. A public tag has not been created. The smoke test needs the original commit in local history.
+The installed `blood guide packages` documents Git tag, branch and revision selectors. An exact revision or tag can be recorded in the generated lock. A public tag has not been created. The smoke test needs the original commit in local history.
 
 ## Native link boundary
 
@@ -118,9 +142,9 @@ Blood 0.0.23 lays out ordinary button text on one line. The wrapping probe in `p
 
 | Priority | Constraint on an application today | Recommended mission and completion check |
 | --- | --- | --- |
-| First | Another checkout cannot resolve 0.2.0 using Blood's Git resolver. Linux native linking still depends on staging. | **Medium, across both repositories.** With Joe's approval, [verify a real revision](#next-pin-for-input-overlay) and switch the overlay with its lead. Demonstrate the locked build and offline demo from a cold checkout. Retain the documented Linux staging until Blood supports a direct link. |
+| First | A clean overlay still requires its matching local snapshot. Linux native linking still depends on staging. | **Medium, across both repositories.** Coordinate [adoption of the verified revision](#next-pin-for-input-overlay) with the overlay lead. Demonstrate the locked build and offline demo from a cold checkout. Retain the documented Linux staging until Blood supports a direct link. |
 | Second | Input Overlay checks inventory revisions, but its picker still passes owned strings on each edit. | **Medium, consumer integration.** With the overlay lead, adopt the model-owned editor and single-canvas chart. Repeat the hotplug, cancellation and identity tests and measure filtering and running updates in the app. |
-| Third | Stock Blood 0.0.23 leaves Linux accessibility disabled. The [private adapter](filtering.md#linux-screen-reader-boundary) exposes a read-only tree. Private X11 measurements cannot establish physical screen latency. | **Large, native platform work.** Test assistive actions, text and caret access, and Orca output on the private host. Integrate bus readiness into the host wait set before considering default use. Compare frame delivery on a real compositor when a test display is available. |
+| Third | Stock Blood 0.0.24 leaves Linux accessibility disabled. The [private host](semantics.md#assistive-activation) supports a tested subset of actions. Private X11 measurements cannot establish physical screen latency. | **Large, native platform work.** Test text, selection, caret access and Orca output on the private host. Integrate bus readiness into the host wait set before considering default use. Compare frame delivery on a real compositor when a test display is available. |
 
 Keep Haiwire's charcoal surfaces and minimal separators, Jawjack's lilac selection color and the independent focus outline. Use LinX for compact grouped controls and aligned status readouts. The [framework roadmap](PARITY.md) sets the interaction and completeness bar. Keep testing text wrapping and keyboard navigation at narrow widths. Further shrinking every hit target would make the short controls harder to use.
 
