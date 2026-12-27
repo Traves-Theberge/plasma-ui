@@ -1,0 +1,162 @@
+namespace gallery
+
+@derive(Copy)
+pub enum ManageEvent { Open(u64), Delete(u64), Close, Disable, Review, Remove, Restore }
+
+@derive(Copy)
+pub enum Availability { Live, Disabled, Gone }
+
+pub struct Management {
+    scopes: plasma.FocusScopes = plasma.FocusScopes.new(ui.key("views"))
+    parent: Option<plasma.FocusScope> = .None
+    views: [Availability;3] = [.Live;3]
+    index: u64 = 0
+}
+
+fn Management.reset(mut demo: Management) {
+    demo.views = [.Live;3]
+    demo.index = 0
+}
+
+priv fn count(demo: Management) -> u64 {
+    let n = 0u64
+    for item in demo.views { if item is .Live { n += 1 } }
+    n
+}
+
+priv fn view_id(i: u64) -> ui.Id {
+    sample_id(MANAGEMENT).child("view").index(i).child("manage")
+}
+
+priv fn root_order(demo: Management) -> [plasma.FocusTarget;4] {
+    let restore = sample_id(MANAGEMENT).child("tools").child("restore")
+    let targets = [plasma.FocusTarget { id: ui.Id.none() };4]
+    targets[0] = plasma.FocusTarget { id: restore, disabled: count(demo) == 3 }
+    for i in 0..3u64 {
+        if demo.views[i] is .Gone { continue }
+        targets[i+1] = plasma.FocusTarget { id: view_id(i), disabled: demo.views[i] is .Disabled }
+    }
+    targets
+}
+
+priv fn actions_order() -> [plasma.FocusTarget;3] {
+    let modal = ui.key("shell").child("manage")
+    let panel = modal.child("panel")
+    [plasma.FocusTarget { id: plasma.focus_close_id(modal) },
+        plasma.FocusTarget { id: panel.child("disable") },
+        plasma.FocusTarget { id: panel.child("remove") }]
+}
+
+fn Management.handle(mut demo: Management, owner: plasma.FocusScope, event: ManageEvent, mut cmds: ui.Cmds<Msg>) {
+    if owner != demo.scopes.current() { return }
+    let modal = ui.key("shell").child("manage")
+    let confirm = ui.key("shell").child("remove")
+    if owner.id() == confirm {
+        if event is .Close {
+            let _ = demo.scopes.leave(mut cmds,owner,actions_order())
+            demo.parent = .None
+        } else if event is .Remove && demo.parent is .Some(parent) {
+            demo.views[demo.index] = .Gone
+            let order = root_order(demo)
+            let _ = demo.scopes.unmount(mut cmds,parent,order)
+            demo.parent = .None
+        }
+        return
+    }
+    if owner.id() == modal {
+        let actions = actions_order()
+        if event is .Review {
+            let entry = plasma.FocusEntry { key: confirm, opener: actions[2].id }
+            if demo.scopes.enter(mut cmds,owner,entry,actions,[
+                plasma.FocusTarget { id: plasma.confirmation_cancel_id(confirm) },
+                plasma.FocusTarget { id: confirm.child("panel").child("actions").child("confirm") }
+            ]) { demo.parent = .Some(owner) }
+        } else if event is .Disable || event is .Close {
+            if event is .Disable { demo.views[demo.index] = .Disabled }
+            let order = root_order(demo)
+            let _ = demo.scopes.leave(mut cmds,owner,order)
+        }
+        return
+    }
+    let before = root_order(demo)
+    if event is .Open(i) && i < 3 {
+        let entry = plasma.FocusEntry { key: modal, opener: view_id(i) }
+        if demo.scopes.enter(mut cmds,owner,entry,before,actions_order()) { demo.index = i }
+    } else if event is .Delete(i) && i < 3 && demo.views[i] is .Live {
+        demo.views[i] = .Gone
+        let _ = demo.scopes.repair(mut cmds,owner,view_id(i),before,root_order(demo))
+    } else if event is .Restore && count(demo) < 3 {
+        demo.reset()
+        let _ = demo.scopes.repair(mut cmds,owner,before[0].id,before,root_order(demo))
+    }
+}
+
+fn management_dialog(demo: Management, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let owner = demo.scopes.current()
+    let names = ["Inbox","Projects","Archive"]
+    let name = names[demo.index]
+    if owner.id() == ui.key("shell").child("remove") {
+        plasma.confirmation(mut v,"remove",plasma.Confirmation {
+            title: "Remove ${name}?", detail: "Restore all brings this sample view back.",
+            action: "Remove view", button: plasma.ButtonSpec { kind: .Warning }
+        },p,.Manage(owner,.Close),.Manage(owner,.Remove))
+    } else {
+        let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+        plasma.focus_trap(mut v,"manage","Manage ${name}",p,.Manage(owner,.Close)) { mut v =>
+            v.text_box("hint","Close returns to this view. Disabling or removing it moves focus to the next available action.",.Fill,.Hug,hint)
+            v.spacer("gap",.Fill,.Fixed(4.0))
+            plasma.button_with(mut v,"disable","Disable view",plasma.ButtonSpec { width: .Fill },p,.Manage(owner,.Disable))
+            plasma.button_with(mut v,"remove","Remove view…",plasma.ButtonSpec { width: .Fill },p,.Manage(owner,.Review))
+        }
+    }
+}
+
+fn management_example(demo: Management, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let owner = demo.scopes.current()
+    let compact = p.density is .Compact
+    let label = plasma.type_style(mut v,11.0,ui.FACE_MEDIUM,p.accent)
+    let text = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
+    let muted = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.text)
+    let block = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: 5.0 })
+    let n = count(demo)
+    let statuses = ["None active","1 active","2 active","3 active"]
+    let names = ["Inbox","Projects","Archive"]
+    let details = ["New messages","Shared work","Saved conversations"]
+    let numbers = ["01","02","03"]
+    v.col("sample",ui.Box { gap: if compact { 6.0 } else { 9.0 } }) { mut v =>
+        v.row("tools",ui.Box { h: .Fixed(if compact { 36.0 } else { 42.0 }), align: .Center, gap: 10.0 }) { mut v =>
+            v.text("label","WORKSPACE VIEWS",label)
+            v.describe_heading()
+            v.space()
+            v.text("count",statuses[n],muted)
+            plasma.button_with(mut v,"restore","Restore all",plasma.ButtonSpec { disabled: n == 3 },p,.Manage(owner,.Restore))
+        }
+        for i in 0..3u64 {
+            if demo.views[i] is .Gone { continue }
+            let disabled = demo.views[i] is .Disabled
+            v.row_at("view",i,ui.Box { h: .Fixed(if compact { 38.0 } else { 46.0 }), align: .Center, gap: 12.0 }) { mut v =>
+                v.text("index",numbers[i],muted)
+                v.decorative()
+                v.col("name",ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                    v.text("title",names[i],if disabled { muted } else { text })
+                    v.text("description",if disabled { "Disabled" } else { details[i] },muted)
+                }
+                plasma.button_with(mut v,"manage","Manage",plasma.ButtonSpec { disabled },p,.Manage(owner,.Open(i)))
+                v.describe(if disabled { ui.DISABLED } else { 0u8 },names[i])
+                if !disabled { v.on_key(.Delete,ui.Mods {},.Manage(owner,.Delete(i))) }
+            }
+        }
+        if n == 0 { v.text_box("empty","Use Restore all to bring back the sample views.",.Fill,.Hug,text) }
+        plasma.rule(mut v,"line",p)
+        v.text("behavior","FOCUS RETURN",label)
+        v.describe_heading()
+        v.text_box("help","Choose Manage to disable a view. Delete removes it directly. Escape goes back one level.",.Fill,.Hug,muted)
+        v.col("snippet",ui.Box { gap: 3.0, style: block, pad: ui.Insets.all(10.0) }) { mut v =>
+            v.text_box("owner","let owner = demo.scopes.current()",.Fill,.Hug,mono)
+            v.text_box("order","let order = root_order(demo)",.Fill,.Hug,mono)
+            v.text_box("return","let _ = demo.scopes.leave(mut cmds,",.Fill,.Hug,mono)
+            v.text("args","    owner,order)",mono)
+        }
+    }
+}

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Invoke under the shared Blood lock. Never instrument the real SDK.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source scripts/blood-env
+export BLOOD_CC="$PWD/scripts/wgpu-cc"
+src=$(plasma_sdk)
+out="$PWD/build/native"
+mkdir -p "$out"
+stage=$(mktemp -d)
+trap 'rm -r -- "$stage"' EXIT
+plasma_stage_gallery "$src" "$stage"
+case "$1" in
+    plain) ;;
+    session|focus|management|keyboard|semantics)
+        # Keep the gallery's real draw and update paths. Skip window/timer work.
+        sed -i '/^pub fn main()/,$d' "$stage/gallery/main.blood"
+        # The headless window test also calls the host adapter removed above.
+        rm "$stage/gallery/announcement_tests.blood"
+        cp "scripts/native/$1.blood" "$stage/gallery/probe.blood"
+        (cd "$stage"; blood --db "$PWD/.blood" lint gallery)
+        ;;
+    atspi)
+        # Only the temporary gallery host may advertise the prototype.
+        cp scripts/native/atspi/adapter.c "$stage/pkg/ui/linux/a11y_linux.c"
+        export PLASMA_TEST_CC="$BLOOD_CC" BLOOD_CC="$PWD/scripts/native/atspi/cc"
+        python3 scripts/native/atspi/stage.py "$stage"
+        ;;
+    trace|alloc) python3 scripts/native/inject.py "$stage" "$1";;
+    *) exit 2;;
+esac
+(cd "$stage"; blood --db "$PWD/.blood" build gallery.main --release -o "$out/$1")

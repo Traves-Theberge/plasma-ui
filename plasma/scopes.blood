@@ -1,0 +1,138 @@
+namespace plasma
+
+/// An ordered snapshot of a region. Use the same ID and disabled state as the
+/// rendered control. Omit removed controls. Only the requested focus changes.
+@derive(Copy)
+pub struct FocusTarget {
+    id: ui.Id
+    disabled: bool = false
+}
+
+@derive(Copy)
+pub struct FocusEntry {
+    key: ui.Id
+    opener: ui.Id
+    initial: ui.Id = ui.Id.none()
+}
+
+/// Capture this token when drawing a scope's actions. Reopening the same key
+/// issues a new token, so a late close cannot dismiss the new instance.
+@derive(Copy, Eq)
+pub struct FocusScope {
+    priv root: ui.Id
+    priv key: ui.Id
+    priv instance: u64
+}
+
+pub fn FocusScope.id(scope: FocusScope) -> ui.Id { scope.key }
+
+@derive(Copy)
+priv struct FocusFrame {
+    owner: FocusScope
+    opener: ui.Id
+    slot: u64
+}
+
+/// Keep one per window. The root owns the triggers outside managed surfaces.
+/// Frames hold only stable IDs and a position. No per-control registration.
+pub struct FocusScopes {
+    priv root: ui.Id
+    priv serial: u64 = 0
+    priv frames: Vec<FocusFrame> = []
+}
+
+pub fn FocusScopes.new(root: ui.Id) -> FocusScopes { FocusScopes { root } }
+
+pub fn FocusScopes.depth(s: FocusScopes) -> u64 { s.frames.len() }
+
+pub fn FocusScopes.current(s: FocusScopes) -> FocusScope {
+    if s.frames.len() == 0 { FocusScope { root: s.root, key: s.root, instance: 0 } }
+    else { s.frames[s.frames.len()-1].owner }
+}
+
+priv fn live(t: FocusTarget) -> bool { !t.disabled && !t.id.is_none() }
+
+fn focus_position(targets: [FocusTarget], id: ui.Id) -> u64 {
+    for i in 0..targets.len {
+        if targets[i].id == id && live(targets[i]) { return i }
+    }
+    targets.len
+}
+
+// Prefer the same live identity even after reorder. A disabled row keeps its
+// new position. A removed row yields its old position to its successor.
+priv fn landing(targets: [FocusTarget], id: ui.Id, slot: u64) -> ui.Id {
+    let start = std.num.min<u64>(slot,targets.len)
+    if !id.is_none() {
+        for i in 0..targets.len {
+            if targets[i].id != id { continue }
+            if live(targets[i]) { return id }
+            start = i
+            break
+        }
+    }
+    for i in start..targets.len { if live(targets[i]) { return targets[i].id } }
+    while start > 0 {
+        start -= 1
+        if live(targets[start]) { return targets[start].id }
+    }
+    ui.Id.none()
+}
+
+/// Supply the parent's order before opening and the child's order after opening.
+/// An unavailable initial choice falls back to the first enabled child.
+pub fn FocusScopes.enter<Msg>(mut s: FocusScopes, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    entry: FocusEntry, parent: [FocusTarget], children: [FocusTarget]) -> bool {
+    if owner != s.current() || entry.key.is_none() || entry.key == s.root { return false }
+    for frame in s.frames { if frame.owner.key == entry.key { return false } }
+    let slot = focus_position(parent,entry.opener)
+    if slot == parent.len { return false }
+    let first = focus_position(children,entry.initial)
+    let target = if first < children.len { entry.initial } else { landing(children,ui.Id.none(),0) }
+    if target.is_none() { return false }
+    let serial = s.serial.wrapping_add(1u64)
+    if serial == 0 { return false }
+    s.serial = serial
+    let next = FocusScope { root: s.root, key: entry.key, instance: serial }
+    s.frames.push(FocusFrame { owner: next, opener: entry.opener, slot })
+    cmds.focus(target)
+    true
+}
+
+/// Deliberate teardown of a scope and its descendants. Restore once, directly
+/// into the surviving parent. Empty parents clear focus instead of targeting a
+/// hidden control. Stale or foreign tokens leave the stack and commands alone.
+pub fn FocusScopes.unmount<Msg>(mut s: FocusScopes, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    parent: [FocusTarget]) -> bool {
+    let i = s.frames.len()
+    while i > 0 {
+        i -= 1
+        let frame = s.frames[i]
+        if frame.owner != owner { continue }
+        let target = landing(parent,frame.opener,frame.slot)
+        s.frames.truncate(i)
+        cmds.focus(target)
+        return true
+    }
+    false
+}
+
+/// Ordinary Escape or Close only applies to the innermost live scope.
+pub fn FocusScopes.leave<Msg>(mut s: FocusScopes, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    parent: [FocusTarget]) -> bool {
+    if owner != s.current() { return false }
+    s.unmount(mut cmds,owner,parent)
+}
+
+/// Recover after an in-place list mutation. Ignore unrelated focus and preserve
+/// a still-enabled control without sending another focus command.
+pub fn FocusScopes.repair<Msg>(s: FocusScopes, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    focused: ui.Id, before: [FocusTarget], after: [FocusTarget]) -> bool {
+    if owner != s.current() { return false }
+    let slot = focus_position(before,focused)
+    if slot == before.len { return false }
+    let target = landing(after,focused,slot)
+    if target == focused { return false }
+    cmds.focus(target)
+    true
+}

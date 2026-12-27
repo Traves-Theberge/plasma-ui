@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Check a committed Git dependency. No refs are changed in this checkout.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/blood-env
+root=$PWD
+src=$(plasma_sdk)
+if [[ ! -e "$src/.git" ]]; then
+    echo 'Set BLOOD_SOURCE to a local Git clone of Blood v0.0.24.' >&2
+    exit 1
+fi
+export BLOOD_PKG_OFFICIAL_REPO="$(realpath "$src")"
+work=$(mktemp -d)
+trap 'rm -r -- "$work"' EXIT
+export BLOOD_PKG_CACHE="$work/cache"
+rev=$(git rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
+git clone --quiet --bare --no-hardlinks . "$work/plasma.git"
+git archive "$rev" plasma | tar -x -C "$work"
+version=$(sed -nE 's/^ +version: "([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' "$work/plasma/package.blood")
+test -n "$version"
+case ${2:-} in
+    ""|--native) selector="rev: \"$rev\"" ;;
+    --tag)
+        if ! git --git-dir="$work/plasma.git" show-ref --verify --quiet "refs/tags/v$version"; then
+            git --git-dir="$work/plasma.git" tag "v$version" "$rev"
+        fi
+        selector="tag: \"v$version\"" ;;
+    *) echo "Usage: $0 [revision] [--tag|--native]" >&2; exit 2 ;;
+esac
+mkdir "$work/consumer"
+# Pair each package with the gallery from the same commit. The working tree
+# can be ahead of the version installed by Input Overlay.
+if git cat-file -e "$rev:examples/gallery/package.blood" 2>/dev/null; then
+    git archive "$rev" examples/gallery | tar -x -C "$work/consumer" --strip-components=1
+else
+    git archive "$rev" gallery | tar -x -C "$work/consumer"
+fi
+cd "$work/consumer"
+if [[ ${2:-} == --native ]]; then
+    mkdir -p "$work/source/examples"
+    cp -R gallery "$work/source/examples/"
+fi
+sed -i "s|Dep { name: \"plasma\" }|Dep { name: \"plasma\", source: .Git { url: \"$work/plasma.git\", $selector, path: \"plasma\" } }|" gallery/package.blood
+cat >workspace.blood <<WORKSPACE
+Workspace { toolchain: "$BLOOD_TOOLCHAIN", members: ["gallery"] }
+WORKSPACE
+blood pkg lock
+blood --frozen pkg fetch --offline
+blood --json pkg info plasma | jq -e --arg rev "$rev" --arg version "$version" --arg mode "${2:-}" '
+    select(.cached and .version == $version and .source.commit == $rev and .source.rev == $rev and
+           ($mode != "--tag" or .source.tag == ("v" + $version)) and
+           .source.path == "plasma" and .caps == [] and .allow_ffi == false)
+    | {name,version,source}'
+resolved=$(blood --frozen --json pkg info plasma | jq -er .cache_path)
+diff -r "$work/plasma" "$resolved"
+blood --db "$PWD/.blood" check gallery
+if [[ ${2:-} == --native ]]; then
+    # Use the fetched library and matching example with the ordinary Linux
+    # staging path. Leave the Git consumer, its lock and the cache untouched.
+    cp -R "$resolved" "$work/source/plasma"
+    cd "$work/source"
+    mkdir "$work/native"
+    plasma_stage_gallery "$src" "$work/native"
+    if [[ -z ${BLOOD_CC:-} && ( -f "$root/build/wgpu-native/include/webgpu/webgpu.h" ||
+          -f "$HOME/git/blood-lab/tools/wgpu-native/include/webgpu/webgpu.h" ) ]]; then
+        export BLOOD_CC="$root/scripts/wgpu-cc"
+    fi
+    cd "$work/native"
+    blood --db "$PWD/.blood" build gallery.main --release -o "$work/demo"
+    "$root/scripts/native/idle/run" --gallery "$work/demo" --seconds 3
+fi

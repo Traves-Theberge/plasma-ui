@@ -1,0 +1,73 @@
+namespace plasma
+
+/// One return address per independently activated scope. Keep it in application
+/// state. Supplying live IDs is the caller's responsibility, as with Cmds.focus.
+@derive(Copy)
+pub struct FocusTrap {
+    priv opener: ui.Id = ui.Id.none()
+}
+
+pub fn FocusTrap.new() -> FocusTrap { FocusTrap {} }
+
+pub fn FocusTrap.active(t: FocusTrap) -> bool { !t.opener.is_none() }
+
+/// Duplicate opens must not replace the original return address.
+pub fn FocusTrap.enter<Msg>(mut t: FocusTrap, mut cmds: ui.Cmds<Msg>, opener: ui.Id, first: ui.Id) -> bool {
+    if t.active() || opener.is_none() || first.is_none() { return false }
+    t.opener = opener
+    cmds.focus(first)
+    true
+}
+
+pub fn FocusTrap.leave<Msg>(mut t: FocusTrap, mut cmds: ui.Cmds<Msg>) {
+    if !t.active() { return }
+    cmds.focus(t.opener)
+    t.opener = ui.Id.none()
+}
+
+/// Bind immediately after each focusable leaf in an inline region. Use the
+/// first and last enabled IDs in visual order. The same ID works at both ends.
+/// Interior traversal stays native. No window shortcut captures a sibling's keys.
+pub fn focus_stop<Msg>(mut v: ui.View<Msg>, first: ui.Id, last: ui.Id, move escape: Msg, send: |ui.Id| -> Msg) {
+    if first.is_none() || last.is_none() { return }
+    let id = v.last_id()
+    v.on_key(.Escape,ui.Mods {},move escape)
+    if id == first { v.on_key(.Tab,ui.Mods { shift: true },send(last)) }
+    if id == last { v.on_key(.Tab,ui.Mods {},send(first)) }
+}
+
+pub fn focus_close_id(id: ui.Id) -> ui.Id { id.child("panel").child("header").child("close") }
+
+// The viewport barrier drives Blood's hit testing, tab list and access tree
+// together. Keep the same paths and dimensions for existing confirmations.
+// Return the open groups so callers can render directly without capturing
+// another view callback in a closure alongside the mutable view.
+fn open_focus_layer<Msg>(mut v: ui.View<Msg>, key: str, title: str, p: Palette,
+    move escape: Msg) -> (ui.Group,ui.Group) {
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0,0,0,0.52)) })
+    let panel = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ink(p.surface)),
+        radius: 8.0, border: .Some(ink(p.outline)), border_w: 1.0 })
+    let outer = v.open_col(key,ui.Box { style: scrim, h: .Fill, snap: true, align: .Center, justify: .Center, pad: ui.Insets.all(10.0) })
+    let inner = v.open_col("panel",ui.Box { max_w: 368.0, style: panel, pad: ui.Insets.all(16.0), gap: if p.density is .Compact { 5.0 } else { 6.0 } })
+    v.describe_dialog()
+    v.describe(0u8,title)
+    v.key(.Escape,ui.Mods {},move escape)
+    (move outer,move inner)
+}
+
+/// Render last in a viewport stack. Close is always available, even when the
+/// supplied content is empty or every child is disabled. Escape also dismisses.
+@inline
+pub fn focus_trap<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, title: str, p: Palette,
+    move dismiss: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let heading = type_style(mut v,15.0,ui.FACE_SEMIBOLD,p.text)
+    let (scrim,panel) = open_focus_layer(mut v,key,title,p,dismiss.clone())
+    defer v.end(move scrim)
+    defer v.end(move panel)
+    v.row("header",ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        v.text_box("title",title,.Fill,.Hug,heading)
+        v.describe_heading()
+        button(mut v,"close","Close",.Normal,p,move dismiss)
+    }
+    body(mut v)
+}

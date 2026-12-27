@@ -1,25 +1,44 @@
 namespace plasma
 
 @derive(Copy)
+pub enum Density { Regular, Compact }
+
 pub struct Palette {
-    background: u32 = 0x0f0f10
-    surface: u32 = 0x19191b
-    control: u32 = 0x222225
-    hover: u32 = 0x28282c
-    border: u32 = 0x2a2a2d
-    outline: u32 = 0x39393e
-    text: u32 = 0xececef
-    muted: u32 = 0xa4a4ac
+    density: Density = .Regular
+    focus: u32 = 0x00e5ff
+    success: u32 = 0x91d7ba
+    warning: u32 = 0xebb873
+    error: u32 = 0xff93a7
+    danger_fill: u32 = 0xc44053
+    danger_text: u32 = 0xffffff
+    warning_text: u32 = 0x241700
+    background: u32 = 0x0b0b0b
+    surface: u32 = 0x121212
+    control: u32 = 0x202020
+    hover: u32 = 0x2c2c2c
+    border: u32 = 0x242424
+    outline: u32 = 0x383838
+    text: u32 = 0xededed
+    muted: u32 = 0xa5a5a5
     accent: u32 = 0xa99cf4
-    track: u32 = 0x454549
+    track: u32 = 0x73737d
     thumb: u32 = 0x0b0b0c
     active_thumb: u32 = 0x16121f
 }
 
 pub fn Palette.light() -> Palette {
-    Palette { background: 0xf1f2f4, surface: 0xffffff, control: 0xeceef1, hover: 0xe0e2e7,
-        border: 0xe1e3e7, outline: 0xcaced6, text: 0x17181c, muted: 0x5b606a, accent: 0x6a55d8,
-        track: 0xb7bac3, thumb: 0xffffff, active_thumb: 0xffffff }
+    Palette { background: 0xf4f5f7, surface: 0xffffff, control: 0xeceef1, hover: 0xe0e2e7,
+        border: 0xe1e3e7, outline: 0xcaced6, text: 0x17181c, muted: 0x5b606a, accent: 0x624cca,
+        focus: 0x006c79, success: 0x126647, warning: 0x895000, error: 0xa12643,
+        warning_text: 0xffffff, track: 0x717580, thumb: 0xffffff, active_thumb: 0xffffff }
+}
+
+/// High contrast dark surfaces with bright interactive outlines.
+pub fn Palette.contrast() -> Palette {
+    Palette { background: 0x000000, surface: 0x090909, control: 0x151515, hover: 0x292929,
+        border: 0x737373, outline: 0xcdcdd2, text: 0xffffff, muted: 0xd5d5de, accent: 0xc7baff,
+        active_thumb: 0x000000, thumb: 0x000000, track: 0xa1a1aa, success: 0x95ffcc,
+        warning: 0xffd578, error: 0xffa3b4 }
 }
 
 pub fn ink(color: u32) -> ui.Color { ui.Color.from_rgb(color, 1.0) }
@@ -31,73 +50,138 @@ pub fn type_style<Msg>(mut v: ui.View<Msg>, size: f32, face: u8, color: u32) -> 
 pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
     let style = v.style(ui.Style { bg: .Some(ink(p.border)) })
     v.rect(key,ui.Box { h: .Fixed(1.0), style })
+    v.decorative()
 }
 
 @derive(Copy)
-pub enum Action { Primary, Normal, Quiet, Danger }
+pub enum Action { Primary, Normal, Quiet, Danger, Warning }
 
-pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: Action, p: Palette, move msg: Msg) {
-    let fill = match kind { .Primary => p.accent, .Danger => 0xc44053, .Normal => p.control, .Quiet => p.surface }
-    let fg = match kind { .Primary => p.active_thumb, .Danger => 0xffffff, _ => p.text }
-    let style = v.style(ui.Style {
-        bg: .Some(ink(fill)), color: .Some(ink(fg)), radius: 5.0,
-        border: .Some(ink(p.outline)), border_w: if kind is .Normal { 1.0 } else { 0.0 },
-        hover_bg: .Some(if kind is .Normal || kind is .Quiet { ink(p.hover) } else { ui.Color.over_srgb(ink(fill),ink(fg),0.1) }),
-        font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center), pad: ui.Insets.xy(10.0,5.0)
-    })
-    v.button_box(key,label,.Hug,.Fixed(27.0),style,move msg)
+@derive(Copy)
+pub struct ButtonSpec {
+    kind: Action = .Normal
+    width: ui.Sizing = .Hug
+    height: f32 = 0.0
+    disabled: bool = false
 }
 
-/// Two mutually exclusive options. Both are keyboard accessible.
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: Action, p: Palette, move msg: Msg) {
+    button_with(mut v,key,label,ButtonSpec { kind },p,move msg)
+}
+
+pub fn button_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonSpec, p: Palette, move msg: Msg) {
+    let fill = if spec.disabled { p.control } else { match spec.kind {
+        .Primary => p.accent, .Danger => p.danger_fill, .Warning => p.warning, .Normal => p.control, .Quiet => p.surface
+    } }
+    let fg = if spec.disabled { p.muted } else { match spec.kind {
+        .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, _ => p.text
+    } }
+    let h = if spec.height > 0.0 { std.num.max<f32>(24.0,spec.height) } else if p.density is .Compact { 24.0 } else { 27.0 }
+    let style = v.style(ui.Style {
+        bg: .Some(ink(fill)), color: .Some(ink(fg)), radius: 4.0,
+        border: .Some(ink(if spec.kind is .Normal && !spec.disabled { p.border } else { fill })), border_w: 1.0,
+        pressed_border: .Some(ink(if spec.kind is .Normal || spec.kind is .Quiet { p.focus } else { fg })),
+        hover_bg: .Some(if spec.disabled { ink(fill) } else if spec.kind is .Normal || spec.kind is .Quiet { ink(p.hover) }
+            else { ui.Color.over_srgb(ink(fill),ink(fg),0.06) }),
+        font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center), pad: ui.Insets.xy(9.0,(h-17.0)*0.5)
+    })
+    v.button_box(key,label,spec.width,.Fixed(h),style,move msg)
+    if spec.disabled { v.describe(ui.DISABLED,"") }
+}
+
+/// Two-option convenience API for models that store a boolean.
 pub fn choice<Msg>(mut v: ui.View<Msg>, key: str, labels: [str;2], second: bool, p: Palette, pick: |bool| -> Msg) {
-    let rail = v.style(ui.Style { bg: .Some(ink(p.control)), pad: ui.Insets.all(2.0), radius: 6.0 })
+    segments(mut v,key,labels,if second { 1 } else { 0 },p,{ i => pick(i == 1) })
+}
+
+/// Focus this ID in response to a pick so arrows move selection and focus together.
+pub fn segment_id(group: ui.Id, index: u64) -> ui.Id { group.child("opt${index}") }
+
+/// Size to content. An out-of-range selection leaves all options unselected.
+pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], selected: u64, p: Palette, pick: |u64| -> Msg) {
+    if labels.len() == 0 { return }
+    let rail = v.style(ui.Style { bg: .Some(ink(p.control)), pad: ui.Insets.all(2.0), radius: 5.0 })
+    let compact = p.density is .Compact
     v.row(key,ui.Box { style: rail, w: .Hug, gap: 1.0 }) { mut v =>
-        for i in 0..2u64 {
-            let selected = second == (i == 1)
+        for i in 0..labels.len() {
+            let active = selected == i
+            let fill = if active { p.hover } else { p.control }
             let st = v.style(ui.Style {
-                font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center), pad: ui.Insets.xy(12.0,4.0), radius: 4.0,
-                bg: .Some(ink(if selected { p.accent } else { p.control })),
-                hover_bg: .Some(ink(if selected { p.accent } else { p.hover })),
-                color: .Some(ink(if selected { p.active_thumb } else { p.muted }))
+                font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center),
+                pad: ui.Insets.xy(if compact { 7.0 } else { 10.0 }, if compact { 2.0 } else { 3.0 }), radius: 4.0,
+                bg: .Some(ink(fill)), border: .Some(ink(if active { p.outline } else { fill })), border_w: 1.0,
+                pressed_border: .Some(ink(p.focus)),
+                hover_bg: .Some(ink(p.hover)),
+                color: .Some(ink(if active { p.text } else { p.muted }))
             })
-            v.button_box("opt${i}",labels[i],.Hug,.Fixed(25.0),st,pick(i == 1))
-            v.describe(if selected { ui.SELECTED } else { ui.SELECTABLE }, labels[i])
+            v.button_box("opt${i}",labels[i],.Hug,.Fixed(if compact { 21.0 } else { 23.0 }),st,pick(i))
+            v.describe(if active { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE },"${i+1} of ${labels.len()}")
+            if labels.len() > 1 {
+                v.on_key(.Left,ui.Mods {},pick(if i == 0 { labels.len()-1 } else { i-1 }))
+                v.on_key(.Right,ui.Mods {},pick(if i+1 == labels.len() { 0 } else { i+1 }))
+            }
         }
     }
 }
 
 pub fn field_style<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), pad: ui.Insets.xy(8.0,3.0),
-        font: ui.Font.sized(12.0,ui.FACE_REGULAR), radius: 5.0, border_w: 1.0, border: .Some(ink(p.outline)),
-        pressed_border: .Some(ink(p.accent)), caret_ink: .Some(ink(p.text)) })
+    v.style(ui.Style { bg: .Some(ink(p.control)), color: .Some(ink(p.text)), pad: ui.Insets.xy(8.0,3.0),
+        font: ui.Font.sized(12.0,ui.FACE_REGULAR), radius: 4.0, border_w: 1.0, border: .Some(ink(p.outline)),
+        pressed_border: .Some(ink(p.focus)), caret_ink: .Some(ink(p.text)) })
 }
 
 pub fn setting<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, p: Palette, move msg: Msg) {
     setting_row(mut v,key,label,"",checked,42.0,p,move msg)
 }
 
-/// Label and switch form a single focus target with a shared checked state.
-pub fn setting_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, detail: str, checked: bool, height: f32, p: Palette, move msg: Msg) {
-    let top = (height - if detail.len == 0 { 18.0 } else { 38.0 }) * 0.5
-    let action = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ink(p.text)), hover_bg: .Some(ink(p.control)),
-        font: ui.Font.sized(13.0,ui.FACE_MEDIUM), pad: ui.Insets { top, right: 54.0 }, radius: 3.0 })
+@derive(Copy)
+pub enum Availability { Enabled, Disabled }
+
+/// A disabled row retains the checked value and reason but cannot receive focus or activate.
+pub fn setting_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, detail: str, checked: bool,
+    height: f32, p: Palette, move msg: Msg, availability: Availability = .Enabled) {
+    switch_row(mut v,key,label,detail,SwitchSpec { checked, height, disabled: availability is .Disabled },p,move msg)
+}
+
+@derive(Copy)
+pub struct SwitchSpec {
+    checked: bool = false
+    disabled: bool = false
+    height: f32 = 0.0
+}
+
+pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, detail: str, spec: SwitchSpec, p: Palette, move msg: Msg) {
+    // The native button owns activation and semantics. Its decorative sibling
+    // measures both lines at the actual available width, reserving the rail.
+    let checked = spec.checked
+    let compact = p.density is .Compact
+    let min_h = if detail.len == 0 { 28.0f32 } else { 42.0f32 }
+    let height = std.num.max<f32>(min_h,if spec.height > 0.0 { spec.height } else if compact { 42.0 } else { 48.0 })
+    let action = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ui.Color.clear()),
+        border: .Some(ui.Color.clear()), border_w: 1.0, pressed_border: .Some(ink(p.focus)),
+        hover_bg: .Some(ink(if spec.disabled { p.surface } else { p.control })), radius: 3.0 })
+    let label_ink = type_style(mut v,13.0,ui.FACE_MEDIUM,if spec.disabled { p.muted } else { p.text })
     let secondary = type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
-    v.stack(key,ui.Box { h: .Fixed(height) }) { mut v =>
-        let owner = v.scope_id().child("control")
+    v.stack(key,ui.Box {}) { mut v =>
         v.button_box("control",label,.Fill,.Fill,action,move msg)
         v.describe_switch(checked)
-        v.row("indicator",ui.Box { h: .Fill, align: .Center }) { mut v =>
+        v.describe(if spec.disabled { ui.DISABLED } else { 0u8 },detail)
+        let pad = if compact { 2.0f32 } else { 3.0f32 }
+        v.col("copy",ui.Box { min_h: height, gap: 1.0, justify: .Center,
+            pad: ui.Insets { top: pad, bottom: pad, left: 5.0, right: 44.0 } }) { mut v =>
             v.decorative()
-            if detail.len > 0 {
-                v.col("copy",ui.Box { w: .Fill, pad: ui.Insets { top: 21.0 } }) { mut v => v.text("detail",detail,secondary) }
-            } else { v.space() }
-            let rail = v.style(ui.Style { corners: .Capsule, focus_for: owner,
-                bg: .Some(ink(if checked { p.accent } else { p.track })) })
+            v.text_box("label",label,.Fill,.Hug,label_ink)
+            if detail.len > 0 { v.text_box("detail",detail,.Fill,.Hug,secondary) }
+        }
+        v.row("indicator",ui.Box { h: .Fill, align: .Center, pad: ui.Insets { right: 5.0 } }) { mut v =>
+            v.decorative()
+            v.space()
+            let rail = v.style(ui.Style { corners: .Capsule,
+                bg: .Some(ink(if checked { if spec.disabled { p.muted } else { p.accent } } else { p.track })) })
             let knob = v.style(ui.Style { corners: .Circle, bg: .Some(ink(if checked { p.active_thumb } else { p.thumb })) })
-            v.row("rail",ui.Box { w: .Fixed(35.0), h: .Fixed(20.0), style: rail,
+            v.row("rail",ui.Box { w: .Fixed(30.0), h: .Fixed(18.0), style: rail,
                 pad: ui.Insets.all(2.0), align: .Center }) { mut v =>
                 if checked { v.space() }
-                v.rect("knob",ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: knob })
+                v.rect("knob",ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: knob })
             }
         }
     }
@@ -108,19 +192,45 @@ pub fn status<Msg>(mut v: ui.View<Msg>, key: str, label: str, color: u32) {
     let text = type_style(mut v,12.0,ui.FACE_MEDIUM,color)
     v.row(key,ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v =>
         v.rect("dot",ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: dot })
+        v.decorative()
         v.text("label",label,text)
     }
 }
 
+@derive(Copy)
+pub enum CheckState { Unchecked, Checked, Mixed }
+
+@derive(Copy)
+pub struct CheckboxSpec {
+    state: CheckState = .Unchecked
+    disabled: bool = false
+}
+
 pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, p: Palette, move msg: Msg) {
-    let action = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ink(p.text)),
-        font: ui.Font.sized(13.0,ui.FACE_MEDIUM), pad: ui.Insets { left: 24.0, top: 4.0 } })
-    let mark = v.style(ui.Style { bg: .Some(ink(if checked { p.accent } else { p.background })),
-        radius: 4.0, border_w: 1.0, border: .Some(ink(if checked { p.accent } else { p.muted })) })
+    checkbox_with(mut v,key,label,CheckboxSpec { state: if checked { .Checked } else { .Unchecked } },p,move msg)
+}
+
+/// The caller decides the next state on activation, including how to resolve Mixed.
+pub fn checkbox_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: CheckboxSpec, p: Palette, move msg: Msg) {
+    let checked = spec.state is .Checked
+    let active = !(spec.state is .Unchecked)
+    let fill = if spec.disabled { p.muted } else { p.accent }
+    let action = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ink(if spec.disabled { p.muted } else { p.text })),
+        border: .Some(ui.Color.clear()), border_w: 1.0, pressed_border: .Some(ink(p.focus)), radius: 4.0,
+        font: ui.Font.sized(13.0,ui.FACE_MEDIUM), pad: ui.Insets { left: 29.0, top: 4.0 } })
+    let mark = v.style(ui.Style { bg: .Some(ink(if active { fill } else { p.background })),
+        radius: 4.0, border_w: 1.0, border: .Some(ink(if active { fill } else { p.muted })) })
     v.stack(key,ui.Box { h: .Fixed(28.0) }) { mut v =>
         v.button_box("control",label,.Fill,.Fill,action,move msg)
-        v.describe(if checked { ui.CHECKED } else { 0u8 },label)
-        v.row("indicator",ui.Box { h: .Fill, align: .Center }) { mut v =>
+        // Blood 0.0.24's kit uses Switch with the value "mixed". There is
+        // no checkbox role or mixed flag. Spell out the off state for speak().
+        v.describe_switch(checked)
+        v.describe(if spec.disabled { ui.DISABLED } else { 0u8 },match spec.state {
+            .Checked => ""
+            .Unchecked => "unchecked"
+            .Mixed => "mixed"
+        })
+        v.row("indicator",ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 5.0 } }) { mut v =>
             v.decorative()
             v.row("box",ui.Box { w: .Fixed(16.0),h: .Fixed(16.0),style: mark,align: .Center,justify: .Center }) { mut v =>
                 if checked {
@@ -129,6 +239,9 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, p
                         c.line(ui.canvas.Pt.new(1.5,6.0),ui.canvas.Pt.new(4.5,9.0),pen)
                         c.line(ui.canvas.Pt.new(4.5,9.0),ui.canvas.Pt.new(10.5,3.0),pen)
                     }
+                } else if spec.state is .Mixed {
+                    let dash = v.style(ui.Style { bg: .Some(ink(p.active_thumb)), radius: 1.0 })
+                    v.rect("dash",ui.Box { w: .Fixed(10.0), h: .Fixed(2.0), style: dash })
                 }
             }
         }

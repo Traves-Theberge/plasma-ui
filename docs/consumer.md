@@ -1,0 +1,281 @@
+# Consumer proof on Linux
+
+Input Overlay consumes Plasma from the `blood/` directory on the `blood` branch of the `input-overlay` repository. Follow the [project rules](../AGENTS.md) and run each check separately.
+
+| Check | Where to run it | What it verifies |
+| --- | --- | --- |
+| `./scripts/test-package` | Plasma root | Blood resolves the committed 0.1.0 package using a temporary local tag and checks its matching gallery. |
+| `./scripts/test-overlay` | Plasma root | The overlay builds and runs against local 0.2.0 in a temporary workspace. The consumer checkout stays unchanged. |
+| `./run.sh --build` then `tests/private.sh` | Input Overlay's `blood/` directory | The app builds and runs its private demo with its verified local 0.2.0 snapshot. |
+
+To exercise the workspace dependency in the local linked worktree, run the following commands.
+
+```sh
+cd "$HOME/git/input-overlay-blood/blood"
+./run.sh --build
+tests/private.sh
+```
+
+## Local 0.2.0 compatibility check
+
+Run `./scripts/test-overlay` in Plasma to check a trusted copy of the current Blood consumer with this working tree. It builds a temporary native workspace, runs the app tests, compiles the Linux host and runs the private offline demo. The recording of the active frame is written to `build/overlay-demo.png`. The real consumer files, Git revision, lock and executable remain unchanged. The individual component pages and the [offline session](sessions.md) exercise the public APIs in isolation and together.
+
+The [compatibility script](../scripts/test-overlay) copies the consumer’s workspace manifest and lockfile into a temporary directory. It places the current library in the copy’s `build/plasma` slot. Blood verifies the frozen lock offline. The script checks the UI release tag, resolves each cached package with `blood pkg info` and checks its path and commit before staging it. A missing or mismatched dependency stops the check.
+
+The separate native build uses the locked ABI, color, GPU, motion and UI packages, including the UI subpackages. It takes only `shell_linux.c`, `shell_linux.h`, `wayland_linux.c` and `x11_linux.c` from the overlay’s `pkg/ui/linux`. The overlay supplies its local HTML, HTTP, schedule, TLS and verify packages. No old tracked UI or ABI package is copied wholesale.
+
+**Measured after both workspaces migrated to Blood 0.0.24.** Frozen verification passed for all ten packages at `41b020de0f8213cccfbd1d538d937ca0eb4b9c1a`. All 67 app tests passed. The Linux host built and the private Xvfb demo passed. Before and after comparisons matched for the consumer’s Git index, sources, manifests, lockfile, Plasma snapshot and verified binaries. This exercises the working-tree Plasma library. A Git pin for Plasma 0.2.0 still requires a separate approved revision.
+
+**Measured in the local checkouts.** Input Overlay's `plasma.sha256` identifies the five Blood files in the earlier 0.2.0 snapshot. The current workspace adds `focus.blood`, `scopes.blood`, `keyboard.blood` and `announcements.blood`. It changes `selection.blood` to use its shared barrier and updates `forms.blood` and `controls.blood` for accessibility. A future review must include the complete Plasma package. Copying selection alone would omit a dependency. Existing verified copies in the app's `build/plasma/` remain usable. A clean overlay bootstrap from this updated Plasma directory will fail checksum verification until the overlay lead reviews and adopts it. The app's launcher checks the expected version, source, dependencies and capabilities. Its first build needs the matching sibling sources or an existing verified snapshot. A fresh checkout without either cannot obtain this version from Git.
+
+**Historical check before the consumer migrated.** The isolated check compiled the current Plasma sources and the consumer’s own vendored packages with the 0.0.24 compiler. All 67 overlay tests passed, the executable built and the private offline demo passed. The consumer workspace still specified 0.0.23 when copied. This proves source compatibility for that combination only. The overlay’s toolchain change and any later Plasma snapshot adoption are independent.
+
+**Measured in the [combined session pass](sessions.md#overlay-resource-measurements).** All 48 consumer tests and the private offline demo passed with each library, first using the earlier verified snapshot and then the current Plasma sources. The applied UI and test files matched the isolated copies. The package checksum, launcher's snapshot and Git dependency state stayed unchanged.
+
+**Measured in an earlier pass on 2026-12-26.** A run during the overlay's device refactor encountered duplicate declarations, then a second run encountered moved values in the hotplug tests. After the consumer edits, separate compatibility runs passed all 24 tests in the staged snapshot and all 29 in the working tree. Both built the native executable and passed the private Xvfb demo. The working tree's app and Linux source checksums were unchanged across that run. These checks use an isolated workspace and synthetic events. They do not establish a Git pin, physical capture or rendering in OBS.
+
+### Next pin for Input Overlay
+
+**Target Plasma 0.2.0 on Blood 0.0.24.** The overlay adopted an earlier snapshot of this Plasma version as a local workspace member. Upgrading Plasma’s toolchain does not refresh that snapshot. Its last Git pin was 0.1.0 at `1771878ac298af335713c837e619cc9ba0d2c393`. There is no approved 0.2.0 commit or tag. The overlay's lock covers external packages. Its checksums separately identify Plasma.
+
+1. After Joe approves a commit, run `./scripts/test-package HEAD` in Plasma. Check the resolved version, commit and subtree hash.
+2. With the overlay lead, change the dependency in `app/package.blood` to a Git source with the approved full revision and `path: "plasma"`. Remove the local workspace member. Replace the launcher's snapshot bootstrap with a frozen fetch and verification of the Git source. Keep the version check and direct UI grant.
+3. Use the same `BLOOD_PKG_OFFICIAL_REPO` for all commands. Run `blood pkg lock`, inspect `blood pkg info plasma` and the lock diff, then test a fresh checkout without a pre-existing snapshot. Run `./run.sh --check`, `./run.sh --test`, `./run.sh --build` and `tests/private.sh` in the consumer.
+
+## What Blood 0.0.23 resolves
+
+**Measured locally.** The existing [library manifest](../plasma/package.blood) at revision `1771878ac298af335713c837e619cc9ba0d2c393` already declared `plasma` version `0.1.0`, with no entry or host capabilities. The package smoke test still targets this revision by default. The gallery is now under `examples/gallery`.
+
+The local [package test](../scripts/test-package) provides a throwaway Git tag, runs Blood's resolver in a workspace containing only the gallery, verifies a frozen offline fetch, compares the fetched subtree and checks the application. Blood reported the following values for the tag and for the overlay's former exact revision pin.
+
+| Lock field | Value |
+| --- | --- |
+| Package and version | `plasma` 0.1.0 |
+| Path | `plasma` |
+| Commit | `1771878ac298af335713c837e619cc9ba0d2c393` |
+| Hash | `blake3:27789d1e4fe019ecb29cc2842d1cced63e79c41f46f4b49085f3e919258ba9d1` |
+| Dependencies | `ui` |
+| Capabilities and FFI | `[]` and `false` |
+
+The installed `blood guide packages` documents Git tag, branch and revision selectors. An exact tag plus the generated lock is the versioned distribution path. A public tag has not been created. The smoke test needs the original commit in local history.
+
+## Native link boundary
+
+### Current Blood 0.0.24 workspace
+
+**Measured locally.** Blood resolved the [lockfile](../package.lock) to v0.0.24 at `41b020de0f8213cccfbd1d538d937ca0eb4b9c1a`. A frozen offline fetch verified all ten packages. The gallery names `ui.tokens` directly. The library needs only `ui`. Color, GPU and motion are transitive UI dependencies. The [focus layer](../plasma/focus.blood) opens the scrim and panel as linear groups and closes them in reverse order. This avoids the new compiler’s `call_aliases` rejection when a nested callback captures the dialog body.
+
+With the local wgpu-native wrapper, `blood --frozen build gallery.main` refused `webgpu/webgpu.h` outside the external UI package root while compiling `linux/wayland_stubs.c`. The [native staging helper](../scripts/blood-env) selects the matching SDK and copies the Linux UI dependency graph, including `color`, `gpu`, `motion` and the test dependency `verify`, into a temporary workspace. The compiler store for this workspace is removed with it. The real manifests and package cache stay unchanged during staging.
+
+**Measured without the wrapper.** A frozen direct build linked successfully. Its ELF dependencies omitted `libwgpu_native.so`. The executable exited with status 2 on private Xvfb and reported that it was built without the wgpu-native v29 renderer. The [stock Linux host](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/ui/linux/shell_linux.c#L786-L792) rejects window creation in that configuration. The staged build links the renderer and opens successfully.
+
+**Measured on 2026-12-26.** Both the frozen external package tests and the staged gallery tests passed all 49 cases. The default launcher and explicit release build produced identical binaries. The private Xvfb run exercised nested and inline Tab traversal, disabled items and Escape restoration in both themes. Each of the four focus states recorded zero presentations in a single settled three-second interval. One release probe timed 1,000 modal and 1,000 inline cycles after 20 warm-ups each. Blood reported zero heap allocations on each path. These are scene checks and short idle samples. They do not establish input or GPU latency.
+
+[Dark modal](screenshots/blood-0.0.24/dark-modal.png) and [light modal](screenshots/blood-0.0.24/light-modal.png) show the 820 × 486 release window on a private 1280 × 1024 Xvfb display at 96 dpi and 1× scale.
+
+### Historical Blood 0.0.23 evidence
+
+**Measured locally.** A separate consumer that referenced only `plasma.Palette.light()` passed `blood check`. With the lab's wgpu Clang wrapper, `blood build` refused `webgpu/webgpu.h` outside the external `ui` package root. Without the wrapper, compilation stopped at `pkg/ui/linux/shell_linux.c:12` with `GNU-style inline assembly is disabled`. The ELF `UI_LINUX_DEP_LIB` macro at `pkg/ui/linux/ui_linux.h:75` uses inline assembly. The v0.0.23 compiler applies `-fno-gnu-inline-asm` to external packages in `compiler/emit/native/compile.blood`.
+
+Mixing a local UI workspace with the external package graph also failed to lock. Blood reported `abi` with an unexpected path on a workspace dependency. An earlier overlay kept a linear socket in window state, which conflicted with the `Discard` constraint on `ui.dispatch_with`. The current app keeps descriptors in its outer loop and dispatches to the model.
+
+The gallery builds with the trusted Blood v0.0.23 source as temporary workspace members. The overlay verifies its Plasma snapshot and stages the same files with its local UI for native builds. A Git pin would remove the snapshot bootstrap. Removing the Linux staging step also needs a supported native link declaration and SDK header path in Blood. Verify a direct locked native build before removing staging.
+
+## Component migration map
+
+**Measured in source on 2026-12-26.** The overlay's `app/view.blood` uses all four controls. The [gallery captures](screenshots/tightening/README.md) show simulated examples. The two device selection patterns have different layouts.
+
+| Need | Current consumer | Remaining limit |
+| --- | --- | --- |
+| Exclusive plugin versions | `segments` selects one profile. The app converts the index and routes focus through `segment_id`. | Labels must fit the row. The caller owns focus routing. |
+| Read-only state and counters | `setting_row(..., .Disabled)` keeps the value and event count visible. | The new working tree treats height as a minimum, with room for multiline text. The overlay still uses the earlier snapshot. |
+| Device selection | The app now uses `search_select` in its review screen. Its messages carry an inventory revision. The gallery uses [`search_select_editor`](api.md#searchable-device-lists). Both wrap full names. | The application must validate identity and reject stale revisions. The consumer still uses the string callback, so the gallery allocation result does not extend to this picker. |
+| Warnings and review | The app uses `notice`, `confirmation` and `.Warning`, focuses Cancel and routes focus after either decision. | Consent, device checks and focus restoration still depend on the host. |
+| Appearance and forms | The overlay uses the Plasma palette, `card_style` for dashboard and device cards, and `field_style` for the address, port and source name. | `field` fixes the editor key to `input`. The host pairs each visible label with a native field to preserve `endpoint/ip/addr`, `endpoint/port/number` and `client/name` under `shell/root`. It owns validation, saved settings, the application mark and the action IDs. |
+| Activity | The [session example](sessions.md) passes the inner width to `activity` for one canvas. The overlay still draws a responsive canvas with its own status and scale. | The overlay's verified snapshot lacks the width argument. Its flexible chart cost more per update in a paired trial. Recheck chart parity and timing when adopting the new snapshot. |
+| Accessibility | The [gallery checks](semantics.md) include field notes, mixed states and live announcements on a separate test host. The overlay keeps its existing editor IDs and uses `field_style` directly, so it does not inherit the new field notes. | [Stock Blood](native.md#linux-accessibility) still leaves Linux screen-reader delivery disabled, even with D-Bus headers installed. Keep user feedback visible. |
+
+### Minimum window and tray
+
+**Measured on the verified Plasma 0.2.0 snapshot.** One isolated `tests/hotplug.sh --tray` run exercised both themes at 480 × 440 on a private Xvfb display. It used a private D-Bus watcher, synthetic keyboard and mouse FIFOs, temporary preferences and a loopback receiver. The test compares the rendered header across editing, diagnostics and review, checks tab focus colors, and cancels full-keyboard consent before opening any device. With the mouse denied, Disconnect, Stop and review and Hide to tray all fit. The dark run restored access and disconnected while hidden. The light run hid and restored the degraded window, then stopped the session and returned to review.
+
+| Private test window | Dark | Light |
+| --- | --- | --- |
+| Degraded input | [Dark](screenshots/tray/dark-degraded.png) | [Light](screenshots/tray/light-degraded.png) |
+| Full keyboard consent | [Dark](screenshots/tray/dark-full-keyboard-warning.png) | [Light](screenshots/tray/light-full-keyboard-warning.png) |
+
+**Measured with the same consumer source.** Both app and Linux lints were clean. All 55 app tests and the private demo passed with each library, the reviewed snapshot and the working tree. The tray run above used the snapshot only. In one separate `TIMED_TEST=1 tests/private.sh` run on that release build, Cancel test took focus during countdown. The loopback receiver measured 5.02 seconds to connect after arming, 30.00 seconds to close and no reconnect during the next 2.5 seconds. This exercised synthetic data only.
+
+### Full device names
+
+The old overlay shortened long names before drawing. The current `app/devices.blood` keeps the trimmed name and event suffix, falling back to “Input device” only when the name is empty. Device identity remains separate from the display label.
+
+Blood 0.0.23 lays out ordinary button text on one line. The wrapping probe in `pkg/ui/slab/layout.blood` applies to flexible-height text and multiline fields. Plasma uses a native button for focus, activation and the complete accessible name. A decorative text node sizes the same stack to the wrapped label. Let the caller's layout grow vertically. The [tests](../examples/gallery/consumer_tests.blood) check the last line's hit area and compare the full UTF-8 bytes in Blood's semantic tree. The test formatter `Access.speak` replaces non-ASCII bytes with question marks, so its output alone cannot verify names with accents.
+
+## Remaining work in priority order
+
+**Inferred from the local source and [screenshots](screenshots/README.md).** These are recommendations. The sizes describe the scope of verification and changes, with no delivery dates implied.
+
+| Priority | Constraint on an application today | Recommended mission and completion check |
+| --- | --- | --- |
+| First | Another checkout cannot resolve 0.2.0 using Blood's Git resolver. Linux native linking still depends on staging. | **Medium, across both repositories.** With Joe's approval, [verify a real revision](#next-pin-for-input-overlay) and switch the overlay with its lead. Demonstrate the locked build and offline demo from a cold checkout. Retain the documented Linux staging until Blood supports a direct link. |
+| Second | Input Overlay checks inventory revisions, but its picker still passes owned strings on each edit. | **Medium, consumer integration.** With the overlay lead, adopt the model-owned editor and single-canvas chart. Repeat the hotplug, cancellation and identity tests and measure filtering and running updates in the app. |
+| Third | Stock Blood 0.0.23 leaves Linux accessibility disabled. The [private adapter](filtering.md#linux-screen-reader-boundary) exposes a read-only tree. Private X11 measurements cannot establish physical screen latency. | **Large, native platform work.** Test assistive actions, text and caret access, and Orca output on the private host. Integrate bus readiness into the host wait set before considering default use. Compare frame delivery on a real compositor when a test display is available. |
+
+Keep Haiwire's charcoal surfaces and minimal separators, Jawjack's lilac selection color and the independent focus outline. Use LinX for compact grouped controls and aligned status readouts. The [framework roadmap](PARITY.md) sets the interaction and completeness bar. Keep testing text wrapping and keyboard navigation at narrow widths. Further shrinking every hit target would make the short controls harder to use.
+
+## Gallery and overlay measurements
+
+The [idle audit](idle.md) separates idle wakeups, successful presentations and CPU use. It also covers static diagnostic tabs during background sampling. The [combined session report](sessions.md) measures the preceding control and layout changes. The measurements below describe earlier stages of development.
+
+The [native gallery measurements](native.md) separate input to X11 pixels, GPU pass duration, presentation, resize and allocation costs. The earlier fake-shell layout measurements below cover a different part of the pipeline. The new keyboard outlines require no changes to the 0.2.0 API. This pass leaves the overlay dependency and the approved release process unchanged.
+
+### Adaptive controls in local 0.2.0
+
+**Measured on 2026-12-26.** [Before and after captures](screenshots/tightening/README.md) show the release builds in private Xvfb. The gallery now permits 480 × 470 windows. Below 680 points it narrows the sidebar, puts appearance help below the controls, stacks the session switches and gives the open picker the full pane width. A setting row's requested height is a minimum. The text sets its final height. The independent switch rail stays centered. Compact layout reduces the row minimum and the search field height.
+
+**Filter and focus.** The [new control](api.md#searchable-device-lists) indexes 128 simulated device names on first visit. It draws at most four results with original device indices and a visible position range. The limit applies to rows. Pixel height varies with the text. Wrapped names can require more vertical space, so leave scrolling available in the parent. A query change starts at the first result. Rebuild the index after a device rescan. Check the identity again before capture.
+
+For the gallery's [measured edit path](filtering.md), store a `ui.TextField` alongside `plasma.Search`. Create it with `plasma.filter_editor()` when opening a new session and forward native changes to `Search.apply_edit`. The original `search_select` callback still accepts a string. The overlay has since added filtered review through the string callback. Neither the model-owned editor nor the private AT-SPI experiment is part of a verified Git release.
+
+The gallery moves focus from the trigger to the filter. For a long result list, one wheel handler stays on the panel. Treat `.Open` while already expanded as a request to focus the filter and leave the query and offset intact. Initialize the selection and results only when the panel was closed. Tab moves to the first visible option, Shift+Tab returns to the filter, and disabled controls stay out of the sequence. The wheel advances by one row per event. Arrow keys wrap. Page keys advance through results. Home and End jump while an option has focus. Enter picks and Escape cancels. Both restore the trigger. The host must still wire the effects. Blood exposes options as buttons. Native Linux screen-reader delivery remains blocked as described above.
+
+**Measured in the earlier adaptive pass.** The independent overlay compatibility check passed 32 tests, built the native application and exercised the private offline demo. That revision of the app still used a cycle picker. It did not test search against live devices or verify a Git dependency.
+
+### Tightening measurements
+
+**Measured on 2026-12-26.** Both snapshots declare Plasma 0.2.0. The baseline is the unchanged local release behind the earlier [gallery captures](screenshots/README.md). The updated build includes searchable devices, adaptive settings and a persistent scroll container. Blood 0.0.23 release executables ran one at a time under the shared lock on Linux x86-64. The private Xvfb window was 820 × 486. No overlay rebuild was included in these timings.
+
+| Median gallery cost | Before | After |
+| --- | ---: | ---: |
+| Startup to visible swatches | 297.88 ms | 281.37 ms |
+| Idle CPU, percent of one logical core | 0.00% | 0.00% |
+| Idle RSS | 157.23 MiB | 157.27 MiB |
+| Idle PSS | 81.09 MiB | 81.21 MiB |
+| Idle private memory | 60.66 MiB | 60.77 MiB |
+| Executable bytes, one build each | 1,534,488 | 1,567,256 |
+
+Six launch pairs alternated order after one warm-up per binary. The probe sampled the lilac and mint swatches every 2 ms. After one second to settle, each idle sample covered four seconds of process CPU ticks. RSS, PSS and private clean plus dirty memory came from Linux `smaps_rollup` at the end of each sample. The gallery loads the inventory on the first visit to Device picker.
+
+**Inferred.** The startup ranges overlapped (278.10–340.21 ms before and 275.23–301.50 ms after). There is no clear launch regression. A CPU tick represents 0.25 percentage points, so smaller costs are unresolved. The executable grew by 32 KiB with the new control, Unicode filtering and example code. These samples do not measure peak memory while indexing or GPU time.
+
+| Median update and layout cost | Before, µs | After, µs |
+| --- | ---: | ---: |
+| Exclusive selector | 35.28 | 37.36 |
+| Setting rows | 37.31 | 40.39 |
+| Picker, same 128-device inventory | 272.22 | 51.27 |
+| Warning confirmation | 40.39 | 41.51 |
+| Simulated session chart | 51.05 | 55.12 |
+
+**Measured.** Each page used ten release runs with 20 warm-ups and 500 timed updates per run, using `ui.dispatch_with`, `Scene.step_with`, `FakeShell` and `OutlineText`. These costs cover application update, view construction and layout only. The original three-device picker took 46.11 µs. For the scale comparison a disposable copy of the original page took the same prebuilt 128 names as the updated gallery. Its original `select` rendered every row. This additional baseline ran separately after the alternating pairs. The new control renders the search field, range and at most four options. All the warmed redraw workloads recorded zero new Blood heap allocations.
+
+**Measured separately.** Ten runs of 500 alternating `clavier` and `ÉDIT` edits, after 12 warm-ups each, took a median 2.44 µs per filter operation. This excludes field rendering and the initial inventory index. The first implementation allocated 64,250 times across 500 edits in a development run. The final run used 250 allocations totalling 18,000 bytes per 500 edits. The model keeps a lowercase copy of each name, trading retained memory proportional to the inventory for less repeated work.
+
+**Measured tradeoff.** Small pages took between 1.13 and 4.07 µs more per update in the paired comparison. The picker now renders an editor, a range indicator and four options instead of three. At equal inventory size the updated picker uses about 81% less CPU time per view update. This is a layout measurement and excludes native frame delivery.
+
+A second experiment ran ten rounds of four alternating variants with the same 500-update workloads. Only temporary builds had features removed. All figures below are measured median µs per update.
+
+| Page | Original | Updated with fixed rows and plain column | Updated with adaptive rows and plain column | Final with scrolling |
+| --- | ---: | ---: | ---: | ---: |
+| Setting rows | 37.00 | 38.74 | 40.13 | 39.97 |
+| Session chart with two settings | 50.85 | 52.46 | 54.92 | 54.97 |
+| Exclusive selector | 35.72 | 36.67 | 36.34 | 36.69 |
+| Confirmation | 40.73 | 40.71 | 42.26 | 41.43 |
+
+**Inferred.** Measuring wrapped setting text accounts for part of the cost on the switch and session pages. Removing the scroll container did not produce a consistent gain. The remaining small differences include the responsive gallery layout and measurement noise. Their individual causes are unresolved. Keeping a stable scroll owner across the width breakpoint also fixed a reproducible loss of filter focus.
+
+### Overlay controls in the gallery before tightening
+
+**Measured locally on 2026-12-26.** The baseline is the saved local 0.2.0 gallery just before this control pass. It already had the indexed selector, disabled `switch_row`, a single-line selector and a confirmation dialog. Both release builds used Blood 0.0.23 on Linux x86-64 with the same 820 × 486 window and matching toolchain sources. These timings cover the gallery only.
+
+**Native method.** A private Xvfb session shared an isolated graphics cache. After one uncounted launch per build, six pairs ran sequentially in alternating order. Startup measures process spawn to the first visible lilac and mint swatches, polled every 2 ms with X11. It excludes compilation. Each process settled on Appearance for one second before a four-second idle sample. Memory comes from `smaps_rollup` at the end of each sample. Private memory is private clean plus dirty pages. CPU uses process user and system ticks as a percentage of one logical core.
+
+| Measured gallery cost | Baseline | Updated |
+| --- | ---: | ---: |
+| Median time to painted controls | 299.8 ms | 295.4 ms |
+| Median idle CPU | 0.00% | 0.00% |
+| Median idle RSS | 157.35 MiB | 157.25 MiB |
+| Median idle PSS | 86.50 MiB | 86.52 MiB |
+| Median idle private memory | 60.62 MiB | 60.68 MiB |
+| Release executable, excluding shared libraries | 1,501,720 bytes | 1,534,488 bytes |
+
+**Inferred.** The executable grew by 32 KiB. The launch ranges overlap and the private memory difference is smaller than the variation across runs. Neither establishes a material change. The CPU counter resolves 0.25 percentage points per sample. A zero median leaves smaller costs unresolved.
+
+**Layout method.** Ten alternating release runs per build and page each used 20 warm-ups and 500 timed updates. The harness dispatched a synthetic timer message and stepped a Blood scene with `FakeShell` and `OutlineText`. Only the chart advances its sample history. The control examples redraw a stable state. Measurements cover update, view construction and layout. They exclude scheduling, host font shaping and GPU presentation. Native frame latency and physical device behavior remain unmeasured.
+
+| Measured page | Median µs/update before | Median µs/update after | Blood heap allocations per 500 updates, before → after |
+| --- | ---: | ---: | ---: |
+| Three plugin versions | 49.16 | 35.03 | 1,500 → 0 |
+| Switch rows | 52.74 | 36.85 | 1,500 → 0 |
+| Expanded device list | 57.26 | 45.28 | 1,500 → 0 |
+| Confirmation open | 54.65 | 39.50 | 2,000 → 0 |
+| Running chart | 65.73 | 49.36 | 0 → 0 |
+
+**Measured during development.** The first wrapping picker took 60.93 µs per update against a 57.80 µs baseline in a separate paired run. The final gallery reuses the sidebar list when the active page, theme, accent, icons, density and query are unchanged. Search editing remains live. The examples also store their snippet lines directly to avoid splitting text on each draw. The final picker workload includes longer labels and more lines than the baseline.
+
+**Measured in private Xvfb.** In both Dark and Light, pointer input selected each plugin version, locked and unlocked the keyboard setting, picked a wrapped keyboard name, and exercised cancellation and acceptance. The locked row stayed unchanged after a click. The focused device retained its outline across both lines. The [scene tests](../examples/gallery/consumer_tests.blood) cover keyboard navigation, full accessible names, focus restoration, sidebar updates and warmed allocations. These checks use simulated data.
+
+### Earlier gallery and overlay comparison
+
+**Measured locally on 2026-12-26.** Both builds used Blood 0.0.23 on Linux x86-64 and the same Input Overlay application. The comparison starts with the earlier local 0.2.0 worktree, immediately before the denser layout, selector, confirmation dialog and chart changes. Each release was built one at a time from a temporary workspace. Both overlay builds used the working library and the existing compatibility calls. The installed overlay pin stayed at 0.1.0.
+
+| Release executable | Earlier | Updated | Change |
+| --- | ---: | ---: | ---: |
+| Gallery | 1,481,240 bytes | 1,501,720 bytes | +20 KiB |
+| Input Overlay | 1,702,424 bytes | 1,702,424 bytes | 0 |
+
+The updated release builds took 3.67 s for the gallery and 4.20 s for the overlay. These are single `blood build --release` timings with warm toolchain caches, excluding workspace preparation. Executable sizes exclude shared libraries.
+
+**Default windows.** Medians of three runs per application and revision under private Xvfb. Each revision used a fresh test home and graphics cache shared across its three rounds. Each window settled for two seconds per state. CPU is the process's user and system ticks over five seconds as a percentage of one logical core. Memory comes from Linux `smaps_rollup` at the end of that interval. Idle means Appearance or the disconnected demo. Active means the gallery's 450 ms synthetic timer or the overlay's offline demo. In each run the captured frames changed during activity.
+
+| Application and state | CPU, earlier → updated | RSS, MiB | PSS, MiB |
+| --- | ---: | ---: | ---: |
+| Gallery idle | 0.0% → 0.0% | 159.6 → 157.4 | 73.1 → 106.8 |
+| Gallery active | 3.98% → 2.40% | 162.3 → 159.4 | 88.2 → 107.5 |
+| Overlay idle | 0.0% → 0.0% | 155.7 → 155.8 | 83.7 → 104.7 |
+| Overlay active | 4.98% → 4.39% | 156.4 → 156.4 | 103.2 → 104.9 |
+
+The gallery default shrank from 900 × 584 to 820 × 486. The overlay stayed at 480 × 440. A 0.0% median means the interval was below the CPU counter's resolution. RSS includes shared pages and PSS apportions them among processes. Active gallery PSS alone ranged from 67 to 147 MiB in the earlier runs.
+
+**Matched windows.** A second series paired the two builds per application in one isolated display and cache, reversing order in the middle round. Each active window settled for 1.5 seconds after the first demo capture. These are medians of three five-second samples per build. Private memory sums `Private_Clean` and `Private_Dirty`.
+
+| Active window | CPU, earlier → updated | Private, MiB | PSS, MiB |
+| --- | ---: | ---: | ---: |
+| Gallery, 910 × 590 | 2.99% → 2.80% | 96.89 → 96.38 | 108.08 → 107.50 |
+| Overlay, 480 × 440 | 4.59% → 4.59% | 92.28 → 92.33 | 102.70 → 102.90 |
+
+**Inferred.** At matched sizes, private memory changed by less than 1 MiB for both programs. The smaller gallery window likely contributed to the lower CPU readings at defaults. The matched gallery CPU difference is about one tick over five seconds, too small to establish a speedup.
+
+**Measured in isolation.** At 820 × 486, a release harness ran 20 warm-up ticks and measured 500 more with `ui.dispatch_with`, `Scene.step_with`, `FakeShell` and `OutlineText`. Blood's heap counters recorded 2,500 allocations totaling 528,000 bytes before and zero after. The gallery now generates samples in a fixed array and uses indexed nodes for chart bars. The [regression test](../examples/gallery/consumer_tests.blood) checks for zero new allocations in this scope. The measurement excludes the native renderer, real font shaping, timer scheduling and the standalone overlay.
+
+## Original 0.1.0 findings
+
+| Need | What the consumer did with 0.1.0 |
+| --- | --- |
+| Three or more exclusive options | `choice` takes two labels. The three plugin versions use Plasma buttons and Blood selection metadata. |
+| Disabled switch with value and detail | Switches become passive status and count rows while running. The model prevents edits. |
+| Button sizing and emphasis | Buttons hug their content at height 27. Full-width actions and a warning variant are missing. The live confirmation uses Danger. |
+| Device picker and long labels | Buttons cycle through devices. The app retains its device-name truncation. There is no picker, overflow tooltip or full-name disclosure. |
+| Labelled fields, validation and alerts | Plasma supplies a style. Blood handles fields, labels, layout, warning text and validation feedback. |
+| Confirmation and action layout | The app composes review screens and button groups with Blood rows and columns. |
+| Panels, badges and semantic colors | The app uses Blood surfaces, Plasma status for mode and local mint and amber values. The fixed danger ink cannot be themed. |
+| Graph, icon and resizing | The existing activity graph and mark use Blood canvas. The plot is fixed at 404 logical pixels when the window widens. |
+| Window and linear resources | Blood owns the loop. The Linux host uses the app's two pre-existing `?Discard` bounds. |
+
+**Scope.** Private Xvfb tests covered demo, device review without confirming real input, and synthetic WebSocket traffic to localhost. They do not establish physical input, OBS rendering, Wayland behavior or latency. The app remains disconnected at launch.
+
+## Historical 0.1.0 overlay costs
+
+**Measured locally.** Linux x86-64, Blood 0.0.23, one build or renderer at a time. The baseline is the Blood overlay saved before Plasma integration at `$HOME/git/blood-lab/projects/input-overlay/build/pre-plasma/release`. The lab's later `build/release` already uses Plasma. Release builds used fresh workspace directories and warm toolchain/package caches. New timings include the launcher's lock verification and workspace preparation.
+
+| Measurement | Before | Plasma 0.1.0 |
+| --- | ---: | ---: |
+| Release wall time, seconds | 4.13, 4.57, 4.35 | 4.31, 4.39, 5.52 |
+| Median wall time | 4.35 s | 4.39 s |
+| Executable, excluding shared libraries | 1,690,136 bytes | 1,698,328 bytes |
+| Median idle PSS | 144.1 MiB | 143.6 MiB |
+| Median idle RSS | 208.1 MiB | 206.8 MiB |
+
+The overlay's `tests/compare.sh` took three paired samples from Linux `smaps_rollup` in disconnected demo windows. Each process used a fresh graphics cache, settled for three seconds and ran ten more seconds before measurement. A preliminary shared-cache run was excluded because the second process could reuse the first renderer's work.
+
+**Inferred.** The executable grew by 8 KiB. With three samples, treat the build time and memory as similar. These measurements do not support a speed or memory advantage.

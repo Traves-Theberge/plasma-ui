@@ -1,0 +1,164 @@
+namespace gallery.tests
+
+// The native editor owns revision and history buffers. Check the user-facing
+// state after reset without comparing the allocation state of those buffers.
+priv fn check_defaults(s: gallery.State) {
+    assert s.page == 0 && s.theme == 0 && s.accent == 0 && !s.compact
+    assert s.icons && s.hints && s.footer && s.query == "" && s.value == "linux-gaming"
+    assert s.clicks == 0 && s.checked && s.profile == 0 && s.enabled && !s.locked && s.phase == 0
+    assert s.devices.len() == 0 && s.search == plasma.Search.new() && s.editor.value == ""
+    assert s.device == 0 && !s.choosing && !s.reviewing && s.decision == 0 && s.sample == 0
+    assert !s.running && s.keyboard && s.mouse && s.generation == 0 && s.ticks == 0
+    assert !s.configuring && s.source == gallery.SourceSettings {} && s.draft == gallery.SourceSettings {}
+}
+
+test "switching pages preserves changes and reset is scoped to the current page" {
+    let s = gallery.State {}
+    s.update(.Theme(1))
+    s.update(.Page(1))
+    s.update(.Click)
+    s.update(.Reset)
+    assert s.theme == 1 && s.clicks == 0 && s.page == 1
+    s.update(.Page(0))
+    s.update(.Reset)
+    check_defaults(s)
+}
+
+test "navigation filter matches a substring regardless of case" {
+    let s = gallery.State {}
+    assert s.matches(0)
+    s.update(.Query(" FIELD "))
+    assert s.matches(5) && !s.matches(4)
+}
+
+test "accent and theme affect colors independently" {
+    let s = gallery.State {}
+    let initial = s.palette().accent
+    s.update(.Accent(2))
+    assert s.palette().accent != initial
+    let dark = s.palette().accent
+    s.update(.Theme(1))
+    assert s.palette().accent != dark && s.palette().accent == s.color(2)
+}
+
+test "example controls retain independent state" {
+    let s = gallery.State {}
+    s.update(.Click)
+    s.update(.Check)
+    s.update(.Pick(2))
+    s.update(.Flip)
+    s.update(.Edit("sample.blood"))
+    s.update(.Cycle)
+    assert s.clicks == 1 && !s.checked && s.profile == 2 && !s.enabled
+    assert s.value == "sample.blood" && s.phase == 1
+    s.update(.Page(5))
+    s.update(.Reset)
+    assert s.value == "linux-gaming" && s.clicks == 1 && s.phase == 1
+}
+
+test "appearance reset restores hidden controls and density" {
+    let s = gallery.State {}
+    s.update(.Compact(true))
+    s.update(.Hints)
+    s.update(.Icons)
+    s.update(.Footer)
+    s.update(.Accent(4))
+    s.update(.Reset)
+    check_defaults(s)
+}
+
+test "theme and accent combinations preserve foreground contrast" {
+    for mode in 0..3u64 {
+        for accent in 0..5u64 {
+            let s = gallery.State { theme: mode, accent }
+            let p = s.palette()
+            for color in [p.text,p.muted,p.accent,p.success,p.warning,p.error] {
+                assert ui.tokens.contrast_ratio(color,p.surface) >= 4.5
+                assert ui.tokens.contrast_ratio(color,p.background) >= 4.5
+            }
+            assert ui.tokens.contrast_ratio(p.muted,p.control) >= 4.5
+            assert ui.tokens.contrast_ratio(p.accent,p.hover) >= 4.5
+            for bg in [p.control,p.surface,p.hover] {
+                assert ui.tokens.contrast_ratio(p.focus,bg) >= 3.0
+            }
+            assert ui.tokens.contrast_ratio(p.accent,p.active_thumb) >= 4.5
+            assert ui.tokens.contrast_ratio(p.danger_fill,p.danger_text) >= 4.5
+            assert ui.tokens.contrast_ratio(p.warning,p.warning_text) >= 4.5
+            assert ui.tokens.contrast_ratio(p.track,p.thumb) >= 3.0
+        }
+    }
+}
+
+test "an old timer cannot restart the preview or change the next session" {
+    let s = gallery.State { page: gallery.OVERLAY }
+    s.update(.ToggleDemo)
+    s.update(.DemoInput)
+    assert s.running && s.keyboard
+    s.update(.DemoTick(0))
+    assert s.ticks == 1
+    s.update(.Page(3))
+    assert !s.running
+    s.update(.Page(gallery.OVERLAY))
+    s.update(.DemoInput)
+    s.update(.ToggleDemo)
+    s.update(.DemoTick(0))
+    assert s.ticks == 0 && !s.keyboard
+    s.update(.DemoTick(s.generation))
+    assert s.ticks == 1
+    s.update(.Reset)
+    assert !s.running && s.keyboard && s.ticks == 0
+}
+
+test "new pages filter and reset independently" {
+    let s = gallery.State {}
+    s.update(.Query("PICKER"))
+    assert s.matches(7) && !s.matches(8)
+    s.update(.Device(2))
+    s.update(.Page(8))
+    s.update(.Review)
+    s.update(.Accept)
+    s.update(.Advance)
+    s.update(.Page(7))
+    s.update(.Reset)
+    assert s.device == 0 && s.decision == 2 && s.sample == 1
+    s.update(.Page(8))
+    s.update(.Reset)
+    assert s.decision == 0 && s.sample == 1
+    s.update(.Page(9))
+    s.update(.Reset)
+    assert s.sample == 0
+}
+
+priv fn blended(bg: u32, fg: u32, alpha: f32) -> u32 {
+    let c = ui.Color.over_srgb(plasma.ink(bg),plasma.ink(fg),alpha)
+    (ui.linear_to_srgb_u8(c.r).to_u32() << 16) | (ui.linear_to_srgb_u8(c.g).to_u32() << 8) | ui.linear_to_srgb_u8(c.b).to_u32()
+}
+
+test "hover, notice, focus and switch colors retain contrast in every palette" {
+    for mode in 0..3u64 {
+        for accent in 0..5u64 {
+            let s = gallery.State { theme: mode, accent }
+            let p = s.palette()
+            for bg in [p.background,p.control,p.surface,p.hover] {
+                assert ui.tokens.contrast_ratio(p.focus,bg) >= 3.0
+                assert ui.tokens.contrast_ratio(p.muted,bg) >= 4.5
+                assert ui.tokens.contrast_ratio(p.text,bg) >= 4.5
+            }
+            let selected = blended(p.surface,p.accent,0.12)
+            assert ui.tokens.contrast_ratio(p.text,selected) >= 4.5
+            assert ui.tokens.contrast_ratio(p.focus,selected) >= 3.0
+            assert ui.tokens.contrast_ratio(p.accent,selected) >= 3.0
+            assert ui.tokens.contrast_ratio(p.track,p.control) >= 3.0
+            assert ui.tokens.contrast_ratio(p.track,p.surface) >= 3.0
+            assert ui.tokens.contrast_ratio(p.muted,p.active_thumb) >= 3.0
+            for tone in [p.accent,p.warning,p.success,p.error] {
+                let tint = blended(p.surface,tone,0.07)
+                assert ui.tokens.contrast_ratio(tone,tint) >= 4.5
+                assert ui.tokens.contrast_ratio(p.text,tint) >= 4.5
+            }
+            assert ui.tokens.contrast_ratio(blended(p.accent,p.active_thumb,0.06),p.active_thumb) >= 4.5
+            assert ui.tokens.contrast_ratio(blended(p.danger_fill,p.danger_text,0.06),p.danger_text) >= 4.5
+            assert ui.tokens.contrast_ratio(blended(p.warning,p.warning_text,0.06),p.warning_text) >= 4.5
+        }
+    }
+}

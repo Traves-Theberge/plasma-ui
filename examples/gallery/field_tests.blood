@@ -1,0 +1,107 @@
+namespace gallery.tests
+
+priv fn field_edit(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    s.update(move msg)
+    move cmds
+}
+
+priv fn field_pair(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    v.col("pair",ui.Box { gap: 6.0 }) { mut v =>
+        if s.enabled {
+            let note: plasma.FieldNote = if s.query.len == 0 { .Error("Enter a city") } else { .Help("Home city") }
+            plasma.field(mut v,"city","City",s.query,note,p,{ move text => .Query(move text) })
+        }
+        plasma.field(mut v,"name","Name",s.value,.Help("Full name"),p,{ move text => .Edit(move text) })
+    }
+}
+
+// Inspect the declared paint text independently of the semantic name.
+priv fn field_text(w: ui.Scene<gallery.Msg>, id: ui.Id, expected: str) -> bool {
+    let .Some(node) = w.slab.v.decl.find(id) else { return false }
+    let i = node.to_u64()
+    if w.slab.v.decl.text_len[i].to_u64() != expected.len { return false }
+    let at = w.slab.v.decl.text_at[i].to_u64()
+    for j in 0u64..expected.len {
+        if w.slab.v.decl.bytes[at+j] != expected.byte(j) { return false }
+    }
+    true
+}
+
+test "focused fields keep their own notes through editing and removal" {
+    let s = gallery.State { enabled: true, value: "Rio" }
+    let w = ui.Scene.new<gallery.Msg>(400.0,300.0)
+    let sh = ui.FakeShell {}
+    let city = ui.key("pair").child("city")
+    let input = city.child("input")
+    let name = ui.key("pair").child("name").child("input")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},field_pair)
+    w.input_with(mut s,.Focus(name),field_pair,field_edit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},field_pair)
+    assert w.focused() == name && w.a11y.speak(name) == "Name, Full name, text field, Rio"
+    w.input_with(mut s,.Focus(input),field_pair,field_edit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},field_pair)
+    assert w.focused() == input && w.a11y.speak(input) == "City, Error: Enter a city, text field"
+    assert field_text(w,city.child("label"),"City") && field_text(w,input,"City")
+    assert field_text(w,city.child("error"),"Error: Enter a city")
+    w.input_with(mut s,.Commit { text: "Lima" },field_pair,field_edit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},field_pair)
+    assert s.query == "Lima" && field_text(w,input,"Lima")
+    assert w.focused() == input && w.a11y.speak(input) == "City, Home city, text field, Lima"
+    assert w.a11y.node(city.child("error")) is .None && field_text(w,city.child("help"),"Home city")
+    s.enabled = false
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},field_pair)
+    assert w.a11y.node(input) is .None && w.a11y.speak(input) == ""
+    assert w.focused() != input
+    assert w.a11y.node(city.child("help")) is .None
+    // The application chooses the surviving focus target when removing a field.
+    w.input_with(mut s,.Focus(name),field_pair,field_edit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},field_pair)
+    assert w.focused() == name
+    assert w.a11y.speak(name) == "Name, Full name, text field, Rio"
+}
+
+priv fn empty_notes(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let note: plasma.FieldNote = match s.page { 0 => .Help(""), 1 => .Error(""), _ => .None }
+    plasma.field(mut v,"name","Name",s.value,note,s.palette(),{ move text => .Edit(move text) })
+}
+
+test "empty help and error behave like absent notes" {
+    let w = ui.Scene.new<gallery.Msg>(400.0,150.0)
+    let sh = ui.FakeShell {}
+    let root = ui.key("name")
+    for page in 0u64..3 {
+        let s = gallery.State { page, value: "Rio" }
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},empty_notes)
+        assert w.a11y.speak(root.child("input")) == "Name, text field, Rio"
+        assert w.a11y.node(root.child("error")) is .None && w.a11y.node(root.child("help")) is .None
+    }
+}
+
+priv fn field_utf8(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let note: plasma.FieldNote = if s.enabled { .Error("Nom déjà utilisé.") } else { .Help("Prénom préféré") }
+    plasma.field(mut v,"name","Prénom",s.value,note,s.palette(),{ move text => .Edit(move text) })
+}
+
+test "a note change preserves UTF-8 name and value bytes even without an edit" {
+    let w = ui.Scene.new<gallery.Msg>(400.0,150.0)
+    let sh = ui.FakeShell {}
+    let s = gallery.State { value: "Zoë" }
+    let root = ui.key("name")
+    for invalid in [true,false,true] {
+        s.enabled = invalid
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},field_utf8)
+        let .Some(node) = w.a11y.node(root.child("input")) else { assert false; return }
+        let bytes = w.a11y.curr.name_bytes()
+        let start = node.label_at.to_u64()
+        let label = std.text.from_utf8_slice(bytes[start..start+node.label_len.to_u64()]) ?? ""
+        let pos = node.value_at.to_u64()
+        assert (std.text.from_utf8_slice(bytes[pos..pos+node.value_len.to_u64()]) ?? "") == "Zoë"
+        assert label == (if invalid { "Prénom, Error: Nom déjà utilisé." } else { "Prénom, Prénom préféré" })
+        assert field_text(w,root.child("input"),"Zoë")
+        if invalid { assert field_text(w,root.child("error"),"Error: Nom déjà utilisé.") }
+    }
+}

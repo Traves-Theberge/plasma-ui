@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Link the stock capability probe and adapter, including optional D-Bus headers.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source scripts/blood-env
+src=$(plasma_sdk)
+dir=$src/pkg/ui/linux
+tmp=$(mktemp -d)
+trap 'rm -r -- "$tmp"' EXIT
+clang -std=c23 -ffunction-sections -fdata-sections -DUI_LINUX_HAS_WGPU=1 -I"$dir" \
+    "$dir"/{shell_linux,a11y_linux}.c scripts/native/a11y.c -Wl,--gc-sections \
+    $(pkg-config --cflags --libs dbus-1 wayland-client xkbcommon xcb xcb-randr) -lm -o "$tmp/check"
+env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS HOME="$tmp" XDG_RUNTIME_DIR="$tmp" \
+    dbus-run-session -- "$tmp/check"

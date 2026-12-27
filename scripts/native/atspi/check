@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# A private session bus launches a separate org.a11y.Bus and registry.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+tmp=$(mktemp -d)
+trap 'rm -r -- "$tmp"' EXIT
+clang -O2 -Wall -Wextra scripts/native/drive.c -o build/native/drive -lX11 -lXtst
+env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u NO_AT_BRIDGE \
+    HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp" XDG_CONFIG_HOME="$tmp" \
+    XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory PLASMA_PRIVATE_XVFB=1 PLASMA_PRIVATE_ATSPI=1 \
+    xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96' dbus-run-session -- \
+    scripts/native/atspi/session

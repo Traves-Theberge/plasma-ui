@@ -1,0 +1,66 @@
+namespace gallery
+
+priv fn press(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    w.input_with(mut s,.Key { key, mods },draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+// Both paths finish on Select. Each sample includes real input routing, a view
+// update and a scene step per key, with no renderer or native window.
+priv fn cycle(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, mode: u64, pencil: ui.Id) -> bool {
+    if mode == 2 {
+        press(mut w,mut s,mut sh,.Char { ch: 'd' },ui.Mods { opt: true })
+        press(mut w,mut s,mut sh,.Char { ch: 'e' },ui.Mods { opt: true })
+        if w.focused() != pencil || s.keys.selected != 3 { return false }
+        press(mut w,mut s,mut sh,.Char { ch: 's' },ui.Mods { opt: true })
+        press(mut w,mut s,mut sh,.Char { ch: 'k' },ui.Mods { cmd: true })
+    } else {
+        let next = if mode == 1 { ui.KeyIn.Down } else { ui.KeyIn.Right }
+        press(mut w,mut s,mut sh,next)
+        press(mut w,mut s,mut sh,next)
+        if w.focused() != pencil || s.keys.selected != (if mode == 1 { 3u64 } else { 0u64 }) { return false }
+        if mode == 0 { press(mut w,mut s,mut sh,.Enter) }
+        press(mut w,mut s,mut sh,.Tab)
+        press(mut w,mut s,mut sh,.Tab,ui.Mods { shift: true })
+        if w.focused() != pencil || s.keys.selected != 3 { return false }
+        press(mut w,mut s,mut sh,.Home)
+        if mode == 0 { press(mut w,mut s,mut sh,.Space) }
+    }
+    s.keys.selected == 0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let clean = true
+        for mode in 0..3u64 {
+            let s = State { page: KEYBOARD, keys: KeyboardDemo { vertical: mode == 1, automatic: mode == 1 } }
+            let timer = DemoClock {}
+            if timer.advance(mut s,1) || timer.wait_ms(1) != IDLE_MS { return 1 }
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            let strip = sample_id(KEYBOARD).child("strip")
+            let start = strip.child("select")
+            let pencil = strip.child("draw")
+            w.input_with(mut s,.Focus(start),draw,on)
+            for _ in 0..20u64 {
+                if !cycle(mut w,mut s,mut sh,mode,pencil) || w.focused() != start { return 2 }
+            }
+            let count = 1000u64
+            let blocks = std.perf.heap_allocs()
+            let bytes = std.perf.heap_bytes()
+            let start_ns = std.perf.now_ns()
+            for _ in 0..count {
+                if !cycle(mut w,mut s,mut sh,mode,pencil) || w.focused() != start { return 3 }
+            }
+            let ns = (std.perf.now_ns()-start_ns)/count
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            let name = match mode { 0 => "manual", 1 => "automatic", _ => "shortcuts" }
+            std.sys.Stdio.eprintln("path=${name} cycles=${count} allocs=${calls} bytes=${size} ns/cycle=${ns}")
+            if calls != 0 || size != 0 { clean = false }
+        }
+        if !clean { return 4 }
+    }
+    0
+}

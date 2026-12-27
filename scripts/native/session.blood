@@ -1,0 +1,38 @@
+namespace gallery
+
+// Inject a tick directly. Scheduling another timer would measure the fake clock.
+priv fn advance(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    s.update(move msg)
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let s = State {}
+        let scene = ui.Scene.new<Msg>(820.0,486.0)
+        let shell = ui.FakeShell {}
+        ui.dispatch_with(mut scene,mut s,.Page(OVERLAY),draw,on)
+        s.update(.ToggleDemo)
+        // Check the real initial deadline before driving ticks directly.
+        let timer = DemoClock {}
+        if timer.advance(mut s,1) || timer.wait_ms(1) != 450 { return 1 }
+        for _ in 0..20u64 {
+            ui.dispatch_with(mut scene,mut s,.DemoTick(0),draw,advance)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+        }
+        let count = 1000u64
+        let blocks = std.perf.heap_allocs()
+        let bytes = std.perf.heap_bytes()
+        let start = std.perf.now_ns()
+        for _ in 0..count {
+            ui.dispatch_with(mut scene,mut s,.DemoTick(0),draw,advance)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+        }
+        let ns = (std.perf.now_ns()-start)/count
+        let calls = std.perf.heap_allocs()-blocks
+        let size = std.perf.heap_bytes()-bytes
+        std.sys.Stdio.eprintln("ticks=${s.ticks} updates=${count} allocs=${calls} bytes=${size} ns/update=${ns}")
+        if s.ticks != count+20 || calls != 0 || size != 0 { return 1 }
+    }
+    0
+}

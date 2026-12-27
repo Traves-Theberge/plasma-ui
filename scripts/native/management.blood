@@ -1,0 +1,75 @@
+namespace gallery
+
+// Exercise the release gallery's real key routing and model updates. No GPU.
+priv fn press(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, key: ui.KeyIn, shift: bool = false) {
+    w.input_with(mut s,.Key { key, mods: ui.Mods { shift } },draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+@derive(Copy)
+priv enum Path { Cancel, Disable, Remove, Delete }
+
+priv fn cycle(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, path: Path, successor: ui.Id) -> bool {
+    if path is .Delete {
+        press(mut w,mut s,mut sh,.Delete)
+    } else {
+        press(mut w,mut s,mut sh,.Enter)
+        if s.management.scopes.depth() != 1 { return false }
+        if path is .Disable {
+            press(mut w,mut s,mut sh,.Tab)
+            press(mut w,mut s,mut sh,.Enter)
+        } else {
+            press(mut w,mut s,mut sh,.Tab,true)
+            press(mut w,mut s,mut sh,.Enter)
+            if s.management.scopes.depth() != 2 { return false }
+            if path is .Cancel {
+                press(mut w,mut s,mut sh,.Escape)
+                if s.management.scopes.depth() != 1 { return false }
+                press(mut w,mut s,mut sh,.Escape)
+                return s.management.scopes.depth() == 0
+            }
+            press(mut w,mut s,mut sh,.Tab)
+            press(mut w,mut s,mut sh,.Enter)
+        }
+    }
+    if w.focused() != successor || s.management.scopes.depth() != 0 { return false }
+    press(mut w,mut s,mut sh,.Tab,true)
+    press(mut w,mut s,mut sh,.Enter)
+    s.management.views[0] is .Live
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let s = State { page: MANAGEMENT }
+        let timer = DemoClock {}
+        if timer.advance(mut s,1) || timer.wait_ms(1) != IDLE_MS { return 1 }
+        let w = ui.Scene.new<Msg>(820.0,486.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+        let rows = sample_id(MANAGEMENT).child("view")
+        let opener = rows.index(0).child("manage")
+        let successor = rows.index(1).child("manage")
+        w.input_with(mut s,.Focus(opener),draw,on)
+        let clean = true
+        for path in [Path.Cancel,.Disable,.Remove,.Delete] {
+            let name = match path { .Cancel => "cancel", .Disable => "disable", .Remove => "remove", .Delete => "delete" }
+            for _ in 0..20u64 {
+                if !cycle(mut w,mut s,mut sh,path,successor) || w.focused() != opener { return 2 }
+            }
+            let count = 1000u64
+            let blocks = std.perf.heap_allocs()
+            let bytes = std.perf.heap_bytes()
+            let start = std.perf.now_ns()
+            for _ in 0..count {
+                if !cycle(mut w,mut s,mut sh,path,successor) || w.focused() != opener { return 3 }
+            }
+            let ns = (std.perf.now_ns()-start)/count
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            std.sys.Stdio.eprintln("path=${name} cycles=${count} allocs=${calls} bytes=${size} ns/cycle=${ns}")
+            if calls != 0 || size != 0 { clean = false }
+        }
+        if !clean { return 4 }
+    }
+    0
+}

@@ -1,0 +1,168 @@
+namespace gallery.tests
+
+priv fn expect_focus(mut cmds: ui.Cmds<gallery.Msg>, id: ui.Id) {
+    assert cmds.len() == 1
+    assert cmds.pop() is .Some(.Focus(actual)) && actual == id
+}
+
+test "scope lifetimes reject duplicate keys, old tickets, foreign owners and non-top dismissal" {
+    let scopes = plasma.FocusScopes.new(ui.key("one"))
+    let other = plasma.FocusScopes.new(ui.key("two"))
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    let root = scopes.current()
+    let a = plasma.FocusTarget { id: ui.key("a") }
+    let b = plasma.FocusTarget { id: ui.key("b") }
+    let c = plasma.FocusTarget { id: ui.key("c") }
+    let blocked = plasma.FocusTarget { id: b.id, disabled: true }
+    let entry = plasma.FocusEntry { key: ui.key("layer"), opener: a.id, initial: b.id }
+    assert !scopes.enter(mut cmds,other.current(),entry,[a],[b])
+    assert !scopes.enter(mut cmds,root,entry,[a],[blocked])
+    assert !scopes.enter(mut cmds,root,entry,[b],[c])
+    assert !scopes.enter(mut cmds,root,entry,[a],[])
+    assert !scopes.enter(mut cmds,root,plasma.FocusEntry { key: root.id(), opener: a.id },[a],[b])
+    assert !scopes.enter(mut cmds,root,plasma.FocusEntry { key: ui.Id.none(), opener: a.id },[a],[b])
+    assert !scopes.leave(mut cmds,root,[a]) && cmds.is_empty()
+    assert scopes.enter(mut cmds,root,entry,[a],[c,b])
+    expect_focus(mut cmds,b.id)
+    let first = scopes.current()
+    assert !scopes.enter(mut cmds,first,entry,[a],[b])
+    assert scopes.leave(mut cmds,first,[a])
+    expect_focus(mut cmds,a.id)
+    assert scopes.enter(mut cmds,root,entry,[a],[blocked,c])
+    expect_focus(mut cmds,c.id)
+    let second = scopes.current()
+    assert first.id() == second.id() && first != second
+    assert !scopes.leave(mut cmds,first,[a]) && !scopes.unmount(mut cmds,first,[a])
+    let child = plasma.FocusEntry { key: ui.key("child"), opener: c.id }
+    assert scopes.enter(mut cmds,second,child,[c],[b])
+    expect_focus(mut cmds,b.id)
+    let nested = scopes.current()
+    assert !scopes.leave(mut cmds,second,[a]) && scopes.depth() == 2
+    assert !scopes.repair(mut cmds,second,c.id,[c],[a]) && cmds.is_empty()
+    assert scopes.unmount(mut cmds,second,[a])
+    expect_focus(mut cmds,a.id)
+    assert scopes.depth() == 0 && scopes.current() == root
+    assert !scopes.leave(mut cmds,nested,[c]) && cmds.is_empty()
+}
+
+test "repair and return follow identity after reorder, then successor, predecessor or explicit blur" {
+    let scopes = plasma.FocusScopes.new(ui.key("root"))
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    let root = scopes.current()
+    let a = plasma.FocusTarget { id: ui.key("a") }
+    let b = plasma.FocusTarget { id: ui.key("b") }
+    let c = plasma.FocusTarget { id: ui.key("c") }
+    let blocked = plasma.FocusTarget { id: b.id, disabled: true }
+    let order = [a,b,c]
+    assert !scopes.repair(mut cmds,root,b.id,order,[b,c,a])
+    assert !scopes.repair(mut cmds,root,b.id,[blocked,c],[a])
+    assert !scopes.repair(mut cmds,root,ui.key("elsewhere"),order,[a])
+    assert !scopes.repair(mut cmds,root,ui.Id.none(),order,[a])
+    assert cmds.is_empty()
+    assert scopes.repair(mut cmds,root,b.id,order,[a,c])
+    expect_focus(mut cmds,c.id)
+    assert scopes.repair(mut cmds,root,c.id,order,[a,blocked])
+    expect_focus(mut cmds,a.id)
+    assert scopes.repair(mut cmds,root,b.id,order,[blocked])
+    expect_focus(mut cmds,ui.Id.none())
+    let entry = plasma.FocusEntry { key: ui.key("flyout"), opener: b.id }
+    for i in 0..4u64 {
+        assert scopes.enter(mut cmds,root,entry,order,[a])
+        expect_focus(mut cmds,a.id)
+        let owner = scopes.current()
+        if i == 0 {
+            assert scopes.leave(mut cmds,owner,[b,c,a])
+            expect_focus(mut cmds,b.id)
+        } else if i == 1 {
+            assert scopes.leave(mut cmds,owner,[blocked,c,a])
+            expect_focus(mut cmds,c.id)
+        } else if i == 2 {
+            assert scopes.leave(mut cmds,owner,[a,c])
+            expect_focus(mut cmds,c.id)
+        } else {
+            assert scopes.leave(mut cmds,owner,[])
+            expect_focus(mut cmds,ui.Id.none())
+        }
+    }
+}
+
+priv fn navigate(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, key: ui.KeyIn, shift: bool = false) {
+    let sh = ui.FakeShell {}
+    w.input_with(mut s,.Key { key, mods: ui.Mods { shift } },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+}
+
+test "workspace controls restore through nested cancellation, disable, deletion and the empty state" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.MANAGEMENT, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let sample = gallery.sample_id(gallery.MANAGEMENT)
+            let inbox = sample.child("view").index(0).child("manage")
+            let projects = sample.child("view").index(1).child("manage")
+            let archive = sample.child("view").index(2).child("manage")
+            let restore = sample.child("tools").child("restore")
+            let modal = ui.key("shell").child("manage")
+            let confirm = ui.key("shell").child("remove")
+            let remove = modal.child("panel").child("remove")
+            let disable = modal.child("panel").child("disable")
+            let target = ui.key("shell").child("root").child("workspace").child("sidebar").child("pages").child("tab").index(gallery.MANAGEMENT).child("target")
+            let button = w.rect_of(target) ?? ui.Rect.zero()
+            assert button.h >= 24.0 && button.bottom() <= 448.0
+            let r = w.rect_of(archive) ?? ui.Rect.zero()
+            assert r.h == (if compact { 24.0f32 } else { 27.0f32 }) && r.right() <= 480.0 && r.bottom() < 448.0
+            assert std.text.contains(w.a11y.speak(projects),"Projects")
+            assert std.text.contains(w.a11y.speak(restore),"dimmed")
+            w.input_with(mut s,.Focus(projects),gallery.draw,gallery.on)
+            navigate(mut w,mut s,.Enter)
+            assert w.focused() == plasma.focus_close_id(modal) && w.focus_visible()
+            assert w.a11y.node(projects) is .None && std.text.contains(w.a11y.speak(modal.child("panel")),"Manage Projects")
+            let old = s.management.scopes.current()
+            navigate(mut w,mut s,.Tab,true)
+            assert w.focused() == remove
+            navigate(mut w,mut s,.Space)
+            assert w.focused() == plasma.confirmation_cancel_id(confirm) && s.management.scopes.depth() == 2
+            assert w.a11y.node(remove) is .None
+            ui.dispatch_with(mut w,mut s,.Manage(old,.Disable),gallery.draw,gallery.on)
+            ui.dispatch_with(mut w,mut s,.Page(0),gallery.draw,gallery.on)
+            assert s.page == gallery.MANAGEMENT && s.management.scopes.depth() == 2
+            navigate(mut w,mut s,.Escape)
+            assert w.focused() == remove && w.focus_visible() && s.management.scopes.depth() == 1
+            navigate(mut w,mut s,.Escape)
+            assert w.focused() == projects && w.focus_visible()
+            navigate(mut w,mut s,.Enter)
+            ui.dispatch_with(mut w,mut s,.Manage(old,.Close),gallery.draw,gallery.on)
+            assert s.management.scopes.depth() == 1
+            navigate(mut w,mut s,.Tab)
+            assert w.focused() == disable
+            navigate(mut w,mut s,.Enter)
+            assert w.focused() == archive && w.focus_visible()
+            assert std.text.contains(w.a11y.speak(projects),"dimmed")
+            assert w.control(projects) is .None
+            navigate(mut w,mut s,.Tab,true)
+            assert w.focused() == inbox
+            navigate(mut w,mut s,.Enter)
+            navigate(mut w,mut s,.Tab,true)
+            navigate(mut w,mut s,.Enter)
+            navigate(mut w,mut s,.Tab)
+            navigate(mut w,mut s,.Enter)
+            assert w.focused() == archive && w.focus_visible() && s.management.scopes.depth() == 0
+            assert w.a11y.node(inbox) is .None && !w.wants_frame()
+            navigate(mut w,mut s,.Delete)
+            assert w.focused() == restore && w.focus_visible() && w.a11y.node(archive) is .None
+            navigate(mut w,mut s,.Enter)
+            assert w.focused() == inbox && w.control(projects) is .Some
+            navigate(mut w,mut s,.Tab)
+            navigate(mut w,mut s,.Delete)
+            assert w.focused() == archive
+            navigate(mut w,mut s,.Delete)
+            assert w.focused() == inbox
+            navigate(mut w,mut s,.Delete)
+            assert w.focused() == restore && w.a11y.node(sample.child("empty")) is .Some
+            navigate(mut w,mut s,.Space)
+            assert w.focused() == inbox && w.focus_visible() && !w.wants_frame()
+        }
+    }
+}

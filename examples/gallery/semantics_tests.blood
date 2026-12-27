@@ -1,0 +1,117 @@
+namespace gallery
+
+// Exercise the convenience APIs that lack their own dedicated gallery page.
+priv fn accessible_controls(s: State, mut v: ui.View<Msg>) {
+    let p = s.palette()
+    v.col("audit",ui.Box { gap: 4.0 }) { mut v =>
+        plasma.button(mut v,"add","Add",.Primary,p,.Click)
+        plasma.choice(mut v,"mode",["List","Grid"],true,p,{ x => .Compact(x) })
+        plasma.setting(mut v,"hidden","Hidden files",true,p,.Check)
+        plasma.status(mut v,"state","Online",p.success)
+        plasma.rule(mut v,"divider",p)
+        plasma.notice(mut v,"notice","Updated","Workspace saved.",.Success,p)
+        plasma.picker(mut v,"cycle","Output","Desk",0,2,p,{ i => .Device(i) })
+        plasma.select(mut v,"simple","Folder",["Home","Work"],0,true,p,{ e => .Select(e) })
+        plasma.search_select(mut v,"find","Input",["Piano","Guitar"],1,true,s.search,p,
+            { e => .Select(e) },{ move text => .Query(move text) })
+        plasma.actions(mut v,"actions","Save",plasma.ButtonSpec { disabled: true },p,.Cancel,.Accept)
+    }
+}
+
+test "public controls expose their role, name, state and text alternatives across themes and densities" {
+    let root = ui.key("audit")
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = State { theme, compact }
+            let w = ui.Scene.new<Msg>(480.0,840.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},accessible_controls)
+            assert w.a11y.speak(root.child("add")) == "Add, button"
+            assert w.a11y.speak(plasma.segment_id(root.child("mode"),1)) == "Grid, button, 2 of 2, selected"
+            assert w.a11y.speak(root.child("hidden").child("control")) == "Hidden files, switch, checked"
+            let status = root.child("state")
+            assert w.a11y.speak(status.child("label")) == "Online, text"
+            assert w.a11y.node(status.child("dot")) is .None
+            assert w.a11y.node(root.child("divider")) is .None
+            assert w.a11y.node(root.child("notice").child("stripe")) is .None
+            let notice = root.child("notice").child("copy")
+            assert w.a11y.speak(notice.child("title")) == "Updated, heading"
+            assert w.a11y.speak(notice.child("detail")) == "Workspace saved., text"
+            let cycle = root.child("cycle")
+            assert w.a11y.speak(cycle.child("prev")) == "Previous, button, Output"
+            assert w.a11y.speak(cycle.child("next")) == "Next, button, Output"
+            assert w.a11y.speak(cycle.child("selected").child("value")) == "Desk, text"
+            let folder = root.child("simple")
+            assert w.a11y.speak(plasma.select_trigger_id(folder)) == "Home, button, Folder, expanded"
+            assert w.a11y.speak(plasma.select_item_id(folder,0)) == "Home, button, 1 of 2, selected"
+            assert w.a11y.node(folder.child("head").child("name")) is .None
+            let input = root.child("find")
+            assert w.a11y.speak(plasma.select_filter_id(input)) == "Filter devices, text field"
+            assert w.a11y.speak(plasma.select_item_id(input,1)) == "Guitar, button, 2 of 2, selected"
+            let actions = root.child("actions")
+            assert w.a11y.speak(actions.child("cancel")) == "Cancel, button"
+            assert w.a11y.speak(actions.child("confirm")) == "Save, button, dimmed"
+        }
+    }
+}
+
+test "gallery checkbox parent follows both children and ignores the disabled row" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = State { theme, compact, page: 2 }
+            let w = ui.Scene.new<Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let root = sample_id(2)
+            let all = root.child("all").child("control")
+            let ignored = root.child("ignored").child("control")
+            let locked = root.child("protected").child("control")
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert w.a11y.speak(all) == "Select all, switch, mixed"
+            assert w.a11y.speak(locked) == "Protected files, switch, unchecked, dimmed"
+            let rect = w.rect_of(locked) ?? ui.Rect.zero()
+            assert rect.h > 0.0 && rect.right() <= 480.0 && rect.bottom() < 448.0
+            w.input_with(mut s,.Activate { id: all },draw,on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert s.checked && s.ignored && w.a11y.speak(all) == "Select all, switch, checked"
+            w.input_with(mut s,.Activate { id: ignored },draw,on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert w.a11y.speak(all) == "Select all, switch, mixed"
+            w.input_with(mut s,.Activate { id: locked },draw,on)
+            assert s.checked && !s.ignored
+            let p = s.palette()
+            assert ui.tokens.contrast_ratio(p.muted,p.active_thumb) >= 3.0
+        }
+    }
+}
+
+priv fn feedback_event(s: State, mut live: plasma.Announcements) -> plasma.AnnouncementEvent {
+    let (priority,message) = s.feedback()
+    live.observe(priority,message)
+}
+
+test "gallery live feedback follows committed state, clears on correction and drops unmounted examples" {
+    let live = plasma.Announcements.new()
+    let s = State { page: 6 }
+    assert feedback_event(s,mut live) is .Polite
+    assert feedback_event(s,mut live) is .Silent
+    s.update(.Cycle)
+    assert feedback_event(s,mut live) is .Polite
+    s.update(.Page(5))
+    assert feedback_event(s,mut live) is .Silent
+    s.update(.Edit("  "))
+    assert feedback_event(s,mut live) is .Assertive
+    s.update(.Edit(""))
+    assert feedback_event(s,mut live) is .Silent
+    s.update(.Edit("Studio"))
+    assert feedback_event(s,mut live) is .Silent
+    s.update(.Edit(""))
+    assert feedback_event(s,mut live) is .Assertive
+    s.update(.Page(OVERLAY))
+    s.update(.Configure)
+    s.update(.Source("!"))
+    assert feedback_event(s,mut live) is .Assertive
+    s.update(.DiscardSource)
+    assert feedback_event(s,mut live) is .Silent
+    s.update(.Page(5))
+    assert feedback_event(s,mut live) is .Assertive
+}

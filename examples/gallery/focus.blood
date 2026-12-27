@@ -1,0 +1,128 @@
+namespace gallery
+
+@derive(Copy)
+pub enum TrapEvent { Open, Close, Details(bool), Back, Start, Step(bool), Wrap(ui.Id), Done }
+
+@derive(Copy)
+pub struct FocusDemo {
+    modal: plasma.FocusTrap = plasma.FocusTrap.new()
+    detail: plasma.FocusTrap = plasma.FocusTrap.new()
+    inline: plasma.FocusTrap = plasma.FocusTrap.new()
+    workspace: bool = false
+    index: u64 = 0
+}
+
+fn FocusDemo.handle(mut demo: FocusDemo, event: TrapEvent, mut cmds: ui.Cmds<Msg>) {
+    let modal = ui.key("shell").child("shortcuts")
+    if demo.detail.active() {
+        if event is .Back { demo.detail.leave(mut cmds) }
+        return
+    }
+    if demo.modal.active() {
+        if event is .Close { demo.modal.leave(mut cmds) }
+        if event is .Details(workspace) {
+            demo.workspace = workspace
+            let opener = modal.child("panel").child(if workspace { "workspace" } else { "navigation" })
+            let _ = demo.detail.enter(mut cmds,opener,plasma.focus_close_id(ui.key("shell").child("detail")))
+        }
+        return
+    }
+    let row = sample_id(FOCUS)
+    let strip = row.child("strip")
+    if event is .Open {
+        let _ = demo.modal.enter(mut cmds,row.child("open"),plasma.focus_close_id(modal))
+    } else if event is .Start {
+        let _ = demo.inline.enter(mut cmds,row.child("start"),strip.child("prev"))
+    } else if demo.inline.active() {
+        if event is .Wrap(id) && (id == strip.child("prev") || id == strip.child("done")) { cmds.focus(id) }
+        if event is .Done { demo.inline.leave(mut cmds) }
+        if event is .Step(forward) { demo.index = (demo.index + (if forward { 1 } else { 2 })) % 3 }
+    }
+}
+
+priv fn groups(mut v: ui.View<Msg>, p: plasma.Palette) {
+    let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    v.text("help","Choose a group. Escape returns to the previous view.",hint)
+    v.spacer("gap",.Fill,.Fixed(3.0))
+    plasma.button_with(mut v,"navigation","Navigation",plasma.ButtonSpec { width: .Fill },p,.Trap(.Details(false)))
+    plasma.button_with(mut v,"editing","Editing · unavailable",plasma.ButtonSpec { width: .Fill, disabled: true },p,.Trap(.Details(false)))
+    plasma.button_with(mut v,"workspace","Workspace",plasma.ButtonSpec { width: .Fill },p,.Trap(.Details(true)))
+}
+
+fn focus_dialog(demo: FocusDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let key = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.accent)
+    if demo.detail.active() {
+        let title = if demo.workspace { "Workspace" } else { "Navigation" }
+        plasma.focus_trap(mut v,"detail",title,p,.Trap(.Back)) { mut v =>
+            plasma.rule(mut v,"line",p)
+            let labels = if demo.workspace { ["New tab","Close tab","Reopen tab"] } else { ["Next control","Previous control","Leave group"] }
+            let keys = if demo.workspace { ["Ctrl T","Ctrl W","Ctrl Shift T"] } else { ["Tab","Shift Tab","Esc"] }
+            for i in 0..3u64 {
+                v.row("binding${i}",ui.Box { align: .Center }) { mut v =>
+                    v.text("action",labels[i],hint)
+                    v.space()
+                    v.text("key",keys[i],key)
+                }
+            }
+        }
+    } else {
+        plasma.focus_trap(mut v,"shortcuts","Keyboard shortcuts",p,.Trap(.Close)) { mut v =>
+            groups(mut v,p)
+        }
+    }
+}
+
+// LinX pairs short group headings with a quiet, right-aligned readout.
+priv fn section(mut v: ui.View<Msg>, id: str, name: str, detail: str, p: plasma.Palette) {
+    let label = plasma.type_style(mut v,11.0,ui.FACE_MEDIUM,p.accent)
+    let value = plasma.type_style(mut v,11.0,ui.FACE_REGULAR,p.muted)
+    v.row(id,ui.Box { align: .Center }) { mut v =>
+        v.text("name",name,label)
+        v.describe_heading()
+        v.space()
+        v.text("value",detail,value)
+    }
+}
+
+fn focus_example(demo: FocusDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let heading = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
+    let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.text)
+    let block = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: 5.0 })
+    let gap = if p.density is .Compact { 8.0f32 } else { 12.0f32 }
+    v.spacer("top",.Fill,.Fixed(gap))
+    v.col("sample",ui.Box { gap }) { mut v =>
+        section(mut v,"modal","MODAL","2 groups available",p)
+        v.text("title","Keyboard shortcuts",heading)
+        v.text_box("help","Tab skips disabled actions. Escape goes back one level.",.Fill,.Hug,hint)
+        plasma.button(mut v,"open","Open shortcuts",.Primary,p,.Trap(.Open))
+        plasma.rule(mut v,"line",p)
+        let position = ["01 / 03","02 / 03","03 / 03"]
+        section(mut v,"inline","INLINE",position[demo.index],p)
+        let actions = ["Next control   ·   Tab","Previous control   ·   Shift Tab","Leave group   ·   Esc"]
+        v.text("item",actions[demo.index],heading)
+        v.text_box("tip","Tab cycles through the group. Done or Escape returns to Browse.",.Fill,.Hug,hint)
+        if demo.inline.active() {
+            v.row("strip",ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                let first = v.scope_id().child("prev")
+                let last = v.scope_id().child("done")
+                plasma.button(mut v,"prev","Previous",.Normal,p,.Trap(.Step(false)))
+                plasma.focus_stop(mut v,first,last,.Trap(.Done),{ id => .Trap(.Wrap(id)) })
+                plasma.button(mut v,"next","Next",.Normal,p,.Trap(.Step(true)))
+                plasma.focus_stop(mut v,first,last,.Trap(.Done),{ id => .Trap(.Wrap(id)) })
+                plasma.button(mut v,"done","Done",.Normal,p,.Trap(.Done))
+                plasma.focus_stop(mut v,first,last,.Trap(.Done),{ id => .Trap(.Wrap(id)) })
+            }
+        } else {
+            plasma.button(mut v,"start","Browse",.Normal,p,.Trap(.Start))
+        }
+        section(mut v,"code","USAGE","Blood",p)
+        v.col("snippet",ui.Box { style: block, gap: 3.0, pad: ui.Insets.all(10.0) }) { mut v =>
+            v.text_box("call","plasma.focus_trap(mut v, \"shortcuts\",",.Fill,.Hug,mono)
+            v.text_box("args","    \"Keyboard shortcuts\", p, .Trap(.Close)) { mut v =>",.Fill,.Hug,mono)
+            v.text("body","    groups(mut v, p)",mono)
+            v.text("end","}",mono)
+        }
+    }
+}

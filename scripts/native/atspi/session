@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Start test-owned services explicitly. Auto-activation may require a user
+# systemd session, which is intentionally absent from this private bus.
+set -euo pipefail
+[[ ${PLASMA_PRIVATE_XVFB:-} == 1 && ${PLASMA_PRIVATE_ATSPI:-} == 1 && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]
+libexec=${ATSPI_LIBEXEC:-/usr/libexec}
+"$libexec/at-spi-bus-launcher" --launch-immediately &
+launcher=$!
+cleanup() {
+    if [[ -n ${registry:-} ]]; then kill "$registry" 2>/dev/null || true; fi
+    kill "$launcher" 2>/dev/null || true
+    wait || true
+}
+trap cleanup EXIT
+gdbus wait --session --timeout 5 org.a11y.Bus
+address=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.a11y.Bus.GetAddress | cut -d"'" -f2)
+[[ -n $address && $address != "$DBUS_SESSION_BUS_ADDRESS" ]]
+AT_SPI_BUS_ADDRESS="$address" "$libexec/at-spi2-registryd" &
+registry=$!
+gdbus wait --address "$address" --timeout 5 org.a11y.atspi.Registry
+timeout 120s python3 -u scripts/native/atspi/client.py

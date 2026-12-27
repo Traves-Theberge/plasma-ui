@@ -1,0 +1,195 @@
+namespace gallery
+
+const NARROW: f32 = 680.0
+priv fn sidebar_width(narrow: bool) -> f32 { if narrow { 152.0 } else { 176.0 } }
+
+fn navigation(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let logo = plasma.type_style(mut v,14.0,ui.FACE_SEMIBOLD,p.text)
+    let section = plasma.type_style(mut v,11.0,ui.FACE_MEDIUM,p.muted)
+    let label = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let search = plasma.field_style(mut v,p)
+    let narrow = v.width() < NARROW
+    v.col("sidebar",ui.Box { w: .Fixed(sidebar_width(narrow)), h: .Fill, pad: ui.Insets.xy(7.0,0.0) }) { mut v =>
+        v.row("brand",ui.Box { h: .Fixed(40.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(6.0,0.0) }) { mut v =>
+            icon(mut v,99,p.accent)
+            v.text("title","Plasma UI",logo)
+        }
+        v.field("query","Filter components",s.query,ui.FieldSpec { h: .Fixed(if s.compact { 24.0 } else { 27.0 }), style: search },{ move q => .Query(move q) })
+        // The editor stays live. Only the page list and its static icons can be replayed.
+        // Keep every page reachable at the minimum height, including the status bar.
+        let fixed = 40.0f32 + 27.0 + 2.0*22.0 + (if s.footer { 22.0f32 } else { 0.0f32 })
+        let available = (v.height()-fixed)/(KEYBOARD+1).to_f32()
+        let row = if s.compact || available < 25.0 { 24u32 } else if available < 26.0 { 25u32 } else if available < 27.0 { 26u32 } else { 27u32 }
+        let rev = ui.Stamp.stamp(((s.page,s.theme,s.accent),s.icons,(row,narrow),ui.Stamp.stamp(s.query)))
+        v.col_rev("pages",rev,ui.Box {}) { mut v =>
+            let h = row.to_f32()
+            let left = if !s.icons { 9.0f32 } else if narrow { 25.0f32 } else { 29.0f32 }
+            let normal = tab_style(mut v,p,h,left,false)
+            let selected = tab_style(mut v,p,h,left,true)
+            let found = false
+            for n in 0..(KEYBOARD+1) {
+                let i = if n == 0 { 0u64 } else if n == 1 { OVERLAY } else if n >= FOCUS { n } else { n-1 }
+                if i == 0 || i == 1 {
+                    if s.query.len == 0 {
+                        v.row("section${i}",ui.Box { h: .Fixed(22.0), align: .Center, pad: ui.Insets { top: 4.0, left: 8.0 } }) { mut v =>
+                            v.text("heading",if i == 0 { "GALLERY" } else { "COMPONENTS" },section)
+                        }
+                    } else if i == 0 { v.spacer("gap",.Fill,.Fixed(10.0)) }
+                }
+                if !s.matches(i) { continue }
+                found = true
+                let active = s.page == i
+                let style = if active { selected } else { normal }
+                v.stack_at("tab",i,ui.Box { h: .Fixed(h) }) { mut v =>
+                    let name = if narrow && i == MANAGEMENT { "Focus manager" } else if narrow && i == KEYBOARD { "Keyboard" } else { title(i) }
+                    v.button_box("target",name,.Fill,.Fill,style,.Page(i))
+                    v.describe(if active { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE },"")
+                    if s.icons {
+                        v.row("glyph",ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(if narrow { 4.0 } else { 7.0 },0.0) }) { mut v =>
+                            v.decorative()
+                            icon(mut v,i,if active { p.accent } else { p.muted })
+                        }
+                    }
+                }
+            }
+            if !found { v.text("empty","No matches",label) }
+        }
+    }
+}
+
+priv fn tab_style(mut v: ui.View<Msg>, p: plasma.Palette, h: f32, left: f32, active: bool) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(plasma.ink(if active { p.control } else { p.background })),
+        hover_bg: .Some(plasma.ink(p.hover)), radius: 5.0,
+        border_w: 1.0, border: .Some(ui.Color.clear()), pressed_border: .Some(plasma.ink(p.focus)),
+        font: ui.Font.sized(12.0,ui.FACE_MEDIUM),
+        pad: ui.Insets { left, top: (h-21.0)*0.5 },
+        color: .Some(plasma.ink(if active { p.text } else { p.muted }))
+    })
+}
+
+fn copy(mut v: ui.View<Msg>, p: plasma.Palette, label: str, detail: str) {
+    let name = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
+    let description = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    v.col("copy",ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+        v.text("label",label,name)
+        if detail.len > 0 { v.text("hint",detail,description) }
+    }
+}
+
+fn swatches(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let names = ["Lilac","Blue","Mint","Amber","Rose"]
+    for i in 0..5u64 {
+        let active = i == s.accent
+        let color = s.color(i)
+        let style = v.style(ui.Style { bg: .Some(plasma.ink(color)), color: .Some(ui.Color.clear()),
+            corners: .Circle, radius: 10.0, border_w: 2.0, border: .Some(plasma.ink(color)),
+            pressed_border: .Some(plasma.ink(p.active_thumb)), hover_border: .Some(plasma.ink(p.text)), pad: ui.Insets.zero() })
+        v.stack("color${i}",ui.Box { w: .Fixed(20.0),h: .Fixed(20.0) }) { mut v =>
+            v.button_box("pick",names[i],.Fill,.Fill,style,.Accent(i))
+            v.describe(if active { ui.SELECTED } else { ui.SELECTABLE },names[i])
+            if active {
+                v.row("check",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.decorative()
+                    v.canvas("tick",ui.Size { w: 16.0,h: 16.0 }) { mut c,_ => tick(mut c,p.active_thumb) }
+                }
+            }
+        }
+    }
+}
+
+fn appearance(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let narrow = v.width() < NARROW
+    let h = if !s.hints { 36.0f32 } else if s.compact { 42.0f32 } else { 48.0f32 }
+    let section = plasma.type_style(mut v,11.0,ui.FACE_MEDIUM,p.muted)
+    v.row("style",ui.Box { h: .Fixed(32.0),align: .Center }) { mut v =>
+        v.text("label","STYLE",section)
+        v.describe_heading()
+    }
+    let titles = ["Theme","Accent color","Density"]
+    let hints = ["Set the workspace colors.","Switches and primary actions.","Adjust the spacing between rows."]
+    let keys = ["theme","accent","density"]
+    for i in 0..3u64 {
+        let below = narrow && s.hints
+        v.row(keys[i],ui.Box { h: .Fixed(if below { h-14.0 } else { h }),align: .Center,
+            gap: if i == 1 { 10.0 } else { 8.0 } }) { mut v =>
+            copy(mut v,p,titles[i],if s.hints && !below { hints[i] } else { "" })
+            if i == 0 {
+                plasma.segments(mut v,"mode",["Dark","Light","High contrast"],s.theme,p,{ x => .Theme(x) })
+            } else if i == 1 { swatches(s,mut v,p) }
+            else { plasma.choice(mut v,"spacing",["Default","Compact"],s.compact,p,{ x => .Compact(x) }) }
+        }
+        if below {
+            let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+            v.item_styled(i,hints[i],hint)
+            v.spacer("space${i}",.Fill,.Fixed(3.0))
+        }
+    }
+    v.spacer("gap",.Fill,.Fixed(8.0))
+    plasma.rule(mut v,"divider",p)
+    v.row("layout",ui.Box { h: .Fixed(34.0),align: .Center, pad: ui.Insets { top: 6.0 } }) { mut v =>
+        v.text("label","INTERFACE",section)
+        v.describe_heading()
+    }
+    plasma.setting_row(mut v,"icons","Sidebar icons",if s.hints { "Show an icon beside each component." } else { "" },s.icons,h,p,.Icons)
+    plasma.setting_row(mut v,"footer","Status bar",if s.hints { "Show library and compiler versions." } else { "" },s.footer,h,p,.Footer)
+    plasma.setting_row(mut v,"hints","Setting descriptions",if s.hints { "Show help under each setting." } else { "" },s.hints,h,p,.Hints)
+}
+
+priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let root = v.style(ui.Style { bg: .Some(plasma.ink(p.background)) })
+    let panel = v.style(ui.Style { bg: .Some(plasma.ink(p.surface)) })
+    let line = v.style(ui.Style { bg: .Some(plasma.ink(p.border)) })
+    let title_style = plasma.type_style(mut v,14.0,ui.FACE_SEMIBOLD,p.text)
+    let footer = plasma.type_style(mut v,11.0,ui.FACE_REGULAR,p.muted)
+    let margin = if v.width() < NARROW || s.compact { 12.0f32 } else { 16.0f32 }
+    let inner = v.width()-sidebar_width(v.width() < NARROW)-1.0-2.0*margin
+    v.col("root",ui.Box { h: .Fill,style: root }) { mut v =>
+        v.row("workspace",ui.Box { h: .Fill }) { mut v =>
+            navigation(s,mut v,p)
+            v.rect("split",ui.Box { w: .Fixed(1.0),h: .Fill,style: line })
+            v.col("pane",ui.Box { h: .Fill,w: .Fill,style: panel }) { mut v =>
+                v.row("header",ui.Box { h: .Fixed(40.0),pad: ui.Insets.xy(margin,0.0),align: .Center }) { mut v =>
+                    v.text("title",title(s.page),title_style)
+                    v.describe_heading()
+                    v.space()
+                    plasma.button(mut v,"reset","Reset",.Quiet,p,.Reset)
+                }
+                plasma.rule(mut v,"header-line",p)
+                let box = ui.Box { w: .Fill,h: .Fill,pad: ui.Insets.xy(margin,1.0) }
+                // A change of scroll owner resets native field focus across resize.
+                v.scroll("body${s.page}",box) { mut v =>
+                    if s.page == 0 { appearance(s,mut v,p) }
+                    else if s.page == KEYBOARD { keyboard_example(s.keys,mut v,p) }
+                    else if s.page == MANAGEMENT { management_example(s.management,mut v,p) }
+                    else if s.page == FOCUS { focus_example(s.focus,mut v,p) }
+                    else if s.page == OVERLAY { overlay_preview(s,mut v,p,inner) }
+                    else { examples(s,mut v,p) }
+                }
+            }
+        }
+        if s.footer {
+            plasma.rule(mut v,"foot-line",p)
+            v.row("status",ui.Box { h: .Fixed(21.0),pad: ui.Insets.xy(14.0,0.0),align: .Center }) { mut v =>
+                v.text("version","Plasma UI  0.2.0",footer)
+                v.space()
+                v.text("toolchain","Blood 0.0.24",footer)
+            }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = s.palette()
+    v.stack("shell",ui.Box.fill()) { mut v =>
+        workspace(s,mut v,p)
+        if s.management.scopes.depth() > 0 { management_dialog(s.management,mut v,p) }
+        if s.focus.modal.active() { focus_dialog(s.focus,mut v,p) }
+        if s.reviewing {
+            plasma.confirmation(mut v,"review",plasma.Confirmation {
+                title: "Start a test session?", detail: "Use simulated input only. No devices are opened.",
+                action: "Start test", button: plasma.ButtonSpec { kind: .Warning }
+            },p,.Cancel,.Accept)
+        }
+    }
+}

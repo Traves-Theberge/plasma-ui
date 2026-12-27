@@ -1,0 +1,36 @@
+namespace gallery
+
+test "sample deadlines stay asleep until due and disappear when the session stops" {
+    let s = State { page: OVERLAY }
+    let timer = DemoClock {}
+    assert !timer.advance(mut s,1) && timer.wait_ms(1) == IDLE_MS
+    s.update(.ToggleDemo)
+    assert !timer.advance(mut s,100) && timer.wait_ms(100) == 450
+    assert !timer.advance(mut s,99+SAMPLE_NS) && timer.wait_ms(99+SAMPLE_NS) == 1
+    assert timer.advance(mut s,100+SAMPLE_NS) && s.ticks == 1
+    assert !timer.advance(mut s,100+SAMPLE_NS)
+    assert timer.advance(mut s,100+5*SAMPLE_NS) && s.ticks == 2
+    assert timer.wait_ms(100+5*SAMPLE_NS) == 450
+    s.update(.ToggleDemo)
+    s.update(.ToggleDemo)
+    assert !timer.advance(mut s,100+9*SAMPLE_NS) && s.ticks == 0
+    s.update(.Page(0))
+    assert !timer.advance(mut s,100+12*SAMPLE_NS) && timer.wait_ms(1) == IDLE_MS
+}
+
+test "static pages never request another frame after their initial layout" {
+    for page in [0u64,OVERLAY,FOCUS,MANAGEMENT,KEYBOARD] {
+        let s = State { page }
+        let w = ui.Scene.new<Msg>(820.0,486.0)
+        let sh = ui.FakeShell {}
+        let timer = DemoClock {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+        for i in 1..121u64 {
+            let now = i*1_000_000_000
+            assert !timer.advance(mut s,now)
+            w.input_with(mut s,.Tick { now_ns: now },draw,on)
+            let kind = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            assert kind is .Idle && !w.wants_frame() && w.next_deadline_ns() is .None
+        }
+    }
+}

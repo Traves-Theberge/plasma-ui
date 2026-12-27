@@ -1,0 +1,15 @@
+version,phase,seconds,rss_kib,cpu_pct,main_pct,presents,failed,wakes,timeouts
+before,idle,3.00018,231388,0.00525,0.00153,0,0,2,2
+before,dark_checkbox,3.00018,232092,0.02402,0.00076,0,0,1,1
+before,dark_field_blurred,3.00018,232184,0.01099,0.00079,0,0,1,1
+before,dark_status,3.00019,232188,0.01005,0.00079,0,0,1,1
+before,light_checkbox,3.00019,232216,0.01081,0.00074,0,0,1,1
+before,light_field_blurred,3.00018,231836,0.01231,0.00076,0,0,1,1
+before,light_status,3.00019,231840,0.00992,0.00075,0,0,1,1
+after,idle,3.0002,231132,0.0051,0.00165,0,0,2,2
+after,dark_checkbox,3.00019,231772,0.01465,0.00074,0,0,1,1
+after,dark_field_blurred,3.00018,231872,0.01138,0.00075,0,0,1,1
+after,dark_status,3.00018,231888,0.00841,0.00071,0,0,1,1
+after,light_checkbox,3.00019,231908,0.00835,0.0007,0,0,1,1
+after,light_field_blurred,3.00018,231532,0.01008,0.00089,0,0,1,1
+after,light_status,3.00018,231536,0.01073,0.00074,0,0,1,1

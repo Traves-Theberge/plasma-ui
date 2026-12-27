@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Run under the shared Blood lock. Pass already built release executables.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+inc="$PWD/build/wgpu-native/include"
+if [[ ! -e $inc/webgpu/webgpu.h ]]; then inc="$HOME/git/blood-lab/tools/wgpu-native/include"; fi
+src=scripts/native/idle
+clang -Wall -Wextra -Werror -O2 -fPIC -shared -I"$inc" "$src/count.c" -ldl -pthread -o "$tmp/count.so"
+clang -Wall -Wextra -Werror -O2 "$src/control.c" -lX11 -lXtst -o "$tmp/control"
+env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS -u AT_SPI_BUS_ADDRESS \
+    -u BLOOD_OVERLAY_MODE -u BLOOD_OVERLAY_THEME -u PLASMA_GPU_TIMING \
+    HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp" XDG_CONFIG_HOME="$tmp" \
+    XDG_SESSION_TYPE=x11 PLASMA_PRIVATE_XVFB=1 \
+    xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96 -nolisten tcp' \
+    dbus-run-session -- python3 -Bu "$src/check.py" "$@"

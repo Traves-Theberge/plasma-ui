@@ -1,0 +1,248 @@
+namespace gallery
+
+pub const KEYBOARD: u64 = 13
+pub const MANAGEMENT: u64 = 12
+pub const FOCUS: u64 = 11
+pub const OVERLAY: u64 = 10
+
+pub enum Msg {
+    Keys(KeyAction), Manage(plasma.FocusScope, ManageEvent), Trap(TrapEvent), Page(u64), Theme(u64), Accent(u64), Compact(bool), Icons, Hints, Footer,
+    Query(str), Edit(str), Reset, Click, Clear, Check, CheckIgnored, CheckAll, Pick(u64), Flip, Lock, Cycle,
+    Device(u64), Filter(ui.FieldChange), Select(plasma.SelectEvent), Review, Accept, Cancel, Advance,
+    ToggleDemo, DemoTick(u64), DemoInput, DemoMouse, Configure, Source(str), Version(u64), ApplySource, DiscardSource
+}
+
+@derive(Eq)
+pub struct SourceSettings {
+    name: str = "linux-gaming"
+    version: u64 = 2
+}
+
+pub fn SourceSettings.issue(s: SourceSettings) -> str {
+    if s.name.len == 0 || s.name.len > 24 { return "Use 1 to 24 characters." }
+    for b in std.bytes.of_str(s.name) {
+        if !std.text.is_ascii_alnum(b) && b != 45 && b != 95 { return "Use letters, numbers, hyphens or underscores." }
+    }
+    ""
+}
+
+pub struct State {
+    keys: KeyboardDemo = KeyboardDemo {}
+    management: Management = Management {}
+    focus: FocusDemo = FocusDemo {}
+    page: u64 = 0
+    theme: u64 = 0
+    accent: u64 = 0
+    compact: bool = false
+    icons: bool = true
+    hints: bool = true
+    footer: bool = true
+    query: str = ""
+    value: str = "linux-gaming"
+    clicks: u64 = 0
+    checked: bool = true
+    ignored: bool = false
+    profile: u64 = 0
+    enabled: bool = true
+    locked: bool = false
+    phase: u64 = 0
+    devices: Vec<str> = []
+    search: plasma.Search = plasma.Search.new()
+    editor: ui.TextField = ui.TextField {}
+    device: u64 = 0
+    choosing: bool = false
+    reviewing: bool = false
+    decision: u64 = 0
+    sample: u64 = 0
+    running: bool = false
+    keyboard: bool = true
+    mouse: bool = true
+    source: SourceSettings = SourceSettings {}
+    draft: SourceSettings = SourceSettings {}
+    configuring: bool = false
+    generation: u64 = 0
+    ticks: u64 = 0
+}
+
+fn State.files(s: State) -> plasma.CheckState {
+    if s.checked != s.ignored { .Mixed } else if s.checked { .Checked } else { .Unchecked }
+}
+
+fn State.connection(s: State) -> str {
+    match s.phase { 0 => "Connected", 1 => "Connecting", _ => "Disconnected" }
+}
+
+const REQUIRED_NAME: str = "Enter a source name."
+
+// Only one example is mounted at a time. Empty text re-arms its live region.
+fn State.feedback(s: State) -> (plasma.AnnouncementKind,str) {
+    if s.page == 6 { return (.Status,s.connection()) }
+    if s.page == 5 && s.value.trim().len == 0 { return (.Validation,REQUIRED_NAME) }
+    if s.page == OVERLAY && s.configuring { return (.Validation,s.draft.issue()) }
+    (.Status,"")
+}
+
+// Build the inventory once, only when opening this page.
+pub fn sample_devices() -> Vec<str> {
+    let names: Vec<str> = [
+        "Studio USB keyboard  /  event4",
+        "Aurora Wireless Mechanical Keyboard · International Layout with Numeric Keypad  /  event12",
+        "Clavier édition spéciale · USB-C  /  event16"
+    ]
+    for i in 3..128u64 {
+        let id = i+20
+        if i%8 == 7 {
+            names.push("Clavier mécanique sans fil · Édition internationale avec pavé numérique  /  event${id}")
+        } else if i%2 == 0 { names.push("Studio keyboard · USB-C  /  event${id}") }
+        else { names.push("München · Bluetooth keyboard  /  event${id}") }
+    }
+    move names
+}
+
+priv fn stop(mut s: State) {
+    if s.running { s.generation += 1 }
+    s.running = false
+}
+
+pub fn State.update(mut s: State, move msg: Msg) {
+    if s.management.scopes.depth() > 0 || s.focus.modal.active() { return }
+    if s.reviewing && !(msg is .Cancel || msg is .Accept) { return }
+    match move msg {
+        .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .Page(i) => if i <= KEYBOARD {
+            s.focus.inline = plasma.FocusTrap.new()
+            if i != OVERLAY { stop(mut s); s.configuring = false }
+            s.choosing = false
+            if i == 7 && s.devices.len() == 0 {
+                s.devices = sample_devices()
+                s.search.prepare(s.devices.view_of())
+            }
+            s.page = i
+        }
+        .Theme(i) => if i < 3 { s.theme = i }
+        .Accent(i) => if i < 5 { s.accent = i }
+        .Compact(on) => s.compact = on
+        .Icons => s.icons = !s.icons
+        .Hints => s.hints = !s.hints
+        .Footer => s.footer = !s.footer
+        .Query(q) => s.query = move q
+        .Edit(t) => s.value = move t
+        .Click => s.clicks += 1
+        .Clear => s.clicks = 0
+        .Check => s.checked = !s.checked
+        .CheckIgnored => s.ignored = !s.ignored
+        .CheckAll => {
+            s.checked = !(s.files() is .Checked)
+            s.ignored = s.checked
+        }
+        .Pick(i) => if i < 3 { s.profile = i }
+        .Flip => if !s.locked { s.enabled = !s.enabled }
+        .Lock => s.locked = !s.locked
+        .Cycle => s.phase = (s.phase+1)%3
+        .Device(i) => if i < 3 { s.device = i }
+        .Filter(change) => if s.choosing { s.search.apply_edit(mut s.editor,change) }
+        .Select(event) => match event {
+            // Shift+Tab back into an open filter preserves its query and viewport.
+            .Open => if !s.choosing && s.devices.len() > 0 {
+                s.choosing = true
+                s.editor = plasma.filter_editor()
+                s.search.filter("")
+                if s.device < s.devices.len() { s.search.reveal(s.device) }
+            }
+            .Close => s.choosing = false
+            .Pick(i) => if s.choosing && i < s.devices.len() { s.device = i; s.choosing = false }
+            .Focus(i) => if s.choosing && i < s.devices.len() { s.search.reveal(i) }
+        }
+        .Review => if s.page == 8 { s.reviewing = true }
+        .Cancel => if s.reviewing { s.reviewing = false; s.decision = 1 }
+        .Accept => if s.reviewing { s.reviewing = false; s.decision = 2 }
+        .Advance => s.sample += 1
+        .Configure => if s.page == OVERLAY && !s.running && !s.configuring {
+            s.draft = s.source.clone()
+            s.configuring = true
+        }
+        .Source(name) => if s.configuring { s.draft.name = move name }
+        .Version(i) => if s.configuring && i < 3 { s.draft.version = i }
+        .DiscardSource => s.configuring = false
+        .ApplySource => if s.configuring && s.draft.issue().len == 0 {
+            s.source = s.draft.clone()
+            s.configuring = false
+        }
+        .ToggleDemo => if s.page == OVERLAY && !s.configuring && (s.keyboard || s.mouse) {
+            if s.running { stop(mut s) } else { s.running = true; s.ticks = 0 }
+        }
+        .DemoInput => if s.page == OVERLAY && !s.running && !s.configuring { s.keyboard = !s.keyboard }
+        .DemoMouse => if s.page == OVERLAY && !s.running && !s.configuring { s.mouse = !s.mouse }
+        .DemoTick(id) => if s.running && s.generation == id { s.ticks += 1 }
+        .Reset => match s.page {
+            0 => {
+                s.theme = 0
+                s.accent = 0
+                s.compact = false
+                s.icons = true
+                s.hints = true
+                s.footer = true
+            }
+            1 => s.clicks = 0
+            2 => { s.checked = true; s.ignored = false }
+            3 => s.profile = 0
+            4 => { s.enabled = true; s.locked = false }
+            5 => s.value = "linux-gaming"
+            6 => s.phase = 0
+            7 => { s.device = 0; s.choosing = false }
+            8 => s.decision = 0
+            9 => s.sample = 0
+            11 => s.focus = FocusDemo {}
+            12 => s.management.reset()
+            13 => s.keys = KeyboardDemo {}
+            _ => {
+                stop(mut s)
+                s.keyboard = true
+                s.mouse = true
+                s.ticks = 0
+                s.configuring = false
+                s.source = SourceSettings {}
+                s.draft = SourceSettings {}
+            }
+        }
+    }
+}
+
+pub fn title(page: u64) -> str {
+    match page {
+        0 => "Appearance"
+        1 => "Button"
+        2 => "Checkbox"
+        3 => "Segmented control"
+        4 => "Switch"
+        5 => "Text field"
+        6 => "Status"
+        7 => "Device picker"
+        8 => "Confirmation"
+        9 => "Activity chart"
+        11 => "Focus trap"
+        12 => "Focus management"
+        13 => "Keyboard navigation"
+        _ => "Input Overlay"
+    }
+}
+
+pub fn State.matches(s: State, i: u64) -> bool {
+    if s.query.len == 0 { return true }
+    let q = std.text.ascii_lower_str(s.query.trim())
+    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus",q)) || (i == MANAGEMENT && std.text.contains("focus manager",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
+}
+
+pub fn State.color(s: State, i: u64) -> u32 {
+    let light = [0x624ccau32,0x2459aa,0x126647,0x895000,0xa12643]
+    let dark = [0xa99cf4u32,0x86b8fa,0x91d7ba,0xebb873,0xf495ac]
+    let bright = [0xc7baffu32,0xa9d7ff,0x95ffcc,0xffd578,0xffa3b4]
+    if s.theme == 1 { light[i] } else if s.theme == 2 { bright[i] } else { dark[i] }
+}
+
+pub fn State.palette(s: State) -> plasma.Palette {
+    let p = match s.theme { 1 => plasma.Palette.light(), 2 => plasma.Palette.contrast(), _ => plasma.Palette {} }
+    p.accent = s.color(s.accent)
+    p.density = if s.compact { .Compact } else { .Regular }
+    p
+}

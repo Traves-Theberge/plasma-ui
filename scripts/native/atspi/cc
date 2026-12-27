@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+libs=(atk-bridge-2.0 atk dbus-1)
+exec "$PLASMA_TEST_CC" $(pkg-config --cflags "${libs[@]}") "$@"

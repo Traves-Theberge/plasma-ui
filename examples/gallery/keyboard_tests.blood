@@ -1,0 +1,240 @@
+namespace gallery.tests
+
+priv fn press_key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    w.input_with(mut s,.Key { key, mods },gallery.draw,gallery.on)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+}
+
+test "one Tab stop in either direction, disabled skipping, manual selection and native activation" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.KEYBOARD, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let root = gallery.sample_id(gallery.KEYBOARD)
+            let strip = root.child("strip")
+            let select = strip.child("select")
+            let mover = strip.child("move")
+            let erase = strip.child("erase")
+            let pencil = strip.child("draw")
+            let before = root.child("heading").child("focus")
+            let after = root.child("layout").child("axis")
+            let shift = ui.Mods { shift: true }
+            let sidebar = ui.key("shell").child("root").child("workspace").child("sidebar").child("pages")
+            let last = w.rect_of(sidebar.child("tab").index(gallery.KEYBOARD).child("target")) ?? ui.Rect.zero()
+            assert last.h >= 24.0 && last.bottom() <= 448.0
+            let item = w.rect_of(pencil) ?? ui.Rect.zero()
+            assert item.right() <= 480.0 && item.h == (if compact { 25.0f32 } else { 29.0f32 })
+            let code = root.child("code")
+            let horizontal = w.rect_of(code) ?? ui.Rect.zero()
+            assert horizontal.h > 0.0 && horizontal.bottom() <= 448.0
+            assert w.control(erase) is .None && std.text.contains(w.a11y.speak(erase),"dimmed")
+            assert std.text.contains(w.a11y.speak(mover),"Alt M")
+            w.input_with(mut s,.Focus(before),gallery.draw,gallery.on)
+            press_key(mut w,mut s,.Tab)
+            assert w.focused() == select && w.focus_visible()
+            press_key(mut w,mut s,.Right)
+            assert w.focused() == mover && w.focus_visible() && s.keys.selected == 0
+            press_key(mut w,mut s,.Right)
+            assert w.focused() == pencil && std.text.contains(w.a11y.speak(select),"selected")
+            press_key(mut w,mut s,.Space)
+            assert s.keys.selected == 3 && std.text.contains(w.a11y.speak(pencil),"selected")
+            press_key(mut w,mut s,.Right)
+            assert w.focused() == select
+            press_key(mut w,mut s,.Left)
+            assert w.focused() == pencil
+            press_key(mut w,mut s,.Home)
+            assert w.focused() == select
+            press_key(mut w,mut s,.End)
+            assert w.focused() == pencil
+            press_key(mut w,mut s,.Left)
+            assert w.focused() == mover
+            press_key(mut w,mut s,.Tab)
+            assert w.focused() == after
+            press_key(mut w,mut s,.Tab,shift)
+            assert w.focused() == mover && s.keys.selected == 3
+            press_key(mut w,mut s,.Enter)
+            assert s.keys.selected == 1
+            press_key(mut w,mut s,.Tab,shift)
+            assert w.focused() == before
+            press_key(mut w,mut s,.Tab)
+            assert w.focused() == mover
+            w.input_with(mut s,.Activate { id: erase },gallery.draw,gallery.on)
+            assert s.keys.selected == 1
+            w.input_with(mut s,.Activate { id: select },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.keys.selected == 0 && w.focused() == select && !w.wants_frame()
+            for id in [mover,erase] {
+                let r = w.rect_of(id) ?? ui.Rect.zero()
+                let x = r.x+r.w*0.5
+                let y = r.y+r.h*0.5
+                w.input_with(mut s,.Down { x,y },gallery.draw,gallery.on)
+                w.input_with(mut s,.Up { x,y },gallery.draw,gallery.on)
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+                assert s.keys.selected == 1 && s.keys.focus.cursor == mover && w.focused() != erase
+            }
+            ui.dispatch_with(mut w,mut s,.Keys(.Axis),gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let vertical = w.rect_of(code) ?? ui.Rect.zero()
+            assert vertical.h > 0.0 && vertical.bottom() <= 448.0
+        }
+    }
+}
+
+test "RTL mirrors horizontal geometry and arrows, vertical keeps logical order and automatic activation" {
+    let s = gallery.State { page: gallery.KEYBOARD }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let root = gallery.sample_id(gallery.KEYBOARD).child("strip")
+    let a = root.child("select")
+    let b = root.child("move")
+    let d = root.child("draw")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    ui.dispatch_with(mut w,mut s,.Keys(.Direction),gallery.draw,gallery.on)
+    ui.dispatch_with(mut w,mut s,.Keys(.Activation),gallery.draw,gallery.on)
+    ui.dispatch_with(mut w,mut s,.Keys(.Wrap),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert (w.rect_of(a) ?? ui.Rect.zero()).x > (w.rect_of(d) ?? ui.Rect.zero()).x
+    press_key(mut w,mut s,.Char { ch: 'k' },ui.Mods { cmd: true })
+    assert w.focused() == a && w.focus_visible()
+    press_key(mut w,mut s,.Right)
+    assert w.focused() == a
+    press_key(mut w,mut s,.Left)
+    assert w.focused() == b && s.keys.selected == 1
+    press_key(mut w,mut s,.Left)
+    assert w.focused() == d && s.keys.selected == 3
+    press_key(mut w,mut s,.Left)
+    assert w.focused() == d
+    press_key(mut w,mut s,.Home)
+    assert w.focused() == a && s.keys.selected == 0
+    press_key(mut w,mut s,.End)
+    assert w.focused() == d && s.keys.selected == 3
+    ui.dispatch_with(mut w,mut s,.Keys(.Axis),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert (w.rect_of(a) ?? ui.Rect.zero()).y < (w.rect_of(d) ?? ui.Rect.zero()).y
+    press_key(mut w,mut s,.Right)
+    assert w.focused() == d
+    press_key(mut w,mut s,.Up)
+    assert w.focused() == b && s.keys.selected == 1
+    press_key(mut w,mut s,.Down)
+    assert w.focused() == d
+    press_key(mut w,mut s,.Down)
+    assert w.focused() == d
+    ui.dispatch_with(mut w,mut s,.Keys(.Wrap),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    press_key(mut w,mut s,.Down)
+    assert w.focused() == a && s.keys.selected == 0
+    press_key(mut w,mut s,.Up)
+    assert w.focused() == d
+}
+
+test "empty, singleton, stale target and reordered roving groups never activate an unavailable item" {
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    let a = plasma.FocusTarget { id: ui.key("a") }
+    let b = plasma.FocusTarget { id: ui.key("b") }
+    let off = plasma.FocusTarget { id: b.id, disabled: true }
+    let g = plasma.KeyGroup { before: ui.key("prev"), after: ui.key("next") }
+    let r = plasma.RovingFocus { cursor: b.id }
+    assert r.handle(mut cmds,g,[],.Enter(false)) is .None
+    assert cmds.pop() is .Some(.Focus(id)) && id == g.after
+    assert r.handle(mut cmds,g,[off],.Enter(true)) is .None
+    assert cmds.pop() is .Some(.Focus(id)) && id == g.before
+    assert r.handle(mut cmds,g,[a,off],.Enter(false)) is .None
+    assert cmds.pop() is .Some(.Focus(id)) && id == a.id
+    assert r.handle(mut cmds,g,[off,a],.Move { from: a.id, key: .Right }) is .None
+    assert r.handle(mut cmds,g,[a,off],.Activate(b.id)) is .None
+    assert r.handle(mut cmds,g,[a],.Move { from: b.id, key: .Left }) is .None
+    assert cmds.is_empty() && r.cursor == a.id
+    assert r.handle(mut cmds,g,[b,a],.Enter(true)) is .None
+    assert cmds.pop() is .Some(.Focus(id)) && id == a.id
+}
+
+priv fn command_window(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    let cmd = ui.Mods { cmd: true }
+    v.stack("window",ui.Box.fill()) { mut v =>
+        v.col("surface",ui.Box { h: .Fill }) { mut v =>
+            plasma.shortcuts(mut v,[
+                plasma.Shortcut.mnemonic('M',true),
+                plasma.Shortcut.mnemonic('M'),
+                plasma.Shortcut.mnemonic('m'),
+                plasma.Shortcut { key: .Char { ch: 'p' } },
+                plasma.Shortcut { key: .Char { ch: 'a' }, mods: cmd },
+                plasma.Shortcut { key: .F { n: 3 } },
+                plasma.Shortcut { key: .Tab, mods: cmd }
+            ],{ i => if i == 1 || i == 5 { .Click } else { .Check } })
+            let style = plasma.field_style(mut v,p)
+            v.field("draft","Draft",s.value,ui.FieldSpec { style },{ move text => .Edit(move text) })
+            plasma.button(mut v,"owner","Local action",.Normal,p,.Click)
+            v.on_key(.Char { ch: 'm' },ui.Mods { opt: true },.Check)
+        }
+        if s.locked {
+            plasma.focus_trap(mut v,"modal","Preview",p,.Cancel) { mut v =>
+                plasma.nav_button(mut v,"locked",plasma.NavButton {
+                    label: "Unavailable", selected: true, disabled: true
+                },plasma.KeyGroup { before: ui.Id.none(), after: ui.Id.none() },p,{ _ => .Click })
+            }
+        }
+    }
+}
+
+priv fn command_key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    w.input_with(mut s,.Key { key, mods },command_window,gallery.on)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},command_window)
+}
+
+test "shortcuts respect enabled precedence, focused keys, field editing, exact modifiers and modal barriers" {
+    let s = gallery.State { value: "" }
+    let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},command_window)
+    let root = ui.key("window").child("surface")
+    let alt = ui.Mods { opt: true }
+    let cmd = ui.Mods { cmd: true }
+    w.input_with(mut s,.Focus(root.child("draft")),command_window,gallery.on)
+    command_key(mut w,mut s,.Char { ch: 'p' })
+    assert s.value == "p" && s.checked
+    command_key(mut w,mut s,.Char { ch: 'a' },cmd)
+    command_key(mut w,mut s,.Char { ch: 't' })
+    assert s.value == "t" && s.checked
+    command_key(mut w,mut s,.Char { ch: 'm' },ui.Mods { opt: true, shift: true })
+    command_key(mut w,mut s,.Tab,cmd)
+    assert s.clicks == 0 && s.checked
+    command_key(mut w,mut s,.Char { ch: 'm' },alt)
+    assert s.clicks == 1 && s.checked
+    command_key(mut w,mut s,.F { n: 3 })
+    assert s.clicks == 2
+    w.input_with(mut s,.Focus(root.child("owner")),command_window,gallery.on)
+    command_key(mut w,mut s,.Char { ch: 'm' },alt)
+    assert !s.checked && s.clicks == 2
+    s.locked = true
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},command_window)
+    let locked = ui.key("window").child("modal").child("panel").child("locked")
+    assert std.text.contains(w.a11y.speak(locked),"selected") && std.text.contains(w.a11y.speak(locked),"dimmed")
+    command_key(mut w,mut s,.F { n: 3 })
+    command_key(mut w,mut s,.Char { ch: 'm' },alt)
+    assert s.locked && s.clicks == 2 && !s.checked
+}
+
+test "gallery mnemonics set the stop, skip disabled bindings and leave with the page" {
+    let s = gallery.State { page: gallery.KEYBOARD }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let root = gallery.sample_id(gallery.KEYBOARD).child("strip")
+    let alt = ui.Mods { opt: true }
+    press_key(mut w,mut s,.Char { ch: 'd' },alt)
+    assert w.focused() == root.child("draw") && s.keys.selected == 3
+    press_key(mut w,mut s,.Char { ch: 'e' },alt)
+    assert w.focused() == root.child("draw") && s.keys.selected == 3
+    press_key(mut w,mut s,.Char { ch: 'm' },alt)
+    assert w.focused() == root.child("move") && s.keys.selected == 1
+    ui.dispatch_with(mut w,mut s,.Page(0),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    press_key(mut w,mut s,.Char { ch: 's' },alt)
+    assert s.keys.selected == 1 && w.a11y.node(root.child("move")) is .None
+}

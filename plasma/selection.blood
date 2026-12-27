@@ -1,0 +1,269 @@
+namespace plasma
+
+/// A controlled disclosure for short lists. The application owns open and selected.
+/// Route Focus to Cmds.focus(select_item_id(...)) without committing the choice.
+@derive(Eq, Copy)
+pub enum SelectEvent { Open, Close, Focus(u64), Pick(u64) }
+
+pub fn select_item_id(id: ui.Id, index: u64) -> ui.Id {
+    id.child("options").index(index).child("pick")
+}
+
+pub fn select_trigger_id(id: ui.Id) -> ui.Id { id.child("head").child("trigger") }
+
+/// Result offsets are internal. Pick, Focus and item IDs always use source indices.
+/// Prepare once per inventory revision. Filtering only scans the normalized names.
+@derive(Eq)
+pub struct Search {
+    query: str = ""
+    priv filtered: bool = false
+    priv folded: Vec<str> = []
+    priv matches: Vec<u64> = []
+    priv first: u64 = 0
+}
+
+pub fn Search.new() -> Search { Search {} }
+
+priv const ROWS: u64 = 4
+
+pub fn Search.prepare(mut s: Search, items: [str]) {
+    s.folded.clear()
+    for i in 0..items.len() { s.folded.push(std.text.lower(items[i])) }
+    s.filter("")
+}
+
+pub fn Search.filter(mut s: Search, move query: str) {
+    s.first = 0
+    s.matches.clear()
+    s.query = move query
+    let needle = std.text.lower(s.query.trim())
+    s.filtered = needle.len != 0
+    if !s.filtered { return }
+    for i in 0..s.folded.len() {
+        if std.text.contains(s.folded[i],needle) { s.matches.push(i) }
+    }
+}
+
+pub fn Search.count(s: Search, total: u64) -> u64 {
+    if !s.filtered { total } else { s.matches.len() }
+}
+
+pub fn Search.start(s: Search) -> u64 { s.first }
+
+priv fn source(s: Search, offset: u64) -> u64 {
+    if !s.filtered { offset } else { s.matches[offset] }
+}
+
+/// Keep a keyboard target visible, without changing the committed value.
+pub fn Search.reveal(mut s: Search, index: u64) {
+    let pos = index
+    if s.filtered {
+        pos = 0
+        while pos < s.matches.len() && s.matches[pos] != index { pos += 1 }
+        if pos == s.matches.len() { return }
+    }
+    if pos < s.first { s.first = pos }
+    else if pos-s.first >= ROWS { s.first = pos-ROWS+1 }
+}
+
+pub fn select_filter_id(id: ui.Id) -> ui.Id { id.child("search").child("filter") }
+
+pub fn search_select<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [str], selected: u64,
+    open: bool, search: Search, p: Palette, send: |SelectEvent| -> Msg, edit: |move str| -> Msg) {
+    let group = v.open_col(key,ui.Box { gap: 4.0 })
+    defer v.end(move group)
+    trigger(mut v,label,items,selected,open,p,send)
+    if !open || items.len() == 0 { return }
+    let row = v.open_row("search",ui.Box { align: .Center, gap: 8.0 })
+    let spec = filter_spec(mut v,p)
+    v.field("filter","Filter devices",search.query,spec,{ move text => edit(move text) })
+    finish_search(mut v,move row,items,selected,search,p,send)
+}
+
+/// Forward native changes to Search.apply_edit. The owner keeps the editor so
+/// the view does not snapshot its value and undo history on every keystroke.
+pub fn search_select_editor<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [str], selected: u64,
+    open: bool, search: Search, editor: ui.TextField, p: Palette, send: |SelectEvent| -> Msg, edit: |move ui.FieldChange| -> Msg) {
+    let group = v.open_col(key,ui.Box { gap: 4.0 })
+    defer v.end(move group)
+    trigger(mut v,label,items,selected,open,p,send)
+    if !open || items.len() == 0 { return }
+    let row = v.open_row("search",ui.Box { align: .Center, gap: 8.0 })
+    let spec = filter_spec(mut v,p)
+    v.text_field("filter","Filter devices",editor,spec,{ move change => edit(move change) })
+    finish_search(mut v,move row,items,selected,search,p,send)
+}
+
+pub fn Search.apply_edit(mut s: Search, mut editor: ui.TextField, change: ui.FieldChange) {
+    if editor.apply_change(change) is .Changed { s.filter(editor.value.clone()) }
+}
+
+/// Create on first open. Blood 0.0.24 keeps 64 undo entries (ui/field/field.blood).
+/// Reserving both sides of its deque here also covers the first history eviction.
+pub fn filter_editor() -> ui.TextField {
+    let editor = ui.TextField {}
+    editor.undo_stack.entries = std.VecDeque.with_capacity(64u64)
+    move editor
+}
+
+priv fn filter_spec<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.FieldSpec {
+    let field = field_style(mut v,p)
+    ui.FieldSpec { style: field, h: .Fixed(if p.density is .Compact { 24.0 } else { 27.0 }) }
+}
+
+// Keyboard bindings apply to the last field. Close its row before adding options.
+priv fn finish_search<Msg>(mut v: ui.View<Msg>, move row: ui.Group, items: [str], selected: u64,
+    search: Search, p: Palette, send: |SelectEvent| -> Msg) {
+    let count = search.count(items.len())
+    let start = std.num.min<u64>(search.start(),count.saturating_sub(ROWS))
+    let end = std.num.min<u64>(start+ROWS,count)
+    let info = type_style(mut v,11.0,ui.FACE_MEDIUM,p.muted)
+    if count > 0 {
+        if count > ROWS { v.on_key(.Tab,ui.Mods {},send(.Focus(source(search,start)))) }
+        v.on_key(.Down,ui.Mods {},send(.Focus(source(search,start))))
+        v.on_key(.Up,ui.Mods {},send(.Focus(source(search,count-1))))
+        v.on_key(.Enter,ui.Mods {},send(.Pick(source(search,start))))
+        v.text("range","${start+1}–${end} of ${count}",info)
+    } else { v.text("empty","No matches",info) }
+    v.end(move row)
+    if count > 0 { options(mut v,items,selected,search,start,end,count,true,p,send) }
+}
+
+pub fn select<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [str], selected: u64,
+    open: bool, p: Palette, send: |SelectEvent| -> Msg) {
+    v.col(key,ui.Box { gap: 4.0 }) { mut v =>
+        trigger(mut v,label,items,selected,open,p,send)
+        if open && items.len() > 0 {
+            options(mut v,items,selected,Search.new(),0,items.len(),items.len(),false,p,send)
+        }
+    }
+}
+
+priv fn trigger<Msg>(mut v: ui.View<Msg>, label: str, items: [str], selected: u64,
+    open: bool, p: Palette, send: |SelectEvent| -> Msg) {
+    let disabled = items.len() == 0
+    let expanded = open && !disabled
+    let inset = if p.density is .Compact { 4.0f32 } else { 6.0f32 }
+    let fg = if disabled { p.muted } else { p.text }
+    let face = ui.Font.sized(12.0,ui.FACE_MEDIUM)
+    // A Blood button is a single line. Let a decorative Text node size the
+    // stack and wrap the visible label. Its sibling owns the full accessible
+    // name, the entire hit area, hover, focus and keyboard activation.
+    let base = v.style(ui.Style {
+        font: face, color: .Some(ui.Color.clear()), radius: 4.0,
+        bg: .Some(ink(p.control)), hover_bg: .Some(ink(if disabled { p.control } else { p.hover })),
+        border: .Some(ink(if expanded { p.outline } else { p.control })), border_w: 1.0,
+        pressed_border: .Some(ink(p.focus))
+    })
+    let title = v.style(ui.Style { font: face, color: .Some(ink(fg)),
+        pad: ui.Insets { left: 9.0, top: inset, bottom: inset, right: 26.0 } })
+    v.stack("head",ui.Box {}) { mut v =>
+        let prompt = if disabled { "None available" } else { "Choose an option" }
+        let toggle = send(if expanded { .Close } else { .Open })
+        if selected < items.len() {
+            v.button_box("trigger",items[selected],.Fill,.Fill,base,move toggle)
+        } else {
+            v.button_box("trigger",prompt,.Fill,.Fill,base,move toggle)
+        }
+        v.describe(if disabled { ui.DISABLED } else if expanded { ui.EXPANDED } else { 0u8 },label)
+        if !disabled {
+            v.on_key(.Down,ui.Mods {},send(.Open))
+            v.on_key(.Up,ui.Mods {},send(.Open))
+        }
+        if selected < items.len() { v.text_box("name",items[selected],.Fill,.Hug,title) }
+        else { v.text_box("name",prompt,.Fill,.Hug,title) }
+        v.decorative()
+        if !disabled {
+            v.row("indicator",ui.Box { h: .Fill, align: .Center, pad: ui.Insets { right: 8.0 } }) { mut v =>
+                v.decorative()
+                v.space()
+                v.canvas("arrow",ui.Size { w: 12.0,h: 12.0 }) { mut c,_ =>
+                    let pen = ui.canvas.StrokeStyle { width: 1.4, ink: ink(p.muted), caps: ui.CAP_ROUND }
+                    let a = if expanded { 7.5f32 } else { 4.5f32 }
+                    let b = 12.0-a
+                    c.line(ui.canvas.Pt.new(2.5,a),ui.canvas.Pt.new(6.0,b),pen)
+                    c.line(ui.canvas.Pt.new(6.0,b),ui.canvas.Pt.new(9.5,a),pen)
+                }
+            }
+        }
+    }
+    if expanded { v.key(.Escape,ui.Mods {},send(.Close)) }
+}
+
+priv fn options<Msg>(mut v: ui.View<Msg>, items: [str], selected: u64, search: Search,
+    start: u64, end: u64, count: u64, searchable: bool, p: Palette, send: |SelectEvent| -> Msg) {
+    let inset = if p.density is .Compact { 4.0f32 } else { 6.0f32 }
+    let face = ui.Font.sized(12.0,ui.FACE_MEDIUM)
+    let panel = v.style(ui.Style { bg: .Some(ink(p.control)), radius: 5.0, border_w: 1.0, border: .Some(ink(p.outline)) })
+    v.col("options",ui.Box { pad: ui.Insets.all(3.0), style: panel }) { mut v =>
+        for pos in start..end {
+            let i = source(search,pos)
+            if i >= items.len() { continue }
+            let active = selected == i
+            let fill = if active { p.hover } else { p.control }
+            let style = v.style(ui.Style {
+                bg: .Some(ink(fill)), color: .Some(ui.Color.clear()), font: face,
+                hover_bg: .Some(ink(p.hover)), radius: 3.0, border_w: 1.0,
+                border: .Some(ink(fill)), pressed_border: .Some(ink(p.focus))
+            })
+            let name = v.style(ui.Style { font: face, pad: ui.Insets.xy(9.0,inset),
+                color: .Some(ink(if active { p.accent } else { p.text })) })
+            v.stack_ix(i,ui.Box {}) { mut v =>
+                v.button_box("pick",items[i],.Fill,.Fill,style,send(.Pick(i)))
+                v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },"${pos+1} of ${count}")
+                v.on_key(.Home,ui.Mods {},send(.Focus(source(search,0))))
+                v.on_key(.End,ui.Mods {},send(.Focus(source(search,count-1))))
+                v.on_key(.Up,ui.Mods {},send(.Focus(source(search,if pos == 0 { count-1 } else { pos-1 }))))
+                v.on_key(.Down,ui.Mods {},send(.Focus(source(search,(pos+1)%count))))
+                if searchable {
+                    v.on_key(.PageUp,ui.Mods {},send(.Focus(source(search,pos.saturating_sub(ROWS)))))
+                    v.on_key(.PageDown,ui.Mods {},send(.Focus(source(search,std.num.min<u64>(pos+ROWS,count-1)))))
+                }
+                if searchable && count > ROWS && pos == start {
+                    v.on_key(.Tab,ui.Mods { shift: true },send(.Open))
+                }
+                v.text_box("name",items[i],.Fill,.Hug,name)
+                v.decorative()
+            }
+        }
+    }
+    // One stable wheel target avoids per-option leave events as rows rotate.
+    // Tab on the filter and Shift+Tab on the first row skip this container.
+    if searchable && count > ROWS {
+        v.on_input(|move e| match e.kind {
+            .Wheel { dy, .. } => {
+                if dy > 0.0 && end < count { .Send(send(.Focus(source(search,end)))) }
+                else if dy < 0.0 && start > 0 { .Send(send(.Focus(source(search,start-1)))) }
+                else { .Pass }
+            }
+            _ => .Pass
+        })
+    }
+}
+
+pub struct Confirmation {
+    title: str
+    detail: str
+    action: str
+    button: ButtonSpec = ButtonSpec { kind: .Primary }
+}
+
+pub fn confirmation_cancel_id(id: ui.Id) -> ui.Id {
+    id.child("panel").child("actions").child("cancel")
+}
+
+/// Render last in a viewport-sized stack. Only the positive button confirms.
+/// Focus confirmation_cancel_id on opening and restore the opener on close.
+pub fn confirmation<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, spec: Confirmation,
+    p: Palette, move cancel: Msg, move accept: Msg) {
+    let heading = type_style(mut v,15.0,ui.FACE_SEMIBOLD,p.text)
+    let body = type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let (scrim,panel) = open_focus_layer(mut v,key,spec.title,p,cancel.clone())
+    defer v.end(move scrim)
+    defer v.end(move panel)
+    v.text("title",spec.title,heading)
+    v.describe_heading()
+    v.text("detail",spec.detail,body)
+    v.spacer("gap",.Fill,.Fixed(4.0))
+    actions(mut v,"actions",spec.action,spec.button,p,move cancel,move accept)
+}

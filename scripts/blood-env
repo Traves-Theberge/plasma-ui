@@ -1,0 +1,44 @@
+# Source from the Plasma root. Pin child processes without changing Blood's default.
+export BLOOD_TOOLCHAIN=0.0.24 BLOOD_TOOLCHAIN_AUTO=0
+if ! command -v blood >/dev/null && [[ -x $HOME/.blood/bin/blood ]]; then
+    export PATH="$HOME/.blood/bin:$PATH"
+fi
+
+plasma_sdk() {
+    local rev=41b020de0f8213cccfbd1d538d937ca0eb4b9c1a candidate
+    local sources=("$PWD/build/blood-$BLOOD_TOOLCHAIN" "$PWD/build/blood" "$HOME/git/blood-lab/blood-$BLOOD_TOOLCHAIN")
+    if [[ -n ${BLOOD_SOURCE:-} ]]; then sources=("$BLOOD_SOURCE"); fi
+    if ! command -v blood >/dev/null || [[ $(blood --version) != "blood $BLOOD_TOOLCHAIN "* ]]; then
+        echo "Install Blood $BLOOD_TOOLCHAIN and put blood on PATH." >&2
+        return 1
+    fi
+    for candidate in "${sources[@]}"; do
+        [[ -f "$candidate/pkg/ui/package.blood" && -f "$candidate/pkg/gpu/package.blood" ]] || continue
+        if [[ -e "$candidate/.git" && $(git -C "$candidate" rev-parse HEAD) != "$rev" ]]; then continue; fi
+        realpath "$candidate"
+        return
+    done
+    echo "Set BLOOD_SOURCE to the trusted Blood v$BLOOD_TOOLCHAIN checkout ($rev). See README.md." >&2
+    return 1
+}
+
+# The external Linux UI cannot include this machine's local wgpu-native SDK.
+# Stage only the native dependency graph in a disposable workspace.
+plasma_stage_gallery() {
+    local src=$1 stage=$2
+    mkdir "$stage/pkg"
+    cp -R "$src"/pkg/{abi,color,gpu,motion,ui,verify} "$stage/pkg/"
+    cp -R plasma examples/gallery "$stage/"
+    # Local members do not accept source or callback grants.
+    sed -i 's/, source: \.Blood//g; s/, allow_callbacks: \["blood_ui_live_relayout_cb"\]//' "$stage"/{gallery,plasma}/package.blood
+    cat >"$stage/workspace.blood" <<WORKSPACE
+Workspace {
+    toolchain: "$BLOOD_TOOLCHAIN"
+    members: [
+        "plasma", "gallery", "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion",
+        "pkg/verify", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff",
+        "pkg/ui/render_plan", "pkg/ui/tokens"
+    ]
+}
+WORKSPACE
+}

@@ -1,0 +1,170 @@
+namespace gallery.tests
+
+priv fn key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, code: ui.KeyIn, shift: bool = false) {
+    w.input_with(mut s,.Key { key: code, mods: ui.Mods { shift } },gallery.draw,gallery.on)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+}
+
+test "trap rejects empty targets and re-entry without losing the opener" {
+    let t = plasma.FocusTrap.new()
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    let a = ui.key("a")
+    let b = ui.key("b")
+    assert !t.enter(mut cmds,ui.Id.none(),a)
+    assert !t.enter(mut cmds,a,ui.Id.none())
+    assert !t.active()
+    assert t.enter(mut cmds,a,b)
+    assert !t.enter(mut cmds,b,a)
+    assert t.active()
+    t.leave(mut cmds)
+    t.leave(mut cmds)
+    assert !t.active()
+}
+
+test "modal trap wraps past disabled controls, isolates the access tree and restores each level" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.FOCUS, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let shell = ui.FakeShell {}
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+            let opener = gallery.sample_id(gallery.FOCUS).child("open")
+            let modal = ui.key("shell").child("shortcuts")
+            let panel = modal.child("panel")
+            let close = plasma.focus_close_id(modal)
+            let nav = panel.child("navigation")
+            let work = panel.child("workspace")
+            w.input_with(mut s,.Focus(opener),gallery.draw,gallery.on)
+            key(mut w,mut s,.Enter)
+            assert s.focus.modal.active() && w.focused() == close && w.focus_visible()
+            assert w.a11y.node(opener) is .None
+            assert std.text.contains(w.a11y.speak(panel),"dialog")
+            assert std.text.contains(w.a11y.speak(panel),"Keyboard shortcuts")
+            assert std.text.contains(w.a11y.speak(panel.child("header").child("title")),"heading")
+            assert std.text.contains(w.a11y.speak(panel.child("editing")),"dimmed")
+            let r = w.rect_of(work) ?? ui.Rect.zero()
+            assert r.h == (if compact { 24.0f32 } else { 27.0f32 }) && r.right() <= 480.0 && r.bottom() <= 470.0
+            w.input_with(mut s,.Down { x: 60.0, y: 105.0 },gallery.draw,gallery.on)
+            w.input_with(mut s,.Up { x: 60.0, y: 105.0 },gallery.draw,gallery.on)
+            assert s.page == gallery.FOCUS && s.focus.modal.active()
+            ui.dispatch_with(mut w,mut s,.Page(0),gallery.draw,gallery.on)
+            key(mut w,mut s,.Tab,true)
+            assert w.focused() == work && w.focus_visible() && s.page == gallery.FOCUS
+            key(mut w,mut s,.Tab)
+            assert w.focused() == close
+            key(mut w,mut s,.Tab)
+            assert w.focused() == nav
+            key(mut w,mut s,.Tab)
+            assert w.focused() == work
+            key(mut w,mut s,.Enter)
+            let detail = plasma.focus_close_id(ui.key("shell").child("detail"))
+            assert w.focused() == detail && s.focus.detail.active() && w.a11y.node(work) is .None
+            key(mut w,mut s,.Tab)
+            key(mut w,mut s,.Tab,true)
+            assert w.focused() == detail && w.focus_visible()
+            ui.dispatch_with(mut w,mut s,.Trap(.Close),gallery.draw,gallery.on)
+            assert s.focus.detail.active() && s.focus.modal.active()
+            key(mut w,mut s,.Escape)
+            assert w.focused() == work && !s.focus.detail.active()
+            key(mut w,mut s,.Tab,true)
+            assert w.focused() == nav
+            key(mut w,mut s,.Space)
+            assert w.focused() == detail && !s.focus.workspace
+            key(mut w,mut s,.Enter)
+            assert w.focused() == nav
+            key(mut w,mut s,.Escape)
+            assert w.focused() == opener && w.focus_visible() && !s.focus.modal.active()
+            assert w.a11y.node(opener) is .Some && w.a11y.node(close) is .None
+            key(mut w,mut s,.Enter)
+            key(mut w,mut s,.Space)
+            assert w.focused() == opener && !s.focus.modal.active()
+            assert !w.wants_frame()
+        }
+    }
+}
+
+test "inline trap binds its own edges, leaves siblings usable and releases on exit" {
+    for compact in [false,true] {
+        let s = gallery.State { page: gallery.FOCUS, compact }
+        let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        let root = gallery.sample_id(gallery.FOCUS)
+        let start = root.child("start")
+        let strip = root.child("strip")
+        w.input_with(mut s,.Focus(start),gallery.draw,gallery.on)
+        key(mut w,mut s,.Space)
+        assert s.focus.inline.active() && w.focused() == strip.child("prev")
+        assert std.text.contains(w.a11y.speak(w.focused()),"Previous")
+        key(mut w,mut s,.Tab,true)
+        assert w.focused() == strip.child("done") && w.focus_visible()
+        key(mut w,mut s,.Tab)
+        assert w.focused() == strip.child("prev") && w.focus_visible()
+        key(mut w,mut s,.Tab)
+        assert w.focused() == strip.child("next")
+        key(mut w,mut s,.Enter)
+        assert s.focus.index == 1
+        let sibling = root.child("open")
+        w.input_with(mut s,.Focus(sibling),gallery.draw,gallery.on)
+        key(mut w,mut s,.Escape)
+        assert s.focus.inline.active() && w.focused() == sibling
+        key(mut w,mut s,.Tab)
+        assert w.focused() == strip.child("prev")
+        key(mut w,mut s,.Escape)
+        assert !s.focus.inline.active() && w.focused() == start
+        key(mut w,mut s,.Enter)
+        key(mut w,mut s,.Tab,true)
+        key(mut w,mut s,.Enter)
+        assert !s.focus.inline.active() && w.focused() == start
+        key(mut w,mut s,.Tab,true)
+        assert w.focused() == sibling
+    }
+}
+
+// These sibling regions share neither an Escape shortcut nor their boundaries.
+priv fn regions(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    v.col("pairs",ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..2u64 {
+            v.row("group${i}",ui.Box { gap: 6.0 }) { mut v =>
+                let first = v.scope_id().child("first")
+                let last = if i == 0 { first } else { v.scope_id().child("last") }
+                plasma.button(mut v,"first","Start",.Normal,p,.Click)
+                plasma.focus_stop(mut v,first,last,.Clear,{ id => .Trap(.Wrap(id)) })
+                if i == 1 {
+                    plasma.button(mut v,"last","End",.Normal,p,.Click)
+                    plasma.focus_stop(mut v,first,last,.Clear,{ id => .Trap(.Wrap(id)) })
+                }
+            }
+        }
+    }
+}
+
+priv fn wrap(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .Trap(.Wrap(id)) { cmds.focus(id) }
+    else { s.update(move msg) }
+    move cmds
+}
+
+test "independent inline groups can have one or many focusable descendants" {
+    let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+    let s = gallery.State {}
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},regions)
+    let one = ui.key("pairs").child("group0").child("first")
+    let two = ui.key("pairs").child("group1")
+    for shift in [true,false] {
+        w.input_with(mut s,.Focus(one),regions,wrap)
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift } },regions,wrap)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},regions)
+        assert w.focused() == one
+        w.input_with(mut s,.Focus(two.child("first")),regions,wrap)
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift } },regions,wrap)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},regions)
+        assert w.focused() == two.child("last")
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift } },regions,wrap)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},regions)
+        assert w.focused() == two.child("first")
+    }
+}

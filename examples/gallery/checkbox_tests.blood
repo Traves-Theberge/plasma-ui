@@ -1,0 +1,93 @@
+namespace gallery.tests
+
+@derive(Copy)
+struct CheckboxFixture {
+    state: plasma.CheckState = .Mixed
+    activations: u64 = 0
+    locked_hits: u64 = 0
+}
+
+@derive(Copy)
+enum CheckboxEvent { Cycle, Locked, Legacy }
+
+priv fn draw_checks(s: CheckboxFixture, mut v: ui.View<CheckboxEvent>) {
+    let p = plasma.Palette {}
+    v.col("checks",ui.Box {}) { mut v =>
+        plasma.checkbox_with(mut v,"all","All files",plasma.CheckboxSpec { state: s.state },p,.Cycle)
+        plasma.checkbox_with(mut v,"locked","Locked files",plasma.CheckboxSpec { state: s.state, disabled: true },p,.Locked)
+        plasma.checkbox(mut v,"legacy","Hidden files",s.state is .Checked,p,.Legacy)
+    }
+}
+
+priv fn on_check(mut s: CheckboxFixture, move msg: CheckboxEvent, move cmds: ui.Cmds<CheckboxEvent>) -> ui.Cmds<CheckboxEvent> {
+    match msg {
+        .Cycle => {
+            s.activations += 1
+            s.state = match s.state {
+                .Mixed => .Checked
+                .Checked => .Unchecked
+                .Unchecked => .Mixed
+            }
+        }
+        .Locked => s.locked_hits += 1
+        .Legacy => {}
+    }
+    move cmds
+}
+
+test "checkbox keeps its name and focus through keyboard and pointer changes, including mixed" {
+    let s = CheckboxFixture {}
+    let w = ui.Scene.new<CheckboxEvent>(320.0,120.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_checks)
+    let root = ui.key("checks")
+    let all = root.child("all").child("control")
+    let locked = root.child("locked").child("control")
+    let legacy = root.child("legacy").child("control")
+    let dash = root.child("all").child("indicator").child("box").child("dash")
+    let r = w.rect_of(dash) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.h > 0.0
+    assert w.a11y.speak(all) == "All files, switch, mixed"
+    assert w.a11y.speak(locked) == "Locked files, switch, mixed, dimmed"
+    assert w.a11y.speak(legacy) == "Hidden files, switch, unchecked"
+    w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },draw_checks,on_check)
+    assert w.focused() == all && w.focus_visible()
+    w.input_with(mut s,.Key { key: .Space, mods: ui.Mods {} },draw_checks,on_check)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_checks)
+    assert s.activations == 1 && w.focused() == all && w.focus_visible()
+    assert w.rect_of(dash) is .None
+    assert w.a11y.speak(all) == "All files, switch, checked"
+    assert w.a11y.speak(locked) == "Locked files, switch, checked, dimmed"
+    assert w.a11y.speak(legacy) == "Hidden files, switch, checked"
+    w.input_with(mut s,.Key { key: .Enter, mods: ui.Mods {} },draw_checks,on_check)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_checks)
+    assert s.activations == 2 && w.focused() == all
+    assert w.a11y.speak(all) == "All files, switch, unchecked"
+    assert w.a11y.speak(locked) == "Locked files, switch, unchecked, dimmed"
+    w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },draw_checks,on_check)
+    assert w.focused() == legacy
+    let x = r.x + r.w*0.5
+    let y = r.y + r.h*0.5
+    w.input_with(mut s,.Down { x,y },draw_checks,on_check)
+    w.input_with(mut s,.Up { x,y },draw_checks,on_check)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_checks)
+    assert s.activations == 3 && w.a11y.speak(all) == "All files, switch, mixed"
+}
+
+test "disabled checkboxes reject pointer and accessible activation in every state" {
+    for state in [plasma.CheckState.Checked,plasma.CheckState.Unchecked,plasma.CheckState.Mixed] {
+        let s = CheckboxFixture { state }
+        let w = ui.Scene.new<CheckboxEvent>(320.0,120.0)
+        let shell = ui.FakeShell {}
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_checks)
+        let locked = ui.key("checks").child("locked").child("control")
+        let r = w.rect_of(locked) ?? ui.Rect.zero()
+        assert r.h == 28.0 && r.w > 0.0 && w.control(locked) is .None
+        let x = r.x + r.w*0.5
+        let y = r.y + r.h*0.5
+        w.input_with(mut s,.Down { x,y },draw_checks,on_check)
+        w.input_with(mut s,.Up { x,y },draw_checks,on_check)
+        w.input_with(mut s,.Activate { id: locked },draw_checks,on_check)
+        assert s.locked_hits == 0 && w.focused() != locked
+    }
+}

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Run under the shared lock after scripts/native/build.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+tmp=$(mktemp -d)
+trap 'rm -r -- "$tmp"' EXIT
+mkdir -p build/native
+clang -O2 -Wall -Wextra scripts/native/drive.c -o build/native/drive -lX11 -lXtst
+env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u PLASMA_GPU_TIMING \
+    HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp" XDG_CONFIG_HOME="$tmp" \
+    XDG_SESSION_TYPE=x11 PLASMA_PRIVATE_XVFB=1 \
+    xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96' python3 scripts/native/run.py "$@"

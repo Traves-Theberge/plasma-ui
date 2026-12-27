@@ -1,0 +1,133 @@
+namespace gallery
+
+@derive(Copy)
+pub enum KeyAction { Navigate(plasma.NavEvent), Axis, Direction, Activation, Wrap }
+
+@derive(Copy)
+pub struct KeyboardDemo {
+    focus: plasma.RovingFocus = plasma.RovingFocus {}
+    selected: u64 = 0
+    vertical: bool = false
+    rtl: bool = false
+    automatic: bool = false
+    wrap: bool = true
+}
+
+priv fn policy(demo: KeyboardDemo) -> plasma.KeyGroup {
+    let root = sample_id(KEYBOARD)
+    plasma.KeyGroup {
+        before: root.child("heading").child("focus")
+        after: root.child("layout").child("axis")
+        axis: if demo.vertical { .Vertical } else { .Horizontal }
+        rtl: demo.rtl, wrap: demo.wrap, activate_on_focus: demo.automatic
+    }
+}
+
+priv fn tool_key(i: u64) -> str {
+    match i { 0 => "select", 1 => "move", 2 => "erase", _ => "draw" }
+}
+
+priv fn tools() -> [plasma.FocusTarget;4] {
+    let root = sample_id(KEYBOARD).child("strip")
+    let items = [plasma.FocusTarget { id: ui.Id.none() };4]
+    for i in 0..4u64 {
+        items[i] = plasma.FocusTarget { id: root.child(tool_key(i)), disabled: i == 2 }
+    }
+    items
+}
+
+fn KeyboardDemo.handle(mut demo: KeyboardDemo, event: KeyAction, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Axis => demo.vertical = !demo.vertical
+        .Direction => demo.rtl = !demo.rtl
+        .Activation => demo.automatic = !demo.automatic
+        .Wrap => demo.wrap = !demo.wrap
+        .Navigate(action) => {
+            let group = policy(demo)
+            let order = tools()
+            if demo.focus.handle(mut cmds,group,order,action) is .Some(id) {
+                for i in 0..4u64 { if order[i].id == id { demo.selected = i } }
+            }
+        }
+    }
+}
+
+priv fn navigate(event: plasma.NavEvent) -> Msg { .Keys(.Navigate(event)) }
+
+priv fn strip(demo: KeyboardDemo, mut v: ui.View<Msg>, group: plasma.KeyGroup, p: plasma.Palette) {
+    let order = tools()
+    let names = ["Select","Move","Erase","Draw"]
+    let hints = ["Alt S","Alt M","Alt E","Alt D"]
+    let box = ui.Box { gap: 4.0 }
+    let strip_group = if demo.vertical { v.open_col("strip",box) } else { v.open_row("strip",box) }
+    defer v.end(move strip_group)
+    for slot in 0..4u64 {
+        let i = group.logical_index(slot,4)
+        plasma.nav_button(mut v,tool_key(i),plasma.NavButton {
+            label: names[i].clone(), selected: demo.selected == i, disabled: order[i].disabled,
+            hint: if order[i].disabled { "Unavailable" } else { hints[i].clone() }
+        },group,p,navigate)
+    }
+}
+
+fn keyboard_example(demo: KeyboardDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let group = policy(demo)
+    let order = tools()
+    let names = ["Select","Move","Erase","Draw"]
+    let label = plasma.type_style(mut v,11.0,ui.FACE_MEDIUM,p.accent)
+    let text = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
+    let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.text)
+    let block = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: 5.0 })
+    let tight = demo.vertical && v.width() < NARROW
+    let gap = if demo.vertical { if tight || p.density is .Compact { 4.0f32 } else { 6.0f32 } }
+        else if p.density is .Compact { 6.0f32 } else { 10.0f32 }
+    let heading_h = if tight { 34.0f32 } else { 40.0f32 }
+    let padding = if tight { ui.Insets.xy(8.0,4.0) } else { ui.Insets.all(10.0) }
+    v.col("sample",ui.Box { gap }) { mut v =>
+        plasma.shortcuts(mut v,[
+            plasma.Shortcut.mnemonic('S'), plasma.Shortcut.mnemonic('M'),
+            plasma.Shortcut.mnemonic('E',order[2].disabled), plasma.Shortcut.mnemonic('D'),
+            plasma.Shortcut { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: true } }
+        ],{ i => if i < 4 { navigate(.Activate(order[i].id)) } else { navigate(.Enter(false)) } })
+        v.row("heading",ui.Box { h: .Fixed(heading_h), gap: 10.0, align: .Center }) { mut v =>
+            v.text("label","ACTIVE TOOL",label)
+            v.describe_heading()
+            v.text("selection",names[demo.selected],text)
+            v.space()
+            plasma.button(mut v,"focus","Focus tools   Ctrl K",.Normal,p,navigate(.Enter(false)))
+            plasma.group_entry(mut v,group,navigate)
+        }
+        strip(demo,mut v,group,p)
+        let help = if tight { "Tab exits. Arrows skip Erase. Home / End jump." }
+            else { "Tab crosses the group once. Arrows skip Erase. Home and End jump to the edges." }
+        v.text_box("hint",help,.Fill,.Hug,hint)
+        plasma.rule(mut v,"line",p)
+        v.row("layout",ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.text("label","Layout",text)
+            v.space()
+            plasma.button(mut v,"axis",if demo.vertical { "Vertical" } else { "Horizontal" },.Normal,p,.Keys(.Axis))
+            v.describe(0u8,"Orientation")
+            plasma.group_entry(mut v,group,navigate)
+            plasma.button(mut v,"direction",if demo.rtl { "RTL" } else { "LTR" },.Normal,p,.Keys(.Direction))
+            v.describe(0u8,if demo.rtl { "Right to left" } else { "Left to right" })
+        }
+        v.row("behavior",ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.text("label","Behavior",text)
+            v.space()
+            plasma.button(mut v,"activation",if demo.automatic { "Automatic" } else { "Manual" },.Normal,p,.Keys(.Activation))
+            v.describe(0u8,"Activation")
+            plasma.button(mut v,"wrap",if demo.wrap { "Wrap on" } else { "Wrap off" },.Normal,p,.Keys(.Wrap))
+            v.describe(if demo.wrap { ui.CHECKED } else { 0u8 },"Wrap at ends")
+        }
+        v.text_box("mode",if demo.automatic { "Moving focus selects the tool." } else { "Press Enter or Space to select the focused tool." },.Fill,.Hug,hint)
+        plasma.rule(mut v,"divider",p)
+        v.text("keys","SHORTCUTS",label)
+        v.describe_heading()
+        v.text_box("aliases","Alt S   Select       Alt M   Move       Alt D   Draw",.Fill,.Hug,text)
+        v.col("code",ui.Box { gap: 3.0, pad: padding, style: block }) { mut v =>
+            v.text_box("bind","plasma.group_keys(mut v,group,navigate)",.Fill,.Hug,mono)
+            v.text_box("handle","demo.focus.handle(mut cmds,group,order,action)",.Fill,.Hug,mono)
+        }
+    }
+}

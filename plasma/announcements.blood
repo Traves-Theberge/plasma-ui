@@ -1,0 +1,38 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum AnnouncementKind { Status, Validation }
+
+@derive(Copy, Eq)
+pub enum AnnouncementEvent { Silent, Polite, Assertive }
+
+/// Keep one instance per independent live region in application state.
+/// Update after handling changes, outside draw. Clear when the region disappears.
+@derive(Eq)
+pub struct Announcements {
+    priv kind: AnnouncementKind = .Status
+    priv message: str = ""
+}
+
+pub fn Announcements.new() -> Announcements { Announcements {} }
+
+pub fn Announcements.clear(mut a: Announcements) {
+    a.message = ""
+    a.kind = .Status
+}
+
+/// For custom hosts, consume the event immediately with the supplied message.
+/// Empty text re-arms the region. Unavailable hosts should discard the event.
+pub fn Announcements.observe(mut a: Announcements, kind: AnnouncementKind, message: str) -> AnnouncementEvent {
+    if message.len == 0 {
+        if a.message.len != 0 { a.clear() }
+        return .Silent
+    }
+    if a.message == message {
+        if a.kind == kind { return .Silent }
+    } else {
+        a.message = message.clone()
+    }
+    a.kind = kind
+    if kind is .Status { .Polite } else { .Assertive }
+}

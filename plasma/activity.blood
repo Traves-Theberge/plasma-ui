@@ -1,0 +1,56 @@
+namespace plasma
+
+priv fn bar_height(n: u64, peak: u64, height: f32) -> f32 {
+    if n == 0 { 3.0f32 } else { 4.0+(height-4.0)*n.to_f32()/peak.to_f32() }
+}
+
+/// At most 40 trailing samples. With a known inner width the entire strip is
+/// one decorative canvas. Flexible parents can leave width at zero for layout.
+pub fn activity<Msg>(mut v: ui.View<Msg>, key: str, label: str, unit: str, samples: [u64], p: Palette,
+    plot_width: f32 = 0.0) {
+    let count = std.num.min<u64>(samples.len(),40)
+    let start = samples.len()-count
+    let peak = 0u64
+    for i in start..samples.len() { peak = std.num.max<u64>(peak,samples[i]) }
+    let current = if count == 0 { 0u64 } else { samples[samples.len()-1] }
+    let text = type_style(mut v,12.0,ui.FACE_MEDIUM,p.muted)
+    let value = type_style(mut v,14.0,ui.FACE_MONO,p.success)
+    let height = if p.density is .Compact { 32.0f32 } else { 48.0f32 }
+    v.col(key,ui.Box { gap: 5.0 }) { mut v =>
+        v.row("header",ui.Box { align: .Center }) { mut v =>
+            v.text("label",label,text)
+            v.space()
+            v.text("current",if count == 0 { "No samples" } else { "${current} ${unit}" },value)
+        }
+        if plot_width > 0.0 {
+            let pitch = plot_width/40.0
+            let pen = std.num.max<f32>(pitch*0.65,pitch-3.0)
+            v.canvas("bars",ui.Size { w: plot_width, h: height }) { mut c,_ =>
+                for i in 0..40u64 {
+                    let n = if i+count < 40 { 0u64 } else { samples[start+(i+count-40)] }
+                    let x = (i.to_f32()+0.5)*pitch
+                    let h = bar_height(n,peak,height)
+                    c.line(ui.canvas.Pt.new(x,height),ui.canvas.Pt.new(x,height-h),
+                        ui.canvas.StrokeStyle { width: pen, ink: ink(if n == 0 { p.track } else { p.success }) })
+                }
+            }
+            v.decorative()
+        } else {
+            let bar = v.style(ui.Style { bg: .Some(ink(p.success)), radius: 2.0 })
+            let idle = v.style(ui.Style { bg: .Some(ink(p.track)), radius: 2.0 })
+            v.row("bars",ui.Box { h: .Fixed(height), gap: 3.0, align: .End }) { mut v =>
+                v.decorative()
+                for i in 0..40u64 {
+                    let n = if i+count < 40 { 0u64 } else { samples[start+(i+count-40)] }
+                    let h = bar_height(n,peak,height)
+                    v.col_ix(i,ui.Box { w: .Fill, h: .Fixed(h), style: if n == 0 { idle } else { bar } }) { mut _v => () }
+                }
+            }
+        }
+        v.row("legend",ui.Box {}) { mut v =>
+            v.text("count","${count} samples",text)
+            v.space()
+            v.text("peak","Peak ${peak} ${unit}",text)
+        }
+    }
+}

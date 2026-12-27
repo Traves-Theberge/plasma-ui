@@ -1,0 +1,212 @@
+namespace gallery.tests
+
+priv fn picker_id() -> ui.Id {
+    gallery.sample_id(7).child("choices").child("primary").child("keyboard")
+}
+
+test "search preserves Unicode labels, maps filtered positions to original indices and restores focus" {
+    for mode in [0u64,1] {
+        let s = gallery.State { theme: mode, compact: mode == 1 }
+        s.update(.Page(7))
+        let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+        let sh = ui.FakeShell {}
+        let trigger = plasma.select_trigger_id(picker_id())
+        let field = plasma.select_filter_id(picker_id())
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        w.input_with(mut s,.Focus(trigger),gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.devices.len() == 128 && w.focused() == field && w.focus_visible()
+        w.input_with(mut s,.Commit { text: "MÉCANIQUE" },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.search.count(s.devices.len()) == 16 && s.device == 0
+        w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+        assert w.focused() == plasma.select_item_id(picker_id(),7)
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },gallery.draw,gallery.on)
+        assert w.focused() == field && s.search.query == "MÉCANIQUE"
+        w.input_with(mut s,.Key { key: .Down },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        w.input_with(mut s,.Key { key: .End },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        let last = plasma.select_item_id(picker_id(),127)
+        assert w.focused() == last && s.device == 0
+        let rect = w.rect_of(last) ?? ui.Rect.zero()
+        assert rect.h > 0.0 && rect.bottom() <= 449.0 && rect.right() <= 480.0
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.device == 127 && !s.choosing && w.focused() == trigger
+        w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert w.focused() == field && s.search.query.len == 0
+        w.input_with(mut s,.Commit { text: "zzzz" },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.search.count(s.devices.len()) == 0 && w.a11y.node(last) is .None
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        assert s.choosing && s.device == 127
+        w.input_with(mut s,.Key { key: .Escape },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert !s.choosing && w.focused() == trigger && s.device == 127
+    }
+}
+
+test "wheel and page navigation move a bounded window of options" {
+    let s = gallery.State { page: 7, devices: gallery.sample_devices(), choosing: true }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let first = plasma.select_item_id(picker_id(),0)
+    let rect = w.rect_of(first) ?? ui.Rect.zero()
+    assert w.a11y.node(plasma.select_item_id(picker_id(),4)) is .None
+    w.input_with(mut s,.Wheel { x: rect.x+15.0,y: rect.y+8.0,dy: 36.0 },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.search.start() == 1 && w.a11y.node(first) is .None && s.device == 0
+    w.input_with(mut s,.Key { key: .PageDown },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert w.focused() == plasma.select_item_id(picker_id(),8) && s.device == 0
+    w.input_with(mut s,.Key { key: .PageUp },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert w.focused() == plasma.select_item_id(picker_id(),4)
+}
+
+priv fn long_setting(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    v.col("form",ui.Box {}) { mut v =>
+        plasma.setting_row(mut v,"audio","International production studio keyboard",
+            "Use the selected device for this session and keep its current configuration.",true,0.0,s.palette(),.Flip)
+        plasma.setting_row(mut v,"next","Next","",false,0.0,s.palette(),.Flip)
+    }
+}
+
+test "a narrow switch grows to fit its title and detail without overlapping the following row" {
+    for compact in [false,true] {
+        let s = gallery.State { compact }
+        let w = ui.Scene.new<gallery.Msg>(220.0,440.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},long_setting)
+        let row = ui.key("form").child("audio")
+        let control = w.rect_of(row.child("control")) ?? ui.Rect.zero()
+        let detail = w.rect_of(row.child("copy").child("detail")) ?? ui.Rect.zero()
+        let next = w.rect_of(ui.key("form").child("next")) ?? ui.Rect.zero()
+        assert control.h > 48.0 && detail.bottom() <= control.bottom() && next.y >= control.bottom()
+        assert detail.right() <= 176.0 && detail.h > 20.0
+    }
+}
+
+test "resizing preserves the picker, query and focus across the sidebar breakpoint" {
+    let s = gallery.State {}
+    s.update(.Page(7))
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let field = plasma.select_filter_id(picker_id())
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    w.input_with(mut s,.Focus(plasma.select_trigger_id(picker_id())),gallery.draw,gallery.on)
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert w.focused() == field
+    w.input_with(mut s,.Commit { text: "event147" },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.search.query == "event147"
+    assert w.focused() == field
+    for width in [480.0f32,680.0,620.0,820.0] {
+        w.input_with(mut s,.Resize { width, height: 486.0 },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert w.focused() == field
+        assert s.search.query == "event147"
+        let last = w.rect_of(plasma.select_item_id(picker_id(),127)) ?? ui.Rect.zero()
+        assert last.w > 0.0 && last.right() <= width && last.bottom() <= 464.0
+    }
+}
+
+test "replacing a device inventory discards stale offsets and queries" {
+    let search = plasma.Search.new()
+    let names = gallery.sample_devices()
+    search.prepare(names.view_of())
+    search.filter("MÜNCHEN")
+    assert search.count(names.len()) > 4
+    search.reveal(125)
+    assert search.start() > 0
+    search.prepare(["New keyboard"])
+    assert search.start() == 0 && search.query == "" && search.count(1) == 1
+    search.filter("MÜNCHEN")
+    assert search.count(1) == 0
+}
+
+test "a scrolled filter skips the wheel container in both Tab directions" {
+    let s = gallery.State {}
+    s.update(.Page(7))
+    s.update(.Select(.Open))
+    s.update(.Filter(ui.FieldChange { operation: .Commit, selection: ui.FieldSelection {}, text: "clavier" }))
+    s.update(.Select(.Focus(127)))
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let field = plasma.select_filter_id(picker_id())
+    let first = plasma.select_item_id(picker_id(),103)
+    w.input_with(mut s,.Focus(field),gallery.draw,gallery.on)
+    for reverse in [false,true,false,true] {
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: reverse } },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert w.focus_visible() && w.focused() == (if reverse { field } else { first })
+        assert s.search.query == "clavier" && s.search.start() == 13 && s.device == 0
+    }
+}
+
+priv fn edit_filter(mut s: gallery.State, op: ui.FieldOperation, text: str) {
+    s.update(.Filter(ui.FieldChange { operation: op, selection: s.editor.selection, text: text.clone() }))
+}
+
+priv fn string_picker(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    plasma.search_select(mut v,"simple","Keyboard",s.devices.view_of(),s.device,true,s.search,s.palette(),
+        { e => .Select(e) },{ move text => .Query(move text) })
+}
+
+test "the original picker still delivers string edits without a caller-owned editor" {
+    let s = gallery.State {}
+    s.update(.Page(7))
+    let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},string_picker)
+    w.input_with(mut s,.Focus(plasma.select_filter_id(ui.key("simple"))),string_picker,gallery.on)
+    w.input_with(mut s,.Commit { text: "MÜNCHEN" },string_picker,gallery.on)
+    assert s.query == "MÜNCHEN"
+}
+
+test "the picker retains Unicode editing and undo but reopens with a clean history" {
+    let s = gallery.State {}
+    s.update(.Page(7))
+    s.update(.Select(.Open))
+    edit_filter(mut s,.Commit,"MÉCANIQUE")
+    assert s.search.count(s.devices.len()) == 16 && s.editor.value == s.search.query
+    s.update(.Select(.Focus(127)))
+    let offset = s.search.start()
+    s.update(.Filter(ui.FieldChange { operation: .Select, selection: ui.FieldSelection { anchor: 0, caret: s.editor.value.len } }))
+    assert s.search.start() == offset && offset > 0
+    edit_filter(mut s,.Paste,"clavier")
+    assert s.search.count(s.devices.len()) == 17 && s.search.start() == 0
+    edit_filter(mut s,.Undo,"")
+    assert s.search.query == "MÉCANIQUE"
+    edit_filter(mut s,.Redo,"")
+    assert s.search.query == "clavier"
+    s.update(.Select(.Close))
+    s.update(.Select(.Open))
+    edit_filter(mut s,.Undo,"")
+    assert s.editor.value == "" && s.search.query == "" && s.search.count(s.devices.len()) == 128
+}
+
+test "warmed picker edits allocate no Blood heap memory over the native filter sequence" {
+    let s = gallery.State {}
+    s.update(.Page(7))
+    s.update(.Select(.Open))
+    for _ in 0..28u64 {
+        edit_filter(mut s,.Type,"c")
+        edit_filter(mut s,.Backspace,"")
+    }
+    let blocks = std.perf.heap_allocs()
+    let bytes = std.perf.heap_bytes()
+    for _ in 0..36u64 {
+        edit_filter(mut s,.Type,"c")
+        assert s.search.query == "c" && s.search.count(128) < 128
+        edit_filter(mut s,.Backspace,"")
+        assert s.search.query == "" && s.search.count(128) == 128
+    }
+    assert std.perf.heap_allocs() == blocks && std.perf.heap_bytes() == bytes
+}

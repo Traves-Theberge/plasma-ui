@@ -1,0 +1,37 @@
+namespace gallery
+
+test "live status suppresses repeats and announces replacements including a return to the first value" {
+    let a = plasma.Announcements.new()
+    assert a.observe(.Status,"Ready") is .Polite
+    let before = std.perf.heap_allocs()
+    for _ in 0..120u64 {
+        assert a.observe(.Status,"Ready") is .Silent
+    }
+    assert std.perf.heap_allocs() == before
+    assert a.observe(.Status,"Saved") is .Polite
+    assert a.observe(.Status,"Ready") is .Polite
+}
+
+test "validation changes priority and clearing re-arms the same message" {
+    let a = plasma.Announcements.new()
+    assert a.observe(.Status,"Required") is .Polite
+    assert a.observe(.Validation,"Required") is .Assertive
+    assert a.observe(.Validation,"Required") is .Silent
+    assert a.observe(.Validation,"") is .Silent
+    assert a.observe(.Validation,"Required") is .Assertive
+    assert a.observe(.Status,"Required") is .Polite
+    a.clear()
+    assert a.observe(.Status,"Required") is .Polite
+}
+
+test "a headless host drops changes without replay on the next observation" {
+    provide { ui.WindowHost } {
+        let window = ui.Window.headless(.Dark)
+        let a = plasma.Announcements.new()
+        assert !announce(mut a,window,.Status,"Ready")
+        assert a.observe(.Status,"Ready") is .Silent
+        assert !announce(mut a,window,.Validation,"Required")
+        assert a.observe(.Validation,"Required") is .Silent
+        assert a.observe(.Status,"Corrected") is .Polite
+    }
+}

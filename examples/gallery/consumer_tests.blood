@@ -1,0 +1,524 @@
+namespace gallery.tests
+
+priv fn receive(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    s.update(move msg)
+    move cmds
+}
+
+test "each Plasma example lays out and dispatches through the public view" {
+    for page in 1..(gallery.KEYBOARD+1) {
+        if page == gallery.OVERLAY { continue }
+        let s = gallery.State {}
+        s.update(.Page(page))
+        let w = ui.Scene.new<gallery.Msg>(780.0, 470.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, gallery.draw)
+        let sample = gallery.sample_id(page)
+        let id = match page {
+            1 => sample.child("buttons").child("add")
+            2 => sample.child("hidden")
+            3 => sample.child("layout").child("opt1")
+            4 => sample.child("save")
+            5 => sample.child("name").child("input")
+            6 => sample.child("statuses").child("cycle")
+            7 => plasma.select_trigger_id(sample.child("choices").child("primary").child("keyboard"))
+            8 => sample.child("open")
+            9 => sample.child("advance")
+            11 => sample.child("open")
+            12 => sample.child("view").index(0).child("manage")
+            _ => sample.child("strip").child("move")
+        }
+        let rect = w.rect_of(id) ?? ui.Rect.zero()
+        assert rect.w > 0.0 && rect.h > 0.0 && rect.right() <= 780.0 && rect.bottom() <= 470.0
+        let x = rect.x + rect.w * 0.5
+        let y = rect.y + rect.h * 0.5
+        w.input_with(mut s, .Down { x, y }, gallery.draw, gallery.on)
+        w.input_with(mut s, .Up { x, y }, gallery.draw, gallery.on)
+        assert match page {
+            1 => s.clicks == 1
+            2 => !s.checked
+            3 => s.profile == 1
+            4 => !s.enabled
+            5 => w.focused() == id
+            6 => s.phase == 1
+            7 => s.choosing
+            8 => s.reviewing
+            9 => s.sample == 1
+            11 => s.focus.modal.active()
+            12 => s.management.scopes.depth() == 1
+            _ => s.keys.selected == 1
+        }
+    }
+}
+
+priv fn controls(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    v.col("form",ui.Box { gap: 6.0 }) { mut v =>
+        plasma.button_with(mut v,"off","Unavailable",plasma.ButtonSpec { disabled: true },p,.Click)
+        plasma.switch_row(mut v,"locked","Mouse","Locked during demo",
+            plasma.SwitchSpec { checked: true, disabled: true },p,.Flip)
+        plasma.segments(mut v,"profiles",["Legacy","Current","Modern"],s.profile,p,{ i => .Pick(i) })
+        plasma.switch_row(mut v,"keys","Keyboard","Game controls",plasma.SwitchSpec { checked: s.enabled },p,.Flip)
+        plasma.field(mut v,"source","Source name",s.value,.Error("Choose another name."),p,{ move name => .Edit(move name) })
+    }
+}
+
+test "disabled controls cannot take focus or dispatch and the switch announces its state" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(480.0,440.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},controls)
+    let form = ui.key("form")
+    let locked = form.child("locked").child("control")
+    assert w.a11y.speak(locked) == "Mouse, switch, Locked during demo, checked, dimmed"
+    assert w.a11y.speak(form.child("off")) == "Unavailable, button, dimmed"
+    for id in [form.child("off"),locked] {
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && r.h > 0.0
+        let x = r.x + r.w*0.5
+        let y = r.y + r.h*0.5
+        w.input_with(mut s,.Down { x,y },controls,receive)
+        w.input_with(mut s,.Up { x,y },controls,receive)
+        assert w.focused() != id
+    }
+    assert s.clicks == 0 && s.enabled
+    w.input_with(mut s,.Key { key: .Tab },controls,receive)
+    assert w.focused() == form.child("profiles").child("opt0") && w.focus_visible()
+}
+
+test "Tab, Enter and Space select options and toggle switches with named accessible fields" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(480.0,440.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},controls)
+    let form = ui.key("form")
+    let group = form.child("profiles")
+    assert w.a11y.speak(group.child("opt0")) == "Legacy, button, 1 of 3, selected"
+    for i in 0..3u64 {
+        w.input_with(mut s,.Key { key: .Tab },controls,receive)
+        assert w.focused() == group.child("opt${i}")
+    }
+    w.input_with(mut s,.Key { key: .Enter },controls,receive)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},controls)
+    assert s.profile == 2 && w.a11y.speak(group.child("opt2")) == "Modern, button, 3 of 3, selected"
+    w.input_with(mut s,.Key { key: .Tab },controls,receive)
+    let keys = form.child("keys").child("control")
+    assert w.focused() == keys
+    w.input_with(mut s,.Key { key: .Space },controls,receive)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},controls)
+    assert !s.enabled && w.a11y.speak(keys) == "Keyboard, switch, Game controls"
+    let source = form.child("source")
+    assert w.a11y.speak(source.child("input")) == "Source name, Error: Choose another name., text field, linux-gaming"
+    assert std.text.contains(w.a11y.speak(source.child("error")),"Error: Choose another name.")
+}
+
+priv fn edge_cases(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    v.col("cases",ui.Box {}) { mut v =>
+        plasma.picker(mut v,"none","Mouse","",0,0,p,{ i => .Device(i) })
+        plasma.picker(mut v,"one","Keyboard","Compact",0,1,p,{ i => .Device(i) })
+        plasma.picker(mut v,"many","Keyboard","Compact",s.device,3,p,{ i => .Device(i) })
+        plasma.activity(mut v,"empty","Current","evt/s",[],p)
+        plasma.activity(mut v,"idle","Idle","evt/s",[0u64,0],p)
+    }
+}
+
+test "device picker skips missing and single devices and wraps in both directions" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(480.0,440.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},edge_cases)
+    let root = ui.key("cases")
+    assert w.a11y.node(root.child("none").child("next")) is .None
+    assert std.text.contains(w.a11y.speak(root.child("one").child("next")),"dimmed")
+    assert std.text.contains(w.a11y.speak(root.child("empty").child("header").child("current")),"No samples")
+    assert std.text.contains(w.a11y.speak(root.child("idle").child("legend").child("peak")),"Peak 0 evt/s")
+    w.input_with(mut s,.Key { key: .Tab },edge_cases,receive)
+    assert w.focused() == root.child("many").child("prev")
+    w.input_with(mut s,.Key { key: .Enter },edge_cases,receive)
+    assert s.device == 2
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},edge_cases)
+    w.input_with(mut s,.Key { key: .Tab },edge_cases,receive)
+    w.input_with(mut s,.Key { key: .Enter },edge_cases,receive)
+    assert s.device == 0
+}
+
+test "high contrast compact preview fits the smallest window and locks switches while running" {
+    let s = gallery.State { page: gallery.OVERLAY, theme: 2, compact: true, running: true }
+    let w = ui.Scene.new<gallery.Msg>(780.0,470.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let demo = ui.key("shell").child("root").child("workspace").child("pane").child("body10").child("demo")
+    let button = w.rect_of(demo.child("toggle")) ?? ui.Rect.zero()
+    assert button.w > 500.0 && button.h == 32.0 && button.bottom() < 445.0
+    let keyboard = demo.child("panel").child("devices").child("keyboard").child("control")
+    assert std.text.contains(w.a11y.speak(keyboard),"checked, dimmed")
+    assert w.a11y.node(demo.child("panel").child("chart").child("bars").index(0)) is .None
+}
+
+test "direct picker navigates without committing and restores focus on Escape or selection" {
+    let s = gallery.State { page: 7, device: 1, devices: gallery.sample_devices() }
+    let w = ui.Scene.new<gallery.Msg>(780.0,470.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let picker = gallery.sample_id(7).child("choices").child("primary").child("keyboard")
+    let trigger = plasma.select_trigger_id(picker)
+    let empty = plasma.select_trigger_id(gallery.sample_id(7).child("choices").child("secondary").child("empty"))
+    assert std.text.contains(w.a11y.speak(empty),"dimmed")
+    w.input_with(mut s,.Focus(trigger),gallery.draw,gallery.on)
+    w.input_with(mut s,.Key { key: .Down },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.choosing && w.focused() == plasma.select_filter_id(picker)
+    w.input_with(mut s,.Key { key: .Down },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert w.focused() == plasma.select_item_id(picker,0)
+    assert std.text.contains(w.a11y.speak(trigger),"expanded")
+    w.input_with(mut s,.Key { key: .End },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.device == 1 && w.focused() == plasma.select_item_id(picker,127)
+    w.input_with(mut s,.Key { key: .Down },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.device == 1 && w.focused() == plasma.select_item_id(picker,0)
+    w.input_with(mut s,.Key { key: .Up },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.device == 1 && w.focused() == plasma.select_item_id(picker,127)
+    w.input_with(mut s,.Key { key: .Home },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.device == 1 && w.focused() == plasma.select_item_id(picker,0)
+    w.input_with(mut s,.Key { key: .Escape },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert !s.choosing && s.device == 1 && w.focused() == trigger
+    w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    w.input_with(mut s,.Key { key: .Down },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert !s.choosing && s.device == 0 && w.focused() == trigger
+}
+
+test "confirmation gates background input, defaults to cancel, and requires explicit acceptance" {
+    let s = gallery.State { page: 8 }
+    let w = ui.Scene.new<gallery.Msg>(780.0,470.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let opener = gallery.sample_id(8).child("open")
+    let dialog = ui.key("shell").child("review")
+    let cancel = plasma.confirmation_cancel_id(dialog)
+    w.input_with(mut s,.Focus(opener),gallery.draw,gallery.on)
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.reviewing && w.focused() == cancel
+    assert std.text.contains(w.a11y.speak(dialog.child("panel")),"dialog")
+    w.input_with(mut s,.Down { x: 70.0,y: 109.0 },gallery.draw,gallery.on)
+    w.input_with(mut s,.Up { x: 70.0,y: 109.0 },gallery.draw,gallery.on)
+    assert s.page == 8 && s.reviewing && s.decision == 0
+    w.input_with(mut s,.Key { key: .Escape },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.decision == 1 && !s.reviewing && w.focused() == opener
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+    assert w.focused() == dialog.child("panel").child("actions").child("confirm")
+    w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+    assert w.focused() == cancel
+    w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert !s.reviewing && s.decision == 2 && w.focused() == opener
+}
+
+test "warmed synthetic session updates do not allocate in the Blood view or layout" {
+    let s = gallery.State { page: gallery.OVERLAY, running: true }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..20u64 {
+        ui.dispatch_with(mut w,mut s,.DemoTick(0),gallery.draw,receive)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    }
+    let before = std.perf.heap_allocs()
+    for _ in 0..500u64 {
+        ui.dispatch_with(mut w,mut s,.DemoTick(0),gallery.draw,receive)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    }
+    let after = std.perf.heap_allocs()
+    assert s.ticks == 520 && before == after
+}
+
+test "Left and Right wrap the exclusive OBS selection and transfer keyboard focus" {
+    for mode in [0u64,1] {
+        let s = gallery.State { page: 3, theme: mode }
+        let w = ui.Scene.new<gallery.Msg>(780.0,470.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        let group = gallery.sample_id(3).child("layout")
+        w.input_with(mut s,.Focus(plasma.segment_id(group,0)),gallery.draw,gallery.on)
+        for i in [2u64,0,1] {
+            let key: ui.KeyIn = if i == 2 { .Left } else { .Right }
+            w.input_with(mut s,.Key { key },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.profile == i && w.focused() == plasma.segment_id(group,i)
+            for j in 0..3u64 {
+                let spoken = w.a11y.speak(plasma.segment_id(group,j))
+                assert std.text.contains(spoken,", selected") == (i == j)
+            }
+        }
+    }
+}
+
+test "a session locks the setting row without losing the keyboard choice" {
+    for mode in [0u64,1] {
+        let s = gallery.State { page: 4, theme: mode }
+        let w = ui.Scene.new<gallery.Msg>(780.0,470.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        let sample = gallery.sample_id(4)
+        let setting = sample.child("save").child("control")
+        let session = sample.child("session").child("control")
+        w.input_with(mut s,.Focus(session),gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.locked && s.enabled
+        assert w.a11y.speak(setting) == "Keyboard, switch, Locked during a session., checked, dimmed"
+        let rect = w.rect_of(setting) ?? ui.Rect.zero()
+        let x = rect.right()-20.0
+        let y = rect.y+rect.h*0.5
+        w.input_with(mut s,.Down { x,y },gallery.draw,gallery.on)
+        w.input_with(mut s,.Up { x,y },gallery.draw,gallery.on)
+        assert w.focused() != setting && s.enabled
+        w.input_with(mut s,.Focus(session),gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        w.input_with(mut s,.Down { x,y },gallery.draw,gallery.on)
+        w.input_with(mut s,.Up { x,y },gallery.draw,gallery.on)
+        assert !s.locked && !s.enabled
+    }
+}
+
+priv const LONG_NAME: str = "Clavier mécanique sans fil · Édition internationale avec pavé numérique / event123"
+
+// Blood 0.0.24 Access.speak substitutes '?' for non-ASCII bytes. Check the UTF-8
+// that the platform adapter actually receives, including the device suffix.
+priv fn full_name(w: ui.Scene<gallery.Msg>, id: ui.Id) -> bool {
+    let .Some(node) = w.a11y.node(id) else { return false }
+    let start = node.label_at.to_u64()
+    let bytes = w.a11y.curr.name_bytes()
+    (std.text.from_utf8_slice(bytes[start..start+node.label_len.to_u64()]) ?? "") == LONG_NAME
+}
+
+priv fn names(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let names = ["USB keyboard",LONG_NAME]
+    let p = s.palette()
+    v.col("devices",ui.Box { gap: 6.0 }) { mut v =>
+        plasma.select(mut v,"list","Keyboard",names,s.device,s.choosing,p,{ e => .Select(e) })
+        plasma.picker(mut v,"cycle","Keyboard",names[s.device],s.device,names.len(),p,{ i => .Device(i) })
+    }
+}
+
+test "device names wrap on both picker surfaces and the last line is clickable" {
+    for mode in [0u64,1] {
+        let s = gallery.State { theme: mode, compact: mode == 1, choosing: true, devices: ["USB keyboard",LONG_NAME] }
+        let w = ui.Scene.new<gallery.Msg>(360.0,440.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},names)
+        let list = ui.key("devices").child("list")
+        let long = plasma.select_item_id(list,1)
+        let trigger = plasma.select_trigger_id(list)
+        let short = w.rect_of(trigger) ?? ui.Rect.zero()
+        let item = w.rect_of(long) ?? ui.Rect.zero()
+        assert item.h > short.h && item.right() <= 360.0
+        assert full_name(w,long) && std.text.contains(w.a11y.speak(long),"event123, button")
+        let x = item.x+16.0
+        let y = item.bottom()-6.0
+        w.input_with(mut s,.Down { x,y },names,receive)
+        w.input_with(mut s,.Up { x,y },names,receive)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},names)
+        assert s.device == 1 && !s.choosing
+        let full = w.rect_of(trigger) ?? ui.Rect.zero()
+        let cycle = ui.key("devices").child("cycle")
+        let value = cycle.child("selected").child("value")
+        let name = w.rect_of(value) ?? ui.Rect.zero()
+        let prev = w.rect_of(cycle.child("prev")) ?? ui.Rect.zero()
+        assert full.h > short.h && full.bottom() < name.y
+        assert name.h > short.h && name.right() <= prev.x && name.bottom() < 440.0
+        assert full_name(w,trigger) && full_name(w,value)
+    }
+}
+
+test "warmed overlay control examples allocate no Blood heap memory on redraw" {
+    for page in [3u64,4,7,8] {
+        let s = gallery.State { page, devices: gallery.sample_devices(), locked: page == 4, device: 1, choosing: page == 7, reviewing: page == 8 }
+        let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+        let sh = ui.FakeShell {}
+        for _ in 0..20u64 {
+            ui.dispatch_with(mut w,mut s,.DemoTick(0),gallery.draw,receive)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 {
+            ui.dispatch_with(mut w,mut s,.DemoTick(0),gallery.draw,receive)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        }
+        let after = std.perf.heap_allocs()
+        assert before == after
+    }
+}
+
+test "repeated sidebar draws keep the search, selection, density and click targets live" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(780.0,470.0)
+    let sh = ui.FakeShell {}
+    let sidebar = ui.key("shell").child("root").child("workspace").child("sidebar")
+    let pages = sidebar.child("pages")
+    let device = pages.child("tab").index(7).child("target")
+    let other = pages.child("tab").index(4).child("target")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert w.a11y.node(other) is .Some(_)
+    ui.dispatch_with(mut w,mut s,.Query("picker"),gallery.draw,gallery.on)
+    ui.dispatch_with(mut w,mut s,.Compact(true),gallery.draw,gallery.on)
+    for _ in 0..3u64 {
+        ui.dispatch_with(mut w,mut s,.DemoTick(0),gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert w.a11y.node(other) is .None
+        assert w.a11y.node(sidebar.child("query")) is .Some(_)
+    }
+    let r = w.rect_of(device) ?? ui.Rect.zero()
+    assert r.h == 24.0 && r.w > 0.0
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    w.input_with(mut s,.Down { x,y },gallery.draw,gallery.on)
+    w.input_with(mut s,.Up { x,y },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.page == 7 && std.text.contains(w.a11y.speak(device),"selected")
+    ui.dispatch_with(mut w,mut s,.Query(""),gallery.draw,gallery.on)
+    ui.dispatch_with(mut w,mut s,.Compact(false),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let restored = w.rect_of(other) ?? ui.Rect.zero()
+    assert restored.h == 24.0 && restored.w > 0.0
+}
+
+test "reverse Tab skips the locked setting and the modal retains visible focus in both directions" {
+    for mode in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: 4, theme: mode, compact, locked: true }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let reset = ui.key("shell").child("root").child("workspace").child("pane").child("header").child("reset")
+            let session = gallery.sample_id(4).child("session").child("control")
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            w.input_with(mut s,.Focus(session),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },gallery.draw,gallery.on)
+            assert w.focused() == reset && w.focus_visible()
+            w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+            assert w.focused() == session && w.focus_visible()
+            ui.dispatch_with(mut w,mut s,.Page(8),gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let opener = gallery.sample_id(8).child("open")
+            let dialog = ui.key("shell").child("review")
+            w.input_with(mut s,.Focus(opener),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            for shift in [true,false] {
+                w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift } },gallery.draw,gallery.on)
+                assert w.focus_visible() && w.focused() == dialog.child("panel").child("actions").child("confirm")
+                w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift } },gallery.draw,gallery.on)
+                assert w.focus_visible() && w.focused() == plasma.confirmation_cancel_id(dialog)
+            }
+            w.input_with(mut s,.Key { key: .Escape },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert !s.reviewing && s.decision == 1 && w.focus_visible() && w.focused() == opener
+        }
+    }
+}
+
+priv fn demo_id() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("body10").child("demo")
+}
+
+test "offline source edits validate drafts, cancel safely and restore focus on apply" {
+    for theme in [0u64,1,2] {
+        let s = gallery.State { page: gallery.OVERLAY, theme }
+        let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+        let sh = ui.FakeShell {}
+        let root = demo_id()
+        let open = root.child("source").child("edit")
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        w.input_with(mut s,.Focus(open),gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.configuring && w.focused() == root.child("name").child("input")
+        w.input_with(mut s,.Commit { text: "!" },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.draft.issue().len > 0 && s.source.name == "linux-gaming"
+        assert std.text.contains(w.a11y.speak(root.child("name").child("error")),"Error")
+        let apply = root.child("actions").child("confirm")
+        assert std.text.contains(w.a11y.speak(apply),"dimmed")
+        s.update(.ApplySource)
+        s.update(.ToggleDemo)
+        assert s.configuring && !s.running
+        w.input_with(mut s,.Key { key: .Escape },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert !s.configuring && w.focused() == open && s.source.name == "linux-gaming"
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.draft == s.source
+        s.update(.Source("studio"))
+        let group = root.child("versions")
+        w.input_with(mut s,.Focus(plasma.segment_id(group,2)),gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Right },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.draft.version == 0 && w.focused() == plasma.segment_id(group,0)
+        w.input_with(mut s,.Focus(apply),gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert !s.configuring && w.focused() == open && s.source.name == "studio" && s.source.version == 0
+        assert s.profile == 0 && s.value == "linux-gaming"
+        s.update(.Reset)
+        assert s.source == gallery.SourceSettings {}
+    }
+}
+
+test "the offline session guards missing inputs and locks settings while running" {
+    let s = gallery.State { page: gallery.OVERLAY }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let root = demo_id()
+    s.update(.DemoMouse)
+    s.update(.DemoInput)
+    s.update(.ToggleDemo)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert !s.running && std.text.contains(w.a11y.speak(root.child("toggle")),"dimmed")
+    assert std.text.contains(w.a11y.speak(root.child("issue")),"Enable")
+    ui.dispatch_with(mut w,mut s,.DemoMouse,gallery.draw,receive)
+    ui.dispatch_with(mut w,mut s,.ToggleDemo,gallery.draw,receive)
+    ui.dispatch_with(mut w,mut s,.DemoInput,gallery.draw,receive)
+    ui.dispatch_with(mut w,mut s,.DemoMouse,gallery.draw,receive)
+    ui.dispatch_with(mut w,mut s,.Configure,gallery.draw,receive)
+    ui.dispatch_with(mut w,mut s,.DemoTick(0),gallery.draw,receive)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.running && s.ticks == 1 && s.mouse && !s.keyboard && !s.configuring
+    assert std.text.contains(w.a11y.speak(root.child("source").child("edit")),"dimmed")
+    assert std.text.contains(w.a11y.speak(root.child("panel").child("devices").child("mouse").child("control")),"evt/s")
+    s.update(.Page(3))
+    s.update(.DemoTick(0))
+    assert s.ticks == 1 && !s.running
+}
+
+test "the single canvas fits both gallery widths and keeps activity values readable" {
+    for width in [480.0f32,820.0] {
+        for compact in [true,false] {
+            let s = gallery.State { page: gallery.OVERLAY, compact, running: true }
+            let w = ui.Scene.new<gallery.Msg>(width,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let chart = demo_id().child("panel").child("chart")
+            let bars = w.rect_of(chart.child("bars")) ?? ui.Rect.zero()
+            assert bars.w > 290.0 && bars.right() <= width && bars.h == (if compact { 32.0 } else { 48.0 })
+            assert w.a11y.node(chart.child("bars")) is .None
+            assert std.text.contains(w.a11y.speak(chart.child("header").child("current")),"23 evt/s")
+            assert std.text.contains(w.a11y.speak(chart.child("legend").child("peak")),"Peak 83 evt/s")
+            let toggle = w.rect_of(demo_id().child("toggle")) ?? ui.Rect.zero()
+            assert toggle.h == 32.0 && toggle.bottom() < 446.0
+        }
+    }
+}

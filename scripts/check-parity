@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Check the audit and report the current checkpoint without starting Blood."""
+from collections import Counter
+from pathlib import Path
+import argparse
+import re
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--update", action="store_true", help="refresh the audit counts and progress tables")
+args = parser.parse_args()
+docs = Path(__file__).resolve().parents[1] / "docs"
+audit, progress = docs / "PARITY.md", docs / "PROGRESS.md"
+doc, board = audit.read_text(), progress.read_text()
+phases = {}       # phase heading -> ordered milestone headings
+milestones = {}   # milestone heading -> ordered capability names
+states = {}
+catalogs = Counter()
+seen = set()
+
+for line in doc.splitlines():
+    if re.match(r"^### \d+\. ", line):
+        phase = line[4:]
+        if not phase.startswith(f"{len(phases)+1}. "):
+            raise SystemExit(f"Out of order phase: {line}")
+        phases[phase] = []
+    elif line.startswith("#### "):
+        milestone = line[5:]
+        if not phases or not milestone.startswith(f"{len(phases)}.{len(phases[phase])+1} "):
+            raise SystemExit(f"Out of order milestone: {line}")
+        phases[phase].append(milestone)
+        milestones[milestone] = []
+    elif line.startswith("| ") and not line.startswith("| Capability |"):
+        if not phases or not phases[phase]:
+            raise SystemExit(f"Capability outside a milestone: {line}")
+        name, refs, status, proof = (s.strip() for s in line.strip("|").split("|"))
+        if not name or name.casefold() in seen or not proof or status not in ("HAVE", "PARTIAL", "MISSING"):
+            raise SystemExit(f"Invalid or duplicate capability: {line}")
+        if status == "HAVE" and not re.search(r"\]\([^)]+\)", proof):
+            raise SystemExit(f"Link the verification evidence for {name}")
+        seen.add(name.casefold())
+        states[name] = status
+        milestones[milestone].append(name)
+        if not refs or len(refs.split()) != len(set(refs.split())):
+            raise SystemExit(f"Invalid reference list: {line}")
+        catalogs.update(refs.split())
+
+if catalogs != dict(G=80, B=47, S=68, A=21, R=36, F=20):
+    raise SystemExit(f"Check the documented reference snapshots: {catalogs}")
+if not all(phases.values()) or not all(milestones.values()):
+    raise SystemExit("Every phase and milestone needs a capability.")
+
+# Activity is edited by hand. Partial implementations need not be active.
+current = re.findall(r"^## Now · (.+)$", board, re.M)
+if len(current) != 1 or "## On hold\n" not in board:
+    raise SystemExit("Keep one '## Now · <capability>' heading and an '## On hold' section.")
+active = current[0]
+holds = board.split("## On hold\n", 1)[1].split("\n## ", 1)[0]
+held = re.findall(r"^- \*\*(.+?)\*\* .+", holds, re.M)
+remaining = [name for name, state in states.items() if state != "HAVE"]
+queue = [name for name in remaining if name not in held]
+if any(name not in remaining for name in held) or len(set(held)) != len(held):
+    raise SystemExit("Each hold must name a distinct unfinished capability.")
+if (queue and active not in queue) or (not queue and active != "None"):
+    raise SystemExit("Update Now to an unfinished, unblocked capability, or None if none remain.")
+checklist = board.split("## Now · ", 1)[1].split("\n## ", 1)[0]
+steps = re.findall(r"^- \[([ x])\] (.+)$", checklist, re.M)
+pending = [text for mark, text in steps if mark == " "]
+for mark, text in steps:
+    if mark == "x" and not re.search(r"\]\([^)]+\)", text):
+        raise SystemExit(f"Link evidence for the completed check: {text}")
+if queue and not pending:
+    raise SystemExit("Add the next unchecked step or move Now to the next capability.")
+dates = re.findall(r"^\| (\d{4}-\d\d-\d\d) \|", board, re.M)
+if not dates or dates != sorted(dates, reverse=True):
+    raise SystemExit("Keep dated activity in newest-first order.")
+
+
+def slug(title):
+    return re.sub(r"[^a-z0-9 -]", "", title.lower()).replace(" ", "-")
+
+
+def link(title):
+    return f"[{title}](PARITY.md#{slug(title)})"
+
+
+counts = Counter(states.values())
+done = {m for m, names in milestones.items() if all(states[n] == "HAVE" for n in names)}
+summary = (f"{counts['HAVE']} HAVE / {counts['PARTIAL']} PARTIAL / "
+           f"{counts['MISSING']} MISSING of {len(states)}")
+overview = [f"**Measured on {dates[0]}** · **{len(done)} of {len(milestones)} milestones complete** · "
+            f"**{counts['HAVE']} of {len(states)} capabilities verified** · "
+            f"{counts['PARTIAL']} partial · {counts['MISSING']} missing"]
+if queue:
+    focus = next(m for m, names in milestones.items() if active in names)
+    checked = len(steps) - len(pending)
+    following = [name for name in queue if name != active][:4]
+    overview.append(f"**In progress** · {link(focus)} · {checked} of {len(steps)} checks complete for {active}")
+    if following:
+        overview.append("**Up next** · " + " → ".join(following))
+if held:
+    overview.append("**[On hold](#on-hold)** · " + ", ".join(held))
+
+table = ["| Phase | Milestones done | Verified | Partial | Missing |", "|---|---:|---:|---:|---:|"]
+for title, group in phases.items():
+    tally = Counter(states[n] for m in group for n in milestones[m])
+    table.append(f"| {link(title)} | {len(done.intersection(group))}/{len(group)} | "
+                 f"{tally['HAVE']}/{sum(tally.values())} | {tally['PARTIAL']} | {tally['MISSING']} |")
+table += ["", "| Milestone | Status | Verified | Next capability |", "|---|---|---:|---|"]
+for title, names in milestones.items():
+    todo = [n for n in names if states[n] != "HAVE"]
+    available = [n for n in todo if n not in held]
+    if not todo:
+        label, target = "Complete", "—"
+    elif active in names:
+        label, target = "**In progress**", active
+    elif not available:
+        label, target = "On hold", "—"
+    else:
+        label, target = "Planned", available[0]
+    table.append(f"| {link(title)} | {label} | {len(names)-len(todo)}/{len(names)} | {target} |")
+
+
+def replace_once(text, pattern, replacement):
+    if len(re.findall(pattern, text, re.M)) != 1:
+        raise SystemExit(f"Missing or duplicate tracking section: {pattern}")
+    return re.sub(pattern, lambda _: replacement, text, flags=re.M)
+
+
+new_doc = replace_once(doc, r"^\*\*Measured inventory.*?of \d+ distinct capabilities\.",
+                       f"**Measured inventory, assessed against source.** {summary} distinct capabilities.")
+new_board = board
+for key, body in [("summary", "\n\n".join(overview)), ("map", "\n".join(table))]:
+    start, end = f"<!-- {key} -->", f"<!-- /{key} -->"
+    new_board = replace_once(new_board, f"^{start}\\n[\\s\\S]*?^{end}$", f"{start}\n\n{body}\n\n{end}")
+
+for file, text in [(audit, new_doc), (progress, new_board)]:
+    for url in re.findall(r"\]\(([^)]+)\)", text):
+        if url.startswith("https://"):
+            continue
+        path, _, anchor = url.partition("#")
+        target = docs / path if path else file
+        if not target.exists():
+            raise SystemExit(f"Missing evidence: {url}")
+        if anchor and target.suffix == ".md":
+            headings = re.findall(r"^#+ (.+)$", target.read_text(), re.M)
+            if anchor not in {slug(h) for h in headings}:
+                raise SystemExit(f"Missing section: {url}")
+for file, old, new in [(audit, doc, new_doc), (progress, board, new_board)]:
+    if old != new:
+        if not args.update:
+            raise SystemExit(f"Stale {file.name}. Run ./scripts/check-parity --update")
+        file.write_text(new)
+
+print(summary)
+print(f"Measured · {len(done)}/{len(milestones)} milestones complete")
+if queue:
+    print(f"Now · {focus} · {active} ({checked}/{len(steps)} checks)")
+    print(f"Next · {pending[0]}")
+if held:
+    print("On hold · " + ", ".join(held))
