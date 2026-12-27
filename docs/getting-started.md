@@ -1,6 +1,6 @@
 # Get started with Plasma
 
-Use this guide to add Plasma to a new Blood app and open a window that shows it beside Blood's own `ui.kit`. The Linux x86-64 steps are tested. The [Windows steps](#prepare-windows) come from Blood's source, documentation and user reports, and **Plasma has not yet been run on Windows**. See [component coverage](coverage.md) for what Plasma includes and what you would build yourself.
+Use this guide to add Plasma to a new Blood app and open a window that shows it beside Blood's own `ui.kit`. The Linux x86-64 steps are tested. The [Windows steps](#prepare-windows) were followed on [one Windows 11 machine](#what-is-proven-on-windows). See [component coverage](coverage.md) for what Plasma includes and what you would build yourself.
 
 ## What you get
 
@@ -10,7 +10,7 @@ Use this guide to add Plasma to a new Blood app and open a window that shows it 
 | Version | Plasma 0.2.0, following the `main` branch. Update when you choose with `blood pkg update plasma`. |
 | Toolchain | Built for Blood 0.0.24. It also passes the [0.0.25 checks](#blood-0025) below. |
 | License | None has been published. Ask the owner before redistributing Plasma or shipping it in a product. |
-| Platforms | Linux x86-64 is tested. Windows x86-64 is [untested](#what-is-proven-on-windows). |
+| Platforms | Linux x86-64 is tested. The app in this guide was [run on one Windows x86-64 machine](#what-is-proven-on-windows). The gallery is Linux only. |
 | Stability | Experimental, with [no compatibility promise](#versions-and-stability). |
 
 `main` has buttons, switches, checkboxes, segments, labeled fields, searchable selects, sliders, toggles, popovers, dialogs, dragging, theme tokens and keyboard focus tools. Other guides may still call some of these local or working-tree features. They are now on `main`. Alert Dialog is unfinished. The [Rust port](../rust/README.md) is a separate library in progress.
@@ -206,15 +206,19 @@ Select-String -Path package.lock -Pattern plasma-ui -Context 0,3
 
 ### What is proven on Windows
 
-There was no Windows machine for this check. **Measured on 2026-12-27** from Linux, against Blood's 0.0.24 and 0.0.25 sources.
+**Measured on 2026-12-27** on one machine: Windows 11 (10.0.26300), Clang 21.1.8, an NVIDIA graphics card and Plasma `f5205274fd5a`, starting from an empty Blood cache.
 
-| Claim | Evidence |
+| Check | Result |
 | --- | --- |
-| The app and the Plasma code it uses compile for Windows | Checked from Linux with both Blood versions. All 72 generated files became Windows object files at `-O3` and `-O0`. This excludes Blood's C files, linking and running. |
-| The Plasma library has no Linux-only code | Read from source. Its only dependency is Blood's `ui`. |
-| wgpu-native is not used | Read from the Windows section of Blood's [`ui` package file](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/ui/package.blood). |
-| Blood's `ui` works on Windows | Reported by others, not checked here. See the [0.0.23 validation](https://github.com/anomalyco/blood/issues/6083) and a [0.0.25 desktop app](https://github.com/anomalyco/blood/issues/8682). Blood still calls Windows support experimental. |
-| These PowerShell commands, linking, the window, input, text and screen readers with Plasma | **Untested until someone runs them on Windows.** |
+| Blood by itself, 0.0.24 | `hello from hello`, `exit 0` |
+| `blood pkg lock`, `blood check` | `pkg: 11 verified dependencies`, `ok: check` |
+| `blood build` for the app above | Built in 7.0 seconds (one run) |
+| First run, no window | Saved the picture with both columns, `D3D12 + DirectWrite`, `exit 0` |
+| Second run, window | Opened as A/B. The switch, segments and button on each side changed both sides. Closing it gave `exit 0`. |
+| Keyboard | Tab, Space and Right reached and changed the Plasma switch and segments, with visible focus. |
+| Gallery tests, 0.0.24 | 162 run, 162 passed. Two could not link because they call the Linux typesetting code. |
+
+The mouse and keyboard checks posted window messages to the app instead of using the physical devices. The app also builds without loading the Visual Studio environment from step 3 on this machine, where Blood found the Build Tools itself. Blood was unpacked from the release zip after checking its SHA-256, so the `winget` commands and `install.ps1` were not run. Screen readers, IME input, other graphics cards and Windows 10 are untested. wgpu-native was not installed or needed. Blood still calls Windows support experimental.
 
 **The gallery does not work on Windows yet.** It and the accessible example call Linux C code for text, saved preferences and screen readers, with no Windows version. `run.sh` and everything in `scripts/` also need Linux. The [drag example](../examples/drag/) has no Linux-only code and compiled in the same check, but nobody has run it on Windows.
 

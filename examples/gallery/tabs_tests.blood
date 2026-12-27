@@ -1,0 +1,51 @@
+namespace gallery.tests
+
+priv fn paged(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let dir = if s.keys.rtl { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
+    let style = plasma.direction_style(mut v,dir,ui.Style {})
+    v.col("page",ui.Box { gap: 6.0, style }) { mut v =>
+        plasma.tabs(mut v,"empty",[],0,s.palette(),{ i => .Pick(i) })
+        plasma.tabs(mut v,"tabs",["General","Devices","Accounts"],s.profile,s.palette(),{ i => .Pick(i) })
+        plasma.tabs(mut v,"unset",["One","Two"],9,s.palette(),{ i => .Pick(i) })
+    }
+}
+
+priv fn turn(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .Pick(i) { s.profile = i; cmds.focus(plasma.tab_id(ui.key("page").child("tabs"),i)) }
+    move cmds
+}
+
+test "tabs follow the pointer, arrows, Home and End and name the current page" {
+    let strip = ui.key("page").child("tabs")
+    for theme in 0..3u64 {
+        for mode in 0..4u64 {
+            let compact = mode%2 == 1
+            let rtl = mode > 1
+            let s = gallery.State { theme, compact, keys: gallery.KeyboardDemo { rtl } }
+            let w = ui.Scene.new<gallery.Msg>(480.0,200.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},paged)
+            assert w.rect_of(ui.key("page").child("empty")) is .None
+            assert w.a11y.speak(plasma.tab_id(ui.key("page").child("unset"),0)) == "One, button, 1 of 2"
+            assert w.a11y.speak(plasma.tab_id(strip,0)) == "General, button, 1 of 3, selected"
+            assert w.a11y.speak(plasma.tab_id(strip,2)) == "Accounts, button, 3 of 3"
+            let r = w.rect_of(plasma.tab_id(strip,1)) ?? ui.Rect.zero()
+            assert r.h >= 24.0 && r.w >= 24.0
+            let x = r.x+r.w*0.5
+            let y = r.y+r.h*0.5
+            w.input_with(mut s,.Down { x,y },paged,turn)
+            w.input_with(mut s,.Up { x,y },paged,turn)
+            assert s.profile == 1
+            let moves: Vec<(ui.KeyIn,u64)> = [(.Right,2),(.Right,0),(.Left,2),(.Home,0),(.End,2),(.Left,1)]
+            for m in moves {
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},paged)
+                let key = if !rtl { m.0 } else { match m.0 { .Left => ui.KeyIn.Right, .Right => ui.KeyIn.Left, _ => m.0 } }
+                w.input_with(mut s,.Key { key },paged,turn)
+                assert s.profile == m.1 && w.focused() == plasma.tab_id(strip,m.1)
+            }
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},paged)
+            assert w.a11y.speak(plasma.tab_id(strip,1)) == "Devices, button, 2 of 3, selected"
+            assert w.a11y.node(strip.child("tab1").child("mark").child("line")) is .None
+        }
+    }
+}
