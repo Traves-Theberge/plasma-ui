@@ -1,6 +1,6 @@
 # Get started with Plasma
 
-Use this guide to add Plasma to a new Blood app and open a window that shows it beside Blood's own `ui.kit`. It covers Linux x86-64, the only platform tested. See [component coverage](coverage.md) for what Plasma includes and what you would build yourself.
+Use this guide to add Plasma to a new Blood app and open a window that shows it beside Blood's own `ui.kit`. The Linux x86-64 steps are tested. The [Windows steps](#prepare-windows) come from Blood's source, documentation and user reports, and **Plasma has not yet been run on Windows**. See [component coverage](coverage.md) for what Plasma includes and what you would build yourself.
 
 ## What you get
 
@@ -10,6 +10,7 @@ Use this guide to add Plasma to a new Blood app and open a window that shows it 
 | Version | Plasma 0.2.0, following the `main` branch. Update when you choose with `blood pkg update plasma`. |
 | Toolchain | Built for Blood 0.0.24. It also passes the [0.0.25 checks](#blood-0025) below. |
 | License | None has been published. Ask the owner before redistributing Plasma or shipping it in a product. |
+| Platforms | Linux x86-64 is tested. Windows x86-64 is [untested](#what-is-proven-on-windows). |
 | Stability | Experimental, with [no compatibility promise](#versions-and-stability). |
 
 `main` has buttons, switches, checkboxes, segments, labeled fields, searchable selects, sliders, toggles, popovers, dialogs, dragging, theme tokens and keyboard focus tools. Other guides may still call some of these local or working-tree features. They are now on `main`. Alert Dialog is unfinished. The [Rust port](../rust/README.md) is a separate library in progress.
@@ -22,9 +23,60 @@ You also need wgpu-native v29, and **where you install it matters**. Put the hea
 
 If you cannot install it system-wide, use the [staged build](#build-without-a-system-install).
 
+## Prepare Windows
+
+**Skip the wgpu-native step.** On Windows, Blood's `ui` draws with Direct3D 12 and DirectWrite, which are part of Windows. You also don't need a Vulkan driver, the Linux libraries, `LD_LIBRARY_PATH` or the staged build.
+
+You need 64-bit Windows 10 or 11 on an x86-64 processor with AVX2. Run every command in PowerShell.
+
+1. Install PowerShell 7, Git, LLVM and the Visual Studio C++ Build Tools. Windows may ask for administrator approval, and the Build Tools are a large download.
+
+   ```powershell
+   winget install Microsoft.PowerShell
+   winget install Git.Git
+   winget install LLVM.LLVM
+   winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+   ```
+
+   **Use Clang 18 or newer.** Blood's Windows guide says 16, but [16 and 17 cannot build `ui`](https://github.com/anomalyco/blood/issues/8827).
+
+2. Open a new PowerShell 7 window. Download Blood's installer, read it, then run it.
+
+   ```powershell
+   Invoke-WebRequest https://raw.githubusercontent.com/anomalyco/blood/v0.0.24/tools/install/install.ps1 -OutFile install.ps1
+   notepad install.ps1
+   pwsh -File install.ps1 -Version 0.0.24
+   ```
+
+   It installs to `%LOCALAPPDATA%\Programs\Blood`, replacing any version already there, and adds Blood to your user PATH. It ends with a list of tools it found. `clang.exe`, `lld-link.exe`, `Windows SDK` and `MSVC Tools` should all say `[ok]`. A warning about `LLVM-C.dll` is harmless.
+
+3. Open another new PowerShell 7 window and load the Visual Studio build environment. Repeat this in each new window you build from. Without it, Blood [may not find installed Build Tools](https://github.com/anomalyco/blood/issues/8610).
+
+   ```powershell
+   $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+   Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+   Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+   blood --version
+   ```
+
+   The last line should start with `blood 0.0.24`.
+
+4. Check Blood by itself before adding Plasma.
+
+   ```powershell
+   cd $HOME
+   blood new hello
+   cd hello
+   blood build hello.main -o hello.exe
+   .\hello.exe
+   "exit $LASTEXITCODE"
+   ```
+
+   The build should print `ok: built hello.main -> hello.exe`. The program should print `hello from hello`, followed by `exit 0`. If this fails, the problem is in the Blood setup rather than Plasma.
+
 ## Create the app
 
-Make a folder with these three files.
+Make a folder with these three files. On Windows, use a short path such as `$HOME\plasma-ab`. Blood builds [can fail](https://github.com/anomalyco/blood/issues/2108) when the project path is longer than about 90 characters.
 
 `workspace.blood`:
 
@@ -92,7 +144,7 @@ pub fn main() -> u8 {
 }
 ```
 
-Then build and run it.
+Then build and run it. On Windows, use the [PowerShell commands](#build-and-run-on-windows) instead.
 
 ```sh
 blood pkg lock
@@ -107,7 +159,66 @@ Keep `package.lock` with the app. Both columns share one state, so changing eith
 
 Plasma controls take a `plasma.Palette`. `ui.kit` controls take a `ui.tokens.Theme`. You can mix them in one view, but you must match their colors and sizes yourself.
 
-### If the window does not open
+### Build and run on Windows
+
+From the folder containing `workspace.blood`, run these one at a time and stop at the first failure.
+
+```powershell
+blood pkg lock
+blood check
+blood build demo.main -o demo-app.exe
+.\demo-app.exe --headless-render plasma.png --frames 2
+"exit $LASTEXITCODE"
+.\demo-app.exe
+"exit $LASTEXITCODE"
+```
+
+| Command | Success looks like |
+| --- | --- |
+| `blood pkg lock` | `pkg: 11 verified dependencies` |
+| `blood check` | `ok: check` |
+| `blood build` | `ok: built demo.main -> demo-app.exe` |
+| First run | `saved PNG: plasma.png (ok)`, a line naming `D3D12 + DirectWrite`, then `exit 0`. No window opens. The picture should show both columns. |
+| Second run | A window titled A/B with both columns. Clicking a switch, segment or button changes both sides. Closing the window prints `exit 0`. |
+
+The first run lets an agent check rendering without a desktop. Only the second run tests the window, mouse and keyboard. Text will not match the Linux screenshot exactly because Windows uses its own fonts and text rendering.
+
+| Failure | What to do |
+| --- | --- |
+| `could not open 'msvcrt.lib'` or `Windows SDK or MSVC CRT libraries were not found` | Load the Visual Studio environment from [step 3](#prepare-windows) in this window, then build again. |
+| `refused external package` with `clang failed without a verifiable depfile` | Check the Clang version. If it is below 18, install a newer LLVM. If Blood picks the wrong copy, set `$env:BLOOD_CC = "C:\Program Files\LLVM\bin\clang.exe"`. |
+| `toolchain 0.0.24 is not installed` | Another Blood version is running. Repeat [step 2](#prepare-windows). |
+| `native link failed` with `errno 13` | Close the running `demo-app.exe`, then [build again](https://github.com/anomalyco/blood/issues/4298). |
+| `I/O errno 2` during the build | Move the project to a shorter path. |
+| `undefined symbol: __udivti3` | This is a [Blood bug](https://github.com/anomalyco/blood/issues/9582). Add `--opt=2` to the build command. The guide app did not trigger it in the cross-compile check below. |
+| `exit 2` and no window | Blood could not open the window. Set `$env:BLOOD_UI_FORCE_WARP = "1"` and run again. If that works, the graphics driver is the likely cause. Clear it with `Remove-Item Env:BLOOD_UI_FORCE_WARP`. |
+
+**To report a failure**, send the first command that failed, its complete output and exit code, and the output of this block. Attach `plasma.png` if it was created. Remove your user name from any paths first.
+
+```powershell
+blood --version
+& "C:\Program Files\LLVM\bin\clang.exe" --version
+[Environment]::OSVersion.VersionString
+"VC $env:VCToolsVersion SDK $env:WindowsSDKVersion"
+(Get-CimInstance Win32_VideoController).Name
+Select-String -Path package.lock -Pattern plasma-ui -Context 0,3
+```
+
+### What is proven on Windows
+
+There was no Windows machine for this check. **Measured on 2026-12-27** from Linux, against Blood's 0.0.24 and 0.0.25 sources.
+
+| Claim | Evidence |
+| --- | --- |
+| The app and the Plasma code it uses compile for Windows | Checked from Linux with both Blood versions. All 72 generated files became Windows object files at `-O3` and `-O0`. This excludes Blood's C files, linking and running. |
+| The Plasma library has no Linux-only code | Read from source. Its only dependency is Blood's `ui`. |
+| wgpu-native is not used | Read from the Windows section of Blood's [`ui` package file](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/ui/package.blood). |
+| Blood's `ui` works on Windows | Reported by others, not checked here. See the [0.0.23 validation](https://github.com/anomalyco/blood/issues/6083) and a [0.0.25 desktop app](https://github.com/anomalyco/blood/issues/8682). Blood still calls Windows support experimental. |
+| These PowerShell commands, linking, the window, input, text and screen readers with Plasma | **Untested until someone runs them on Windows.** |
+
+**The gallery does not work on Windows yet.** It and the accessible example call Linux C code for text, saved preferences and screen readers, with no Windows version. `run.sh` and everything in `scripts/` also need Linux. The [drag example](../examples/drag/) has no Linux-only code and compiled in the same check, but nobody has run it on Windows.
+
+### If the window does not open on Linux
 
 | Symptom | Cause |
 | --- | --- |
@@ -117,6 +228,8 @@ Plasma controls take a `plasma.Palette`. `ui.kit` controls take a `ui.tokens.The
 Blood's `ui` package causes both, so an app that uses only `ui.kit` needs the same setup.
 
 ## Build without a system install
+
+This section is for Linux only.
 
 This copies Blood's UI sources into a temporary workspace, where Blood accepts a private wgpu-native folder. Put matching `blood` and `plasma-ui` checkouts beside `demo`, and check out the Plasma revision you want. Place wgpu-native in `plasma-ui/build/wgpu-native`, with `include/webgpu/` and `lib/` inside it.
 
@@ -152,7 +265,7 @@ export BLOOD_CC="$PWD/plasma-ui/scripts/wgpu-cc"
 ./demo-app
 ```
 
-To see every Plasma control instead, [run the gallery](../README.md#build-and-run-the-example). It handles this staging itself.
+To see every Plasma control instead, on Linux, [run the gallery](../README.md#build-and-run-the-example). It handles this staging itself.
 
 ## Blood 0.0.25
 
