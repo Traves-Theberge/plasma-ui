@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Only disposable copies are changed in these negative staging checks.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+source scripts/blood-env
+sdk=$(plasma_sdk)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp"/{copy,other}
+scripts/stage-activation "$sdk" "$tmp/copy"
+host=pkg/ui/linux/wayland_linux.c
+grep -q 'plasma-activation.inc' "$tmp/copy/$host"
+! grep -q 'blood_linux_probe_issue' "$tmp/copy/pkg/ui/linux/plasma-activation.inc" || exit 1
+echo '// Preserve a local change' >> "$tmp/copy/$host"
+if scripts/stage-activation "$sdk" "$tmp/copy" 2>"$tmp/error"; then exit 1; fi
+grep -q 'empty pkg/ui' "$tmp/error"
+grep -q 'Preserve a local change' "$tmp/copy/$host"
+if scripts/stage-activation "$tmp/copy" "$tmp/other" 2>"$tmp/error"; then exit 1; fi
+grep -q 'Review the Blood' "$tmp/error"
+test ! -e "$tmp/other/pkg/ui"
+echo "Activation staging, overwrite refusal and source mismatch passed."

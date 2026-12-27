@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+echo "Private focus recovery captures in $out"
+trap 'rm -f "$out/blood"' EXIT
+python3 sync.py --check "$@"
+python3 check_parity.py
+flock "$HOME/.cache/blood-heavy.lock" visual/build-blood "$out/blood" recovery
+flock "$HOME/.cache/blood-heavy.lock" cargo build --offline --locked --example recovery
+flock "$HOME/.cache/blood-heavy.lock" python3 visual/recovery_check.py "$out/blood" target/debug/examples/recovery "$out"

@@ -2,8 +2,11 @@
 import os
 from pathlib import Path
 import subprocess as sp
+import sys
 import time
 import gi
+from reconnect import snapshot
+from speech import Speech
 
 gi.require_version('Atspi', '2.0')
 from gi.repository import Atspi, GLib, Gio
@@ -22,10 +25,12 @@ bus = Gio.DBusConnection.new_for_address_sync(
     address, Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
     None, None)
 payloads = set()
+wire_events = {'StateChanged', 'ChildrenChanged', 'Announcement', 'TextChanged',
+               'TextCaretMoved', 'TextSelectionChanged'}
 
 
 def signal(_connection, _sender, _path, _interface, member, args):
-    if member in ('StateChanged', 'ChildrenChanged', 'Announcement'):
+    if member in wire_events:
         payloads.add((member, args.get_type_string()))
 
 
@@ -35,18 +40,42 @@ context = GLib.MainContext.default()
 desktop = Atspi.get_desktop(0)
 events = []
 announcements = []
+field_events = []
+entry = None
+sample = 'Aé🚀e\u0301Z'
+edited = 'Aqe\u0301Z'
+# Character offsets are code points. A single Left traverses e + acute.
+field_steps = {
+    'hint': ('linux-gaming', 12, None),
+    'selected': ('linux-gaming', 12, (0, 12)),
+    'error': ('', 0, None),
+    'repeat': (' ', 1, None),
+    'corrected': (' x', 2, None),
+    'unicode': (sample, 6, None),
+    'caret': (sample, 1, None),
+    'forward': (sample, 3, (1, 3)),
+    'replace': (edited, 2, None),
+    'reverse': (edited, 2, (2, 5)),
+    'blurred': (edited, -1, None),
+    'refocused': (edited, 5, None),
+    'unchanged': (edited, 5, None),
+}
 
 
 def observe(event, *_):
     events.append((event.type, event.detail1))
+    if event.type.startswith('object:text-') and event.source == entry:
+        field_events.append((event.type[7:], event.detail1, event.detail2, event.any_data))
     if event.type == 'object:announcement':
         announcements.append((event.any_data, event.detail1))
         print('announcement', announcements[-1], flush=True)
 
 
 listener = Atspi.EventListener.new(observe)
-for kind in ['object:state-changed:focused', 'object:state-changed:checked', 'object:children-changed',
-             'object:announcement']:
+for kind in ['window:activate', 'window:deactivate', 'window:destroy',
+             'object:state-changed:focused', 'object:state-changed:checked', 'object:children-changed',
+             'object:announcement', 'object:text-changed', 'object:text-caret-moved',
+             'object:text-selection-changed']:
     assert listener.register(kind)
 
 
@@ -69,6 +98,14 @@ def tree(obj, depth=0):
 
 def state(obj, flag):
     return obj.get_state_set().contains(flag)
+
+
+def reconnect(root):
+    current = snapshot(root)
+    fresh = sp.check_output([sys.executable, '-B', Path(__file__).with_name('reconnect.py')],
+                            timeout=10, text=True)
+    assert fresh.strip() == current, 'New reader sees a different tree'
+    print('New reader matched traversal, parents, roles, names and focus')
 
 
 def action_checks():
@@ -122,6 +159,7 @@ def action_checks():
     press(review['Review test…'])
     modal = buttons()
     assert set(modal) == {'Cancel', 'Start test'}, sorted(modal)
+    reconnect(root)
     reject_old(review['Button'])
     assert set(buttons()) == {'Cancel', 'Start test'}
     press(modal['Cancel'])
@@ -129,21 +167,123 @@ def action_checks():
     assert_items(1)
     press(buttons()['Appearance'])
     print('AT-SPI only: exactly one item, disabled, invalid, stale and modal checks passed', flush=True)
+    return root
+
+
+def check_note(note):
+    assert entry.get_name() == 'Source name', entry.get_name()
+    related = [relation.get_target(i) for relation in entry.get_relation_set()
+               if relation.get_relation_type() == Atspi.RelationType.DESCRIBED_BY
+               for i in range(relation.get_n_targets())]
+    names = [x.get_name() for x in related]
+    assert names == [note], names
+
+
+def box(node, space=Atspi.CoordType.WINDOW):
+    r = Atspi.Component.get_extents(node, space)
+    return r.x, r.y, r.width, r.height
+
+
+def check_window(nodes, step):
+    frame, = [n for n in nodes if n.get_role() == Atspi.Role.FRAME]
+    assert 'Component' in frame.get_interfaces()
+    assert state(frame, Atspi.StateType.ACTIVE) == (step != 'inactive')
+    if step == 'inactive':
+        assert not any(state(n, Atspi.StateType.FOCUSED) for n in nodes)
+    moved = step in ('inactive', 'moved')
+    left, top, w, h = (71, 49, 880, 540) if moved else (0, 0, 820, 486)
+    assert box(frame) == (0, 0, w, h), box(frame)
+    assert box(frame, Atspi.CoordType.SCREEN) == (left, top, w, h)
+    switches = [n for n in nodes if n.get_role() == Atspi.Role.CHECK_BOX]
+    assert [n.get_name() for n in switches] == ['Keyboard', 'Session active']
+    for item in switches:
+        x, y, width, height = box(item)
+        assert width > 0 and height > 0 and 0 <= x < w and 0 <= y < h
+        assert box(item, Atspi.CoordType.SCREEN) == (left+x, top+y, width, height)
+        assert Atspi.Component.contains(item, x, y, Atspi.CoordType.WINDOW)
+        assert not Atspi.Component.contains(item, x+width, y, Atspi.CoordType.WINDOW)
+        assert item.get_parent().get_child_at_index(item.get_index_in_parent()) == item
+    print('window', step, box(frame, Atspi.CoordType.SCREEN), [box(n) for n in switches])
+    if step == 'restored':
+        assert Atspi.Component.grab_focus(switches[0])
+        drain(.3)
+        assert state(switches[0], Atspi.StateType.FOCUSED)
+        assert state(switches[0], Atspi.StateType.CHECKED)
+
+
+def check_entry(step):
+    value, caret, selection = field_steps[step]
+    text = Atspi.Text
+    actual = text.get_text(entry, 0, -1)
+    length = text.get_character_count(entry)
+    position = text.get_caret_offset(entry)
+    count = text.get_n_selections(entry)
+    span = None
+    if count:
+        r = text.get_selection(entry, 0)
+        span = (r.start_offset, r.end_offset)
+    drain(.08)
+    print('field', step, repr(actual), length, position, span, field_events, flush=True)
+    assert length == len(value) and actual == value
+    assert position == caret and span == selection and count == int(selection is not None)
+    assert state(entry, Atspi.StateType.FOCUSED) == (step != 'blurred')
+    if selection:
+        assert text.get_text(entry, *span) == value[slice(*span)]
+    if step == 'unicode':
+        assert [text.get_character_at_offset(entry, i) for i in range(length)] == list(map(ord, value))
+        assert text.get_text(entry, 1, 3) == 'é🚀'
+        assert text.get_text(entry, 3, 5) == 'e\u0301'
+    if step == 'replace':
+        changes = [e for e in field_events if e[0].startswith('text-changed:')]
+        assert changes == [('text-changed:delete', 1, 2, 'é🚀'),
+                           ('text-changed:insert', 1, 1, 'q')], changes
+    if step in ('caret', 'forward', 'reverse', 'selected', 'blurred', 'refocused', 'unchanged'):
+        assert not any(e[0].startswith('text-changed:') for e in field_events)
+    if step in ('caret', 'forward', 'replace', 'refocused'):
+        assert any(e[:2] == ('text-caret-moved', caret) for e in field_events)
+    if step in ('selected', 'forward', 'replace', 'reverse', 'blurred'):
+        assert any(e[0] == 'text-selection-changed' for e in field_events)
+    if step == 'unchanged':
+        assert not field_events
+    field_events.clear()
+
+
+def capture(step):
+    if step in ('forward', 'error', 'locked') and (theme := os.environ.get('PLASMA_ATSPI_CAPTURE')):
+        from PIL import ImageGrab
+        assert theme in ('dark', 'light')
+        out = Path('docs/screenshots/bridge')
+        out.mkdir(parents=True, exist_ok=True)
+        frame = ImageGrab.grab(bbox=(0, 0, 820, 486), xdisplay=os.environ['DISPLAY'])
+        assert frame.getpixel((1, 1))[:3] == ((11, 11, 11) if theme == 'dark' else (244, 245, 247))
+        name = {'forward': 'selection', 'error': 'validation', 'locked': 'switches'}[step]
+        frame.save(out / f'{theme}-{name}.png')
 
 
 def check(step):
+    global entry
     drain(.35)
+    if step in field_steps and step != 'hint':
+        check_entry(step)
+        note = 'Error: Enter a source name.' if step in ('error', 'repeat') else 'Use the same name in OBS.'
+        check_note(note)
+        assert len(announcements) == (0 if step == 'selected' else 1), announcements
+        return
     applications = [desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
     app = next((x for x in applications if x and x.get_name() == 'Plasma UI'), None)
     assert app, f'No Plasma UI application in {[x.get_name() for x in applications if x]}'
     assert app.get_role() == Atspi.Role.APPLICATION
     nodes = list(tree(app))
+    if step in ('moved', 'filtered', 'picked'):
+        reconnect(app)
     assert any(x.get_role() == Atspi.Role.FRAME for x in nodes)
     print(step, 'count', len(nodes), 'events', len(events), flush=True)
     for node in nodes:
         if node.get_role() in (Atspi.Role.CHECK_BOX, Atspi.Role.ENTRY) or state(node, Atspi.StateType.FOCUSED):
             print(node.get_role_name(), node.get_name(), 'focused', state(node, Atspi.StateType.FOCUSED),
                   'checked', state(node, Atspi.StateType.CHECKED), 'enabled', state(node, Atspi.StateType.ENABLED), flush=True)
+    if step in ('switches', 'inactive', 'moved', 'restored'):
+        check_window(nodes, step)
     if step in ('switches','focused','locked'):
         switches = {x.get_name(): x for x in nodes if x.get_role() == Atspi.Role.CHECK_BOX}
         assert 'Keyboard' in switches and 'Session active' in switches
@@ -166,37 +306,59 @@ def check(step):
         assert state(parent, Atspi.StateType.INDETERMINATE) == (step == 'mixed')
         assert state(parent, Atspi.StateType.CHECKED) == (step == 'all')
         assert not state(switches['Protected files'], Atspi.StateType.ENABLED)
-    elif step in ('hint','error','repeat','corrected'):
+    elif step == 'typography':
+        focused = [x for x in nodes if state(x, Atspi.StateType.FOCUSED)]
+        assert len(focused) == 1 and focused[0].get_role() == Atspi.Role.TOGGLE_BUTTON
+        assert focused[0].get_name() == 'Typography'
+        assert not state(focused[0], Atspi.StateType.PRESSED)
+        assert not state(focused[0], Atspi.StateType.CHECKED)
+    elif step == 'hint':
         focused = [x for x in nodes if state(x, Atspi.StateType.FOCUSED)]
         assert len(focused) == 1 and focused[0].get_role() == Atspi.Role.ENTRY
-        note = 'Error: Enter a source name.' if step in ('error','repeat') else 'Use the same name in OBS.'
-        assert focused[0].get_name() == 'Source name, ' + note
-        assert len(announcements) == (0 if step == 'hint' else 1), announcements
+        entry = focused[0]
+        check_note('Use the same name in OBS.')
+        assert not announcements
+        for node in nodes:
+            assert ('Text' in node.get_interfaces()) == (node.get_role() == Atspi.Role.ENTRY)
+        check_entry(step)
     elif step in ('status','changed'):
-        assert not any(x.get_name().startswith('Source name, ') for x in nodes)
+        assert not any(x.get_role() == Atspi.Role.ENTRY and x.get_name() == 'Source name' for x in nodes)
+        assert state(entry, Atspi.StateType.DEFUNCT)
+        try:
+            assert not Atspi.Text.get_text(entry, 0, -1)
+        except GLib.Error:
+            pass  # Removal can also unregister the path entirely.
         assert len(announcements) == (2 if step == 'status' else 3), announcements
 
 
 out = Path('build/native')
-app = sp.Popen([out/'atspi'])
+app = sp.Popen([out/'accessible'])
 drive = None
 try:
-    action_checks()
+    root = action_checks()
+    speech = Speech() if os.getenv('PLASMA_ORCA') == '1' else None
     drive = sp.Popen([out/'drive','atspi'], stdin=sp.PIPE, stdout=sp.PIPE, text=True)
-    for step in ('switches','focused','locked','filtered','picked','mixed','all',
-                 'hint','error','repeat','corrected','status','changed'):
+    for step in ('switches','inactive','moved','restored','focused','locked','filtered','picked','mixed','all',
+                 'typography',*field_steps,'status','changed'):
         assert drive.stdout.readline().strip() == step
         check(step)
+        capture(step)
+        if speech:
+            speech.check(step)
         drive.stdin.write('\n')
         drive.stdin.flush()
     assert drive.wait(timeout=5) == app.wait(timeout=5) == 0
     drain(.3)
+    if speech:
+        speech.finish()
+    assert not any(desktop.get_child_at_index(i) == root for i in range(desktop.get_child_count()))
+    assert {'window:activate', 'window:deactivate', 'window:destroy'} <= {k for k, _ in events}
     print('event kinds', sorted({kind for kind, _ in events}))
     assert ('object:state-changed:focused',1) in events
     assert ('object:state-changed:checked',1) in events
     assert any(kind == 'object:children-changed:remove' for kind,_ in events)
     print('accessibility bus payloads', sorted(payloads))
-    assert payloads == {(kind, '(siiva{sv})') for kind in ('StateChanged','ChildrenChanged','Announcement')}
+    assert payloads == {(kind, '(siiva{sv})') for kind in wire_events}
     assert announcements == [('Enter a source name.', Atspi.Live.ASSERTIVE),
                               ('Connected', Atspi.Live.POLITE), ('Connecting', Atspi.Live.POLITE)]
     print('Independent AT-SPI checks passed')

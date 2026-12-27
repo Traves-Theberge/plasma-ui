@@ -1,0 +1,80 @@
+namespace columns
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let window = ui.Window.open(472.0,334.0,"Plasma UI · Parity",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let _ = window.set_min_size(472.0,334.0)
+        let scene = ui.Scene.new<Msg>(472.0,334.0)
+        let board = State {}
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        scene.invalidate()
+        loop {
+            let kind = scene.step_host_with(board,mut window,board_draw)
+            if !(kind is .Idle) || window.has_pending_submit() {
+                let active = scene.wants_frame()
+                let _ = window.present(mut scene,kind,active)
+            }
+            let count = window.poll_window(2000,mut events,mut scene,ui.OutlineText {})
+            for i in 0..count {
+                if filter_options(mut board,mut scene,events[i]) { continue }
+                if !window.route_event_with(events[i],mut scene,mut board,board_draw,board_on) { return 0 }
+                settle_focus(mut board,mut scene)
+            }
+        }
+    }
+    0
+}
+pub struct FocusDemo { view: PopoverDemo = PopoverDemo { active: true }
+    gesture: plasma.DismissGesture = plasma.DismissGesture.new() }
+pub struct State {
+    mode: u64 = 0
+    dense: bool = false
+    root: plasma.RootView = plasma.RootView.new(ui.key("window"))
+    focus: FocusDemo = FocusDemo {}
+    ui_scale: f32 = 1.0
+}
+@derive(Copy)
+pub enum TrapMsg { View(ViewEvent) }
+@derive(Copy)
+pub enum Msg { Theme, Density, Mode, Trap(TrapMsg) }
+fn options_id() -> ui.Id { ui.key("shell").child("header").child("options") }
+
+pub fn board_on(mut b: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if msg is .Theme { b.mode = (b.mode+1)%3 }
+    if msg is .Density { b.dense = !b.dense }
+    if msg is .Mode { b.focus.view.modal = !b.focus.view.modal }
+    if msg is .Trap(t) && t is .View(event) {
+        let pop = options(b.focus.view)
+        let parent = [plasma.FocusTarget { id: options_id() }]
+        if event is .Columns(action,offer) {
+            match action {
+                .Show(token) => {
+                    let first = option_id(pop.panel(),false)
+                    let _ = pop.open(mut b.root,mut cmds,token,offer,parent,[plasma.FocusTarget { id: first }],first)
+                }
+                .Dismiss(request) => { if pop.dismiss(mut b.root,mut cmds,request,parent) { b.focus.gesture.cancel() } }
+            }
+        }
+        if event is .Toggle(source,size) && b.root.top_layer() is .Some(top) && source == top {
+            if size { b.focus.view.sizes = !b.focus.view.sizes } else { b.focus.view.dates = !b.focus.view.dates }
+        }
+    }
+    move cmds
+}
+pub fn board_draw(b: State, mut v: ui.View<Msg>) {
+    let base = match b.mode { 1 => plasma.Palette.light(), 2 => plasma.Palette.contrast(), _ => plasma.Palette {} }
+    let p = if b.dense { plasma.Palette { density: .Compact, ..base.clone() } } else { base }
+    let bg = v.style(ui.Style { bg: .Some(plasma.ink(p.background)) })
+    v.stack("shell",ui.Box { w: .Fill,h: .Fill,style: bg }) { mut v =>
+        v.row("header",ui.Box { h: .Fixed(40.0),w: .Fill,pad: ui.Insets { left: 16.0,right: 16.0 },gap: 8.0,align: .Center,style: bg }) { mut v =>
+            plasma.button_with(mut v,"theme","Theme",plasma.ButtonSpec { width: .Fixed(80.0) },p,.Theme)
+            plasma.button_with(mut v,"density","Density",plasma.ButtonSpec { width: .Fixed(80.0) },p,.Density)
+            plasma.button_with(mut v,"mode","Modal",plasma.ButtonSpec { width: .Fixed(80.0) },p,.Mode)
+            v.space()
+            options_trigger(mut v,b,p)
+        }
+        options_panel(mut v,b,p)
+    }
+}

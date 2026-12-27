@@ -6,7 +6,7 @@ priv fn receive(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<
 }
 
 test "each Plasma example lays out and dispatches through the public view" {
-    for page in 1..(gallery.KEYBOARD+1) {
+    for page in 1..(gallery.SLIDER+1) {
         if page == gallery.OVERLAY { continue }
         let s = gallery.State {}
         s.update(.Page(page))
@@ -26,6 +26,7 @@ test "each Plasma example lays out and dispatches through the public view" {
             9 => sample.child("advance")
             11 => sample.child("open")
             12 => sample.child("view").index(0).child("manage")
+            14 => plasma.slider_id(sample.child("bank").child("channel").index(0).child("strip").child("gain"))
             _ => sample.child("strip").child("move")
         }
         let rect = w.rect_of(id) ?? ui.Rect.zero()
@@ -42,10 +43,11 @@ test "each Plasma example lays out and dispatches through the public view" {
             5 => w.focused() == id
             6 => s.phase == 1
             7 => s.choosing
-            8 => s.reviewing
+            8 => (s.root.depth() == 1)
             9 => s.sample == 1
-            11 => s.focus.modal.active()
-            12 => s.management.scopes.depth() == 1
+            11 => (s.root.depth() > 0)
+            12 => s.root.depth() == 1
+            14 => s.mixer.gain[0] == -30.0
             _ => s.keys.selected == 1
         }
     }
@@ -208,14 +210,14 @@ test "confirmation gates background input, defaults to cancel, and requires expl
     w.input_with(mut s,.Focus(opener),gallery.draw,gallery.on)
     w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
-    assert s.reviewing && w.focused() == cancel
+    assert (s.root.depth() == 1) && w.focused() == cancel
     assert std.text.contains(w.a11y.speak(dialog.child("panel")),"dialog")
     w.input_with(mut s,.Down { x: 70.0,y: 109.0 },gallery.draw,gallery.on)
     w.input_with(mut s,.Up { x: 70.0,y: 109.0 },gallery.draw,gallery.on)
-    assert s.page == 8 && s.reviewing && s.decision == 0
+    assert s.page == 8 && (s.root.depth() == 1) && s.decision == 0
     w.input_with(mut s,.Key { key: .Escape },gallery.draw,gallery.on)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
-    assert s.decision == 1 && !s.reviewing && w.focused() == opener
+    assert s.decision == 1 && s.root.depth() == 0 && w.focused() == opener
     w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
     w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
@@ -225,7 +227,7 @@ test "confirmation gates background input, defaults to cancel, and requires expl
     w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
     w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
-    assert !s.reviewing && s.decision == 2 && w.focused() == opener
+    assert s.root.depth() == 0 && s.decision == 2 && w.focused() == opener
 }
 
 test "warmed synthetic session updates do not allocate in the Blood view or layout" {
@@ -347,9 +349,13 @@ test "device names wrap on both picker surfaces and the last line is clickable" 
 
 test "warmed overlay control examples allocate no Blood heap memory on redraw" {
     for page in [3u64,4,7,8] {
-        let s = gallery.State { page, devices: gallery.sample_devices(), locked: page == 4, device: 1, choosing: page == 7, reviewing: page == 8 }
+        let s = gallery.State { page, devices: gallery.sample_devices(), locked: page == 4, device: 1, choosing: page == 7 }
         let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
         let sh = ui.FakeShell {}
+        if page == 8 {
+            ui.dispatch_with(mut w,mut s,.Review,gallery.draw,gallery.on)
+            assert s.root.depth() == 1
+        }
         for _ in 0..20u64 {
             ui.dispatch_with(mut w,mut s,.DemoTick(0),gallery.draw,receive)
             let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
@@ -426,7 +432,7 @@ test "reverse Tab skips the locked setting and the modal retains visible focus i
             }
             w.input_with(mut s,.Key { key: .Escape },gallery.draw,gallery.on)
             let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
-            assert !s.reviewing && s.decision == 1 && w.focus_visible() && w.focused() == opener
+            assert s.root.depth() == 0 && s.decision == 1 && w.focus_visible() && w.focused() == opener
         }
     }
 }

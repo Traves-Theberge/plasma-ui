@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Run from any directory. Only one build or private renderer at a time.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+echo "Private captures in $out"
+python3 sync.py --check "$@"
+python3 check_parity.py
+flock "$HOME/.cache/blood-heavy.lock" visual/build-blood "$out/blood"
+flock "$HOME/.cache/blood-heavy.lock" cargo build --offline --locked --example parity
+flock "$HOME/.cache/blood-heavy.lock" python3 visual/capture.py "$out/blood" target/debug/examples/parity "$out"
+rm "$out/blood"
+visual/check-recovery "$@"
+visual/check-glyphs
+visual/check-controls
+visual/check-layers
+visual/check-anchors
+visual/check-columns
+visual/check-modals
+exec visual/check-gallery

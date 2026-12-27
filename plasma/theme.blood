@@ -1,0 +1,93 @@
+namespace plasma
+
+/// An application chooses a mode. System is kept as a preference, never
+/// overwritten with the transient appearance supplied by the host.
+@derive(Copy, Eq)
+pub enum ThemeMode { Dark, Light, HighContrast, System }
+
+@derive(Copy, Eq)
+pub enum Accent { Lilac, Blue, Mint, Amber, Rose }
+
+@derive(Copy, Eq)
+pub enum ColorScheme { Unspecified, Dark, Light }
+
+@derive(Copy, Eq)
+pub struct SystemAppearance {
+    scheme: ColorScheme = .Unspecified
+    high_contrast: bool = false
+}
+
+/// Decode the two unsigned values from org.freedesktop.appearance.
+/// Unknown values have the same meaning as no preference.
+pub fn SystemAppearance.from_portal(scheme: u32, contrast: u32) -> SystemAppearance {
+    SystemAppearance {
+        scheme: match scheme { 1 => .Dark, 2 => .Light, _ => .Unspecified }
+        high_contrast: contrast == 1
+    }
+}
+
+pub fn ThemeMode.resolve(mode: ThemeMode, system: SystemAppearance) -> ThemeMode {
+    if !(mode is .System) { return mode }
+    if system.high_contrast { return .HighContrast }
+    if system.scheme is .Light { .Light } else { .Dark }
+}
+
+@derive(Copy, Eq)
+pub struct Theme {
+    mode: ThemeMode = .Dark
+    accent: Accent = .Lilac
+    density: Density = .Regular
+}
+
+@derive(Copy)
+pub struct ThemeOverride {
+    mode: Option<ThemeMode> = .None
+    accent: Option<Accent> = .None
+    density: Option<Density> = .None
+}
+
+/// A scope is just a value. Pass it to one subtree without changing its
+/// siblings. Nested scopes inherit their immediate parent's unmodified axes.
+pub fn Theme.scoped(t: Theme, local: ThemeOverride) -> Theme {
+    Theme { mode: local.mode ?? t.mode, accent: local.accent ?? t.accent, density: local.density ?? t.density }
+}
+
+pub fn ThemeMode.index(mode: ThemeMode) -> u64 {
+    match mode { .Dark => 0, .Light => 1, .HighContrast => 2, .System => 3 }
+}
+
+pub fn Accent.index(a: Accent) -> u64 {
+    match a { .Lilac => 0, .Blue => 1, .Mint => 2, .Amber => 3, .Rose => 4 }
+}
+
+pub fn Theme.from_indices(mode: u64, accent: u64, density: Density) -> Option<Theme> {
+    if mode >= 4 || accent >= 5 { return .None }
+    let modes = [ThemeMode.Dark,.Light,.HighContrast,.System]
+    let accents = [Accent.Lilac,.Blue,.Mint,.Amber,.Rose]
+    .Some(Theme { mode: modes[mode], accent: accents[accent], density })
+}
+
+/// Stable decimal digits: format version, requested mode, accent and density.
+/// Storage belongs to the application. A system reading is never serialized.
+pub fn Theme.encode(t: Theme) -> u32 {
+    1000u32 + t.mode.index().to_u32()*100 + t.accent.index().to_u32()*10 +
+        (if t.density is .Compact { 1u32 } else { 0u32 })
+}
+
+pub fn Theme.decode(code: u32) -> Option<Theme> {
+    if code/1000 != 1 || code%10 > 1 { return .None }
+    Theme.from_indices(((code/100)%10).to_u64(),((code/10)%10).to_u64(),
+        if code%10 == 1 { .Compact } else { .Regular })
+}
+
+pub fn Theme.palette(t: Theme, system: SystemAppearance = SystemAppearance {}) -> Palette {
+    let mode = t.mode.resolve(system)
+    let p = match mode { .Light => Palette.light(), .HighContrast => Palette.contrast(), _ => Palette {} }
+    let i = t.accent.index()
+    let light = [0x624ccau32,0x2459aa,0x126647,0x895000,0xa12643]
+    let dark = [0xa99cf4u32,0x86b8fa,0x91d7ba,0xebb873,0xf495ac]
+    let bright = [0xc7baffu32,0xa9d7ff,0x95ffcc,0xffd578,0xffa3b4]
+    p.accent = match mode { .Light => light[i], .HighContrast => bright[i], _ => dark[i] }
+    p.density = t.density
+    p
+}

@@ -1,0 +1,14 @@
+2s idle CPU seconds 0.02 redraws 0
+dark [('Button', 'Open dialog'), ('Button', 'Theme'), ('Button', 'Show panel'), ('Group', None), ('Button', 'Close'), ('Dialog', 'Details'), ('Window', 'Plasma UI — Rust gallery')]
+dark frames 15 depth/visible peers/construction allocations [(0, 0, 18), (0, 1, 22), (1, 0, 44), (2, 0, 35)]
+light [('Button', 'Open dialog'), ('Button', 'Theme'), ('Button', 'Show panel'), ('Group', None), ('Button', 'Close'), ('Dialog', 'Details'), ('Window', 'Plasma UI — Rust gallery')]
+light frames 18 depth/visible peers/construction allocations [(0, 0, 18), (0, 1, 22), (1, 0, 44), (2, 0, 35)]
+contrast [('Button', 'Open dialog'), ('Button', 'Theme'), ('Button', 'Show panel'), ('Group', None), ('Button', 'Close'), ('Dialog', 'Details'), ('Window', 'Plasma UI — Rust gallery')]
+contrast frames 15 depth/visible peers/construction allocations [(0, 0, 18), (0, 1, 22), (1, 0, 44), (2, 0, 35)]
+compact-dark [('Button', 'Open dialog'), ('Button', 'Theme'), ('Button', 'Show panel'), ('Group', None), ('Button', 'Close'), ('Dialog', 'Details'), ('Window', 'Plasma UI — Rust gallery')]
+compact-dark frames 15 depth/visible peers/construction allocations [(0, 0, 18), (0, 1, 22), (1, 0, 44), (2, 0, 35)]
+compact-light [('Button', 'Open dialog'), ('Button', 'Theme'), ('Button', 'Show panel'), ('Group', None), ('Button', 'Close'), ('Dialog', 'Details'), ('Window', 'Plasma UI — Rust gallery')]
+compact-light frames 18 depth/visible peers/construction allocations [(0, 0, 18), (0, 1, 22), (1, 0, 44), (2, 0, 35)]
+compact-contrast [('Button', 'Open dialog'), ('Button', 'Theme'), ('Button', 'Show panel'), ('Group', None), ('Button', 'Close'), ('Dialog', 'Details'), ('Window', 'Plasma UI — Rust gallery')]
+compact-contrast frames 15 depth/visible peers/construction allocations [(0, 0, 18), (0, 1, 22), (1, 0, 44), (2, 0, 35)]
+Six stack theme and density runs passed

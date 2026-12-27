@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+echo "Private stack captures in $out"
+flock --close "$HOME/.cache/blood-heavy.lock" bash -ec '
+cargo build --offline --locked -j 1 -p plasma-gallery --features scene-audit
+python3 visual/stack_audit.py "$1"
+python3 visual/component_audit.py "$1/components"
+' audit "$out"

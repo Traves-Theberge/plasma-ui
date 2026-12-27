@@ -1,0 +1,4 @@
+2s idle CPU seconds 0.03 redraws 0
+Render samples 20 allocation counts after warmup [(33, 1)]
+Scene nodes [{'role': 'Button', 'on_action': ['Click', 'Focus'], 'label': 'Theme'}, {'role': 'Splitter', 'orientation': 'Vertical'}, {'role': 'Image', 'label': 'Connected'}, {'role': 'Splitter', 'orientation': 'Horizontal'}, {'role': 'Button', 'on_action': ['Click', 'Focus'], 'label': 'Density'}, {'role': 'Window'}]
+Native sizes, separator strokes, forward/reverse traversal and six theme-density combinations passed

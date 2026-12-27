@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+flock --close "$HOME/.cache/blood-heavy.lock" bash -ec '
+cargo build --offline --locked --example audit
+python3 visual/audit.py
+'

@@ -1,0 +1,94 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum SlotState { Empty, Multiple, Attached }
+
+/// Keep id for focus or geometry. Bind events immediately after drawing,
+/// before declaring any sibling. A rejected slot never targets a neighbor.
+@derive(Copy)
+pub struct SlotRef {
+    state: SlotState
+    id: ui.Id = ui.Id.none()
+    disabled: bool = false
+    priv window: u64 = 0
+    priv scope: ui.Id = ui.Id.none()
+    priv index: u64 = 0
+    priv depth: u64 = 0
+    priv field: bool = false
+    priv first_key: u64 = 0
+}
+
+/// Draw once, without an extra container or identity scope. The exclusive
+/// subtree end distinguishes several siblings from one populated group.
+@inline
+pub fn slot<Msg>(mut v: ui.View<Msg>, value: str, disabled: bool, child: |mut ui.View<Msg>| -> ()) -> SlotRef {
+    let first = v.node_count()
+    let depth = v.open.len()
+    let marks = v.decl.marks.len()
+    let keys = v.decl.keys.len()
+    child(mut v)
+    if first >= v.node_count() { return SlotRef { state: .Empty } }
+    if depth != v.open.len() || v.decl.end[first].to_u64() != v.node_count() {
+        return SlotRef { state: .Multiple }
+    }
+    let locked = false
+    let described = false
+    let field = false
+    for i in marks..v.decl.marks.len() {
+        let m = v.decl.marks[i]
+        if m.node.to_u64() != first { break }
+        if m.flags & ui.DISABLED != 0u8 { locked = true }
+        if m.field_label is .Some(_) { field = true }
+        if m.extra == 0 && m.value_len > 0 { described = true }
+    }
+    let lock = disabled && !locked
+    let preserve = field || described
+    if lock || (!preserve && value.len > 0) {
+        v.describe(if lock { ui.DISABLED } else { 0u8 },if preserve { "" } else { value })
+    }
+    SlotRef { state: .Attached, id: v.decl.id[first], disabled: locked || disabled,
+        window: v.window, scope: v.scope_id(), index: first, depth, field, first_key: keys }
+}
+
+priv fn SlotRef.ready<Msg>(r: SlotRef, v: ui.View<Msg>) -> bool {
+    r.state is .Attached && !r.disabled && r.window == v.window && r.depth == v.open.len() && r.scope == v.scope_id()
+        && r.index < v.node_count() && v.decl.id[r.index] == r.id
+        && v.decl.end[r.index].to_u64() == v.node_count()
+}
+
+/// A fallback press for a passive child. A child's own handler always wins.
+/// Blood excludes scroll containers and text fields from click registration.
+pub fn SlotRef.on_click<Msg>(r: SlotRef, mut v: ui.View<Msg>, move msg: Msg) -> bool {
+    if !r.ready(v) || v.decl.msg[r.index] is .Some(_) { return false }
+    v.on_click(move msg)
+    v.decl.msg[r.index] is .Some(_)
+}
+
+/// Explicitly compose an existing press into one application message. The
+/// application decides how to process the child and whether to run the parent.
+@inline
+pub fn SlotRef.map_click<Msg>(r: SlotRef, mut v: ui.View<Msg>, compose: |Msg| -> Msg) -> bool {
+    if !r.ready(v) { return false }
+    let .Some(at) = v.decl.msg[r.index] else { return false }
+    if at.to_u64() >= v.msgs.len() { return false }
+    let combined = compose(v.msgs[at.to_u64()])
+    v.on_click(move combined)
+    true
+}
+
+/// Focus-owned shortcuts only. Preserve the innermost matching binding
+/// without allocating an unreachable message for the duplicate.
+pub fn SlotRef.on_key<Msg>(r: SlotRef, mut v: ui.View<Msg>, key: ui.KeyIn, mods: ui.Mods, move msg: Msg) -> bool {
+    if !r.ready(v) { return false }
+    // Focus-owned keys run before Blood's normal editing and activation.
+    // Keep traversal, built-in activation and field editing with the child.
+    if key is .Tab && !mods.ctrl && !mods.cmd && !mods.opt { return false }
+    if r.field && !(key is .F | .Hotkey) { return false }
+    if (key is .Enter | .Space) && (mods == ui.Mods {}) && v.decl.msg[r.index] is .Some(_) { return false }
+    for i in r.first_key..v.decl.keys.len() {
+        let bind = v.decl.keys[i]
+        if bind.owner == r.id && bind.key == key && bind.mods == mods { return false }
+    }
+    v.on_key(key,mods,move msg)
+    true
+}

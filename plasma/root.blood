@@ -1,0 +1,86 @@
+namespace plasma
+
+/// A single stack in a window's own scene. The logical owner is deliberately
+/// independent of the render key so controls can keep their existing paths.
+pub struct RootView {
+    priv focus: FocusScopes
+    priv live: Announcements
+    priv mounted: bool
+    priv panels: Vec<OverlayFrame> = []
+    priv generation: u64 = 0
+}
+
+/// Supply a distinct ID per window lifetime, including after reopening.
+/// A missing ID creates an inert root.
+pub fn RootView.new(lifetime: ui.Id) -> RootView {
+    RootView { focus: FocusScopes.new(lifetime), live: Announcements.new(), mounted: !lifetime.is_none() }
+}
+
+pub fn RootView.attached(r: RootView) -> bool { r.mounted }
+
+/// Drop all return addresses and pending announcement history. Teardown
+/// must not post a focus command into a closing scene.
+pub fn RootView.close(mut r: RootView) {
+    r = RootView.new(ui.Id.none())
+}
+
+pub fn RootView.current(r: RootView) -> FocusScope { r.focus.current() }
+pub fn RootView.depth(r: RootView) -> u64 { r.focus.depth() }
+
+/// Validate a captured action before mutating the application's data.
+pub fn RootView.owns(r: RootView, owner: FocusScope) -> bool {
+    r.mounted && r.focus.current() == owner
+}
+
+pub fn RootView.enter<Msg>(mut r: RootView, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    entry: FocusEntry, parent: [FocusTarget], children: [FocusTarget]) -> bool {
+    if !r.mounted || r.has_panel(entry.key) || !r.focus.enter(mut cmds,owner,entry,parent,children) { return false }
+    r.live.clear()
+    true
+}
+
+pub fn RootView.leave<Msg>(mut r: RootView, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    parent: [FocusTarget]) -> bool {
+    if !r.mounted || !r.focus.leave(mut cmds,owner,parent) { return false }
+    r.live.clear()
+    true
+}
+
+/// Remove a known ancestor and its descendants, restoring focus once.
+pub fn RootView.unmount<Msg>(mut r: RootView, mut cmds: ui.Cmds<Msg>, ancestor: FocusScope,
+    parent: [FocusTarget]) -> bool {
+    if !r.mounted || !r.focus.unmount(mut cmds,ancestor,parent) { return false }
+    r.live.clear()
+    true
+}
+
+pub fn RootView.repair<Msg>(r: RootView, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    focused: ui.Id, before: [FocusTarget], after: [FocusTarget]) -> bool {
+    r.mounted && r.focus.repair(mut cmds,owner,focused,before,after)
+}
+
+/// Commit feedback only after a real scene update. The current surface owns
+/// this live region. Foreign and covered surfaces cannot even clear it.
+pub fn RootView.notify(mut r: RootView, owner: FocusScope, kind: AnnouncementKind,
+    message: str) -> AnnouncementEvent {
+    if !r.owns(owner) { return .Silent }
+    r.live.observe(kind,message)
+}
+
+@derive(Copy)
+pub enum RootPlane { Content, Layer(FocusScope) }
+
+/// Emit content first, then only the top managed layer. The layer supplies
+/// its own semantics and input barrier. Both receive the same resolved theme.
+@inline
+pub fn RootView.render<Msg>(r: RootView, mut v: ui.View<Msg>, key: str,
+    theme: Theme, system: SystemAppearance, draw: |mut ui.View<Msg>, move Palette, move RootPlane| -> ()) {
+    if !r.mounted { return }
+    let stack = v.open_stack(key,ui.Box.fill())
+    defer v.end(move stack)
+    let count = if r.depth() > 0 { 2u64 } else { 1u64 }
+    for i in 0..count {
+        let plane = if i == 0 { RootPlane.Content } else { RootPlane.Layer(r.current()) }
+        draw(mut v,theme.palette(system),move plane)
+    }
+}

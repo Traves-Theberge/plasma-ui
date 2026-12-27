@@ -1,0 +1,128 @@
+namespace plasma.typeset
+
+pub extern service Host {
+    fn render(text: [u8], width: f32, size: f32, scale: f32, lines: u32, rgb: u32,
+        mut info: [u32], mut pixels: [u8]) -> u32 = "plasma_typeset_render"
+}
+
+/// Width and size are in logical points. Scale is the backing pixel ratio.
+@derive(Copy, Eq)
+pub struct Spec {
+    width: f32
+    size: f32 = 13.0
+    scale: f32 = 1.0
+    lines: u32 = 1
+    color: u32
+}
+
+@derive(Copy, Eq)
+pub struct Metrics {
+    width: f32
+    height: f32
+    baseline: f32
+    lines: u32
+    /// Exclusive offset in the original UTF-8 bytes, before the ellipsis.
+    end: u64
+    truncated: bool
+    missing: u32
+}
+
+@derive(Copy, Eq)
+pub enum Status { Updated, Unchanged, Invalid, TooNarrow, Limit, Failed, WrongWindow }
+
+/// Reuse one scratch buffer across all prepared labels on the UI thread.
+pub struct Scratch {
+    priv source: Vec<u8> = Vec.new<u8>()
+    priv pixels: Vec<u8> = Vec.new<u8>()
+}
+
+/// One cache entry per label. The window owns the texture. Close before the window.
+pub struct Label {
+    priv owner: u64 = 0
+    priv image: ui.ImageId = ui.ImageId.none()
+    priv content: str = ""
+    priv spec: Spec = Spec { width: 0.0, color: 0 }
+    priv layout: Option<Metrics> = .None
+}
+
+pub fn Scratch.new() -> Scratch { Scratch {} }
+pub fn Label.new() -> Label { Label {} }
+
+pub fn Label.metrics(label: Label) -> Option<Metrics> { label.layout }
+
+priv fn unpack(info: [u32], length: u64, scale: f32) -> Metrics {
+    let w = info[0].to_u64()
+    let h = info[1].to_u64()
+    Metrics {
+        width: w.to_f32()/scale, height: h.to_f32()/scale,
+        baseline: info[2].to_f32()/scale, lines: info[3],
+        end: info[4].to_u64(), truncated: info[4].to_u64() < length, missing: info[5]
+    }
+}
+
+/// Measure without allocating a texture. Use the cached metrics after prepare.
+pub fn measure(text: str, spec: Spec) -> Option<Metrics> needs { Host } {
+    if text.len > 8192 { return .None }
+    let info = [0u32;6]
+    let empty = [0u8;1]
+    let status = Host.render(std.bytes.of_str(text),spec.width,spec.size,spec.scale,spec.lines,
+        spec.color,mut info,mut empty)
+    if status == 1 { .Some(unpack(info,text.len,spec.scale)) } else { .None }
+}
+
+priv fn Scratch.render(mut scratch: Scratch, spec: Spec, mut info: [u32]) -> u32 needs { Host } {
+    let n = scratch.pixels.len()
+    let dest: [u8] = scratch.pixels.slice_mut(0,n)
+    Host.render(scratch.source.view_of(),spec.width,spec.size,spec.scale,spec.lines,spec.color,mut info,mut dest)
+}
+
+/// Update before drawing. Failed input never replaces the last successful label.
+pub fn Label.prepare(mut label: Label, mut scratch: Scratch, mut window: ui.Window, text: str,
+    spec: Spec) -> Status needs { Host, ui.WindowHost } {
+    let owner = window.host_handle()
+    if owner == 0 { return .Failed }
+    if label.owner != 0 && label.owner != owner { return .WrongWindow }
+    if label.layout is .Some && label.content == text && label.spec == spec { return .Unchanged }
+    if text.len > 8192 { return .Limit }
+    scratch.source.clear()
+    std.buf.push_str(mut scratch.source.items,text)
+    let info = [0u32;6]
+    let status = scratch.render(spec,mut info)
+    if status == 1 {
+        let length = 4*info[0].to_u64()*info[1].to_u64()
+        if length == 0 || length > 16777216 { return .Limit }
+        scratch.pixels.resize_u8(length,0)
+        status = scratch.render(spec,mut info)
+    }
+    if status != 0 { return match status { 2 => Status.Invalid, 3 => .TooNarrow, 4 => .Limit, _ => .Failed } }
+    let w = info[0].to_u64()
+    let h = info[1].to_u64()
+    let image = window.replace_image(label.image,scratch.pixels.view_of()[0..4*w*h],w,h)
+    if image.is_none() { return .Failed }
+    label.owner = owner
+    label.image = image
+    label.spec = spec
+    if label.content != text { label.content = text.clone() }
+    label.layout = .Some(unpack(info,text.len,spec.scale))
+    .Updated
+}
+
+/// Preserve one Text node, full logical label and exact semantic bounds. Suppress
+/// the stock glyph pass and attach the prepared image to that very same node.
+pub fn Label.draw<Msg>(label: Label, mut v: ui.View<Msg>, key: str) -> bool {
+    let .Some(m) = label.layout else { return false }
+    let style = v.style(ui.Style { skip_text_measure: true, color: .Some(ui.Color.from_rgb(0,0.0)) })
+    let node = v.decl.len()
+    v.text_box(key,label.content,.Fixed(m.width),.Fixed(m.height),style)
+    if v.decl.len() == node+1 {
+        v.decl.images.push(ui.engine.ImageAt { node: node.to_u32(), image: label.image })
+    }
+    true
+}
+
+pub fn Label.close(mut label: Label, mut window: ui.Window) -> bool needs { ui.WindowHost } {
+    if label.owner != 0 && label.owner != window.host_handle() { return false }
+    if label.owner != 0 { window.release_image(label.image) }
+    label = Label {}
+    true
+}

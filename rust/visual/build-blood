@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source scripts/blood-env
+sdk=$(plasma_sdk)
+example=${2:-sample}
+case "$example" in sample|recovery|glyphs|layers|checks|anchors|columns|modals) ;; *) exit 2 ;; esac
+export BLOOD_CC="$PWD/scripts/wgpu-cc"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+mkdir -p "$stage/source/examples" "$stage/build"
+cp -r plasma "$stage/source/"
+cp -r rust/visual/$example "$stage/source/examples/"
+if [[ $example == modals ]]; then
+    python3 rust/visual/modals/stage.py "$stage/source/examples/modals/main.blood"
+fi
+if [[ $example == columns ]]; then
+    sed -n -e 's/,draw,on)/,board_draw,board_on)/g' -e '/^fn filter_options/,$p' -e "s/let pad = workspace_layout.*/let pad = 16.0/" -e "2,/^fn options_id/{ /^fn options_id/!p; }" -e "/^fn options(/,/^fn FocusDemo.view_event/{ /^fn FocusDemo.view_event/!p; }" -e "/^const HEADER_HEIGHT/,/^fn options_example/{ /^fn options_example/!p; }" examples/gallery/popover.blood >> "$stage/source/examples/columns/main.blood"
+fi
+if [[ $example == anchors ]]; then
+    sed -n -e 's/sample_id(FOCUS)/ui.key("base")/g' -e "2,/^fn FocusDemo.place/{ /^fn FocusDemo.place/!p; }" -e "/^priv fn place_keys/,/^fn placement_example/{ /^fn placement_example/!p; }" examples/gallery/placement.blood >> "$stage/source/examples/anchors/main.blood"
+fi
+if [[ $example == glyphs ]]; then
+    sed "s/^namespace gallery$/namespace glyphs/" examples/gallery/icons.blood > "$stage/source/examples/glyphs/icons.blood"
+fi
+cd "$stage/source"
+plasma_stage_gallery "$sdk" "$stage/build" "$example"
+cd "$stage/build"
+blood --db "$PWD/.blood" build "$example.main" -o "$1"

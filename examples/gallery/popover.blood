@@ -1,0 +1,177 @@
+namespace gallery
+
+@derive(Copy)
+pub struct PopoverDemo {
+    active: bool = false
+    modal: bool = false
+    locked: bool = false
+    dates: bool = true
+    sizes: bool = false
+}
+
+@derive(Copy)
+pub enum ViewEvent {
+    Start, Back, Mode(bool), Lock, Columns(plasma.PopoverEvent,Option<plasma.Placed>),
+    Toggle(plasma.DismissableLayer,bool)
+}
+
+fn options_id() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("header").child("options")
+}
+
+fn options(demo: PopoverDemo) -> plasma.Popover {
+    plasma.Popover.new(ui.key("shell"),options_id(),"columns","Visible columns",
+        if demo.modal { .Modal } else { .Nonmodal },"Choose details for recent files.")
+}
+
+priv fn option_id(panel: ui.Id, size: bool) -> ui.Id {
+    plasma.toggle_id(panel.child("fields").child(if size { "size" } else { "date" }))
+}
+
+fn FocusDemo.view_event(mut demo: FocusDemo, mut root: plasma.RootView, event: ViewEvent, mut cmds: ui.Cmds<Msg>) {
+    let sample = sample_id(FOCUS)
+    if event is .Start && !demo.view.active && !demo.placement.active && root.depth() == 0 {
+        forget_tip(mut root)
+        demo.inline = plasma.FocusTrap.new()
+        demo.view = PopoverDemo { active: true }
+        cmds.focus(options_id())
+        return
+    }
+    if !demo.view.active { return }
+    let pop = options(demo.view)
+    let trigger = plasma.FocusTarget { id: options_id(),disabled: demo.view.locked }
+    let parent = [trigger,plasma.FocusTarget { id: sample.child("controls").child("back") }]
+    if event is .Columns(action,offer) {
+        match action {
+            .Show(token) => {
+                let first = option_id(pop.panel(),false)
+                let _ = pop.open(mut root,mut cmds,token,offer,parent,[
+                    plasma.FocusTarget { id: first },plasma.FocusTarget { id: option_id(pop.panel(),true) }
+                ],first)
+            }
+            .Dismiss(request) => if pop.dismiss(mut root,mut cmds,request,parent) { demo.gesture.cancel() }
+        }
+        return
+    }
+    if pop.registered(root) is .Some(layer) {
+        if event is .Toggle(source,size) && source == layer && root.top_layer() is .Some(top) && top == layer {
+            if size { demo.view.sizes = !demo.view.sizes } else { demo.view.dates = !demo.view.dates }
+        }
+        return
+    }
+    if event is .Mode(modal) {
+        demo.view.modal = modal
+        cmds.focus(plasma.segment_id(sample.child("mode").child("behavior"),if modal { 1 } else { 0 }))
+    }
+    if event is .Lock { demo.view.locked = !demo.view.locked }
+    if event is .Back {
+        demo.view = PopoverDemo {}
+        demo.gesture.cancel()
+        cmds.focus(sample.child("code").child("popover"))
+    }
+}
+
+// The opener occupies a fixed slot on the end of the gallery header.
+// Share the header's padding and control size so input probes can reflow
+// the root immediately, without waiting for last frame's bounds.
+const HEADER_HEIGHT: f32 = 40.0
+priv const OPTIONS_WIDTH: f32 = 112.0
+
+priv fn options_offer(mut v: ui.View<Msg>, p: plasma.Palette, scale: f32) -> Option<plasma.Placed> {
+    let width = v.width()
+    let m = p.metrics()
+    let pad = workspace_layout(width,scale,p).body.padding().right
+    let anchor = ui.Rect.new(width-pad-OPTIONS_WIDTH,(HEADER_HEIGHT-m.control)/2.0,OPTIONS_WIDTH,m.control)
+    let spec = plasma.Placement { align: .End,gap: m.gap,scale,inset: ui.Insets.all(p.tokens.space.block) }
+    spec.place(anchor,ui.Rect.new(0.0,0.0,width,v.height()),
+        ui.Size { w: 258.0,h: 2.0*(p.tokens.space.block+m.control+m.gap)+20.0 })
+}
+
+fn options_trigger(mut v: ui.View<Msg>, s: State, p: plasma.Palette) {
+    let demo = s.focus.view
+    let pop = options(demo)
+    let offer = options_offer(mut v,p,s.ui_scale)
+    let spec = plasma.ButtonSpec { kind: .Primary,width: .Fixed(OPTIONS_WIDTH),disabled: demo.locked }
+    pop.trigger(mut v,s.root,"options","View options",spec,p,{ ev => .Trap(.View(.Columns(ev,offer))) })
+    if pop.layer(s.root) is .None { v.on_key(.Escape,ui.Mods {},.Trap(.View(.Back))) }
+}
+
+fn options_panel(mut v: ui.View<Msg>, s: State, p: plasma.Palette) {
+    let demo = s.focus.view
+    let pop = options(demo)
+    let offer = options_offer(mut v,p,s.ui_scale)
+    let _ = pop.render(mut v,s.root,"columns",offer,p,plasma.Labels {},
+        { ev => .Trap(.View(.Columns(ev,.None))) }) { mut v,move layer,move _ =>
+        v.row("fields",ui.Box { gap: p.metrics().gap }) { mut v =>
+            plasma.toggle(mut v,"date","Dates",plasma.ToggleSpec { pressed: demo.dates,width: .Fill },
+                p,.Trap(.View(.Toggle(layer,false))))
+            plasma.toggle(mut v,"size","Sizes",plasma.ToggleSpec { pressed: demo.sizes,width: .Fill },
+                p,.Trap(.View(.Toggle(layer,true))))
+        }
+    }
+}
+
+fn options_example(mut v: ui.View<Msg>, demo: PopoverDemo, p: plasma.Palette) {
+    let m = p.metrics()
+    let heading = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    let label = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.muted)
+    let items = ["Workspace","Bookmarks","Shortcuts","Preferences"]
+    let dates = ["Today","Yesterday","Dec 21","Dec 18"]
+    let sizes = ["24 KB","16 KB","4 KB","12 KB"]
+    v.spacer("top",.Fill,.Fixed(m.gap))
+    v.col("sample",ui.Box { gap: m.stack }) { mut v =>
+        v.row("mode",ui.Box { align: .Center }) { mut v =>
+            v.text("name","FOCUS",heading)
+            v.describe_heading()
+            v.space()
+            plasma.choice(mut v,"behavior",["Nonmodal","Modal"],demo.modal,p,{ x => .Trap(.View(.Mode(x))) })
+        }
+        v.text_box("help",if demo.modal { "Tab stays inside. Escape returns to View options." }
+            else { "Tab out to dismiss, or press Escape to return." },.Fill,.Hug,hint)
+        plasma.rule(mut v,"divider",p)
+        v.row("head",ui.Box { align: .Center }) { mut v =>
+            v.text("name","RECENT FILES",heading)
+            v.describe_heading()
+            v.space()
+            if demo.dates { v.text_box("date","Modified",.Fixed(88.0),.Hug,hint) }
+            if demo.sizes { v.text_box("size","Size",.Fixed(48.0),.Hug,hint) }
+        }
+        for i in 0..4u64 {
+            v.row("file${i}",ui.Box { align: .Center,min_h: m.control }) { mut v =>
+                v.text("name",items[i],label)
+                v.space()
+                if demo.dates { v.text_box("date",dates[i],.Fixed(88.0),.Hug,hint) }
+                if demo.sizes { v.text_box("size",sizes[i],.Fixed(48.0),.Hug,hint) }
+            }
+        }
+        plasma.rule(mut v,"end",p)
+        v.row("controls",ui.Box { align: .Center }) { mut v =>
+            plasma.toggle(mut v,"lock","Lock options",plasma.ToggleSpec { pressed: demo.locked },p,.Trap(.View(.Lock)))
+            v.space()
+            plasma.button(mut v,"back","Back",.Quiet,p,.Trap(.View(.Back)))
+        }
+        v.text_box("code",if demo.modal { "Popover.new(…, .Modal)" } else { "Popover.new(…, .Nonmodal)" },.Fill,.Hug,mono)
+    }
+}
+
+fn filter_options(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    let pop = options(s.focus.view)
+    match pop.host(mut s.focus.gesture,s.root,scene,ev) {
+        .Pass => false
+        .Consume => true
+        .Request(r) => {
+            ui.dispatch_with(mut scene,mut s,.Trap(.View(.Columns(.Dismiss(r),.None))),draw,on)
+            true
+        }
+    }
+}
+
+/// Run after input. A real Tab departure must retain its new destination.
+pub fn settle_focus(mut s: State, mut scene: ui.Scene<Msg>) {
+    if !s.focus.view.active || s.root.overlay_count() == 0 { return }
+    if options(s.focus.view).departure(s.root,scene) is .Some(r) {
+        ui.dispatch_with(mut scene,mut s,.Trap(.View(.Columns(.Dismiss(r),.None))),draw,on)
+    }
+}

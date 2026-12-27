@@ -1,0 +1,89 @@
+namespace recovery
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let window = ui.Window.open(472.0,334.0,"Plasma UI · Recovery",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let _ = window.set_min_size(472.0,334.0)
+        let scene = ui.Scene.new<BoardMsg>(472.0,334.0)
+        let board = Board {}
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        scene.invalidate()
+        loop {
+            let kind = scene.step_host_with(board,mut window,board_draw)
+            if !(kind is .Idle) || window.has_pending_submit() {
+                let active = scene.wants_frame()
+                let _ = window.present(mut scene,kind,active)
+            }
+            if !window.poll_inputs_with(2000,mut events,mut scene,mut board,ui.OutlineText {},board_draw,board_on) { break }
+        }
+    }
+    0
+}
+
+pub struct Board {
+    scopes: plasma.FocusScopes = plasma.FocusScopes.new(ui.key("views"))
+    disabled: bool = false
+    replaced: bool = false
+    removed: [bool;4] = [false;4]
+}
+
+@derive(Copy)
+pub enum BoardMsg { Reset, Activate(u64) }
+
+priv fn name(b: Board, i: u64) -> str {
+    if i == 2 && b.replaced { return "review" }
+    ["inbox","projects","archive","later"][i].clone()
+}
+
+priv fn label(b: Board, i: u64) -> str {
+    if i == 2 && b.replaced { return "Remove Review" }
+    ["Remove Inbox","Disable Projects","Replace Archive","Remove Later"][i].clone()
+}
+
+priv fn order(b: Board) -> [plasma.FocusTarget;4] {
+    let targets = [plasma.FocusTarget { id: ui.Id.none() };4]
+    let next = 0u64
+    for i in 0..4u64 {
+        if b.removed[i] { continue }
+        targets[next] = plasma.FocusTarget { id: ui.key("recovery").child(name(b,i)), disabled: i == 1 && b.disabled }
+        next += 1
+    }
+    targets
+}
+
+pub fn board_on(mut b: Board, move msg: BoardMsg, move cmds: ui.Cmds<BoardMsg>) -> ui.Cmds<BoardMsg> {
+    match msg {
+        .Reset => b = Board {}
+        .Activate(i) => {
+            let before = order(b)
+            let focused = ui.key("recovery").child(name(b,i))
+            if i == 1 { b.disabled = true }
+            else if i == 2 && !b.replaced { b.replaced = true }
+            else { b.removed[i] = true }
+            let _ = b.scopes.repair(mut cmds,b.scopes.current(),focused,before,order(b))
+        }
+    }
+    move cmds
+}
+
+pub fn board_draw(b: Board, mut v: ui.View<BoardMsg>) {
+    let p = plasma.Palette {}
+    let base = v.style(ui.Style { bg: .Some(plasma.ink(p.background)) })
+    let title = plasma.type_style(mut v,p.tokens.type_scale.display,ui.FACE_SEMIBOLD,p.text)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    v.col("recovery",ui.Box { h: .Fill, pad: ui.Insets.all(24.0), gap: 10.0, style: base }) { mut v =>
+        v.text_box("title","Focus recovery",.Fill,.Fixed(24.0),title)
+        v.text_box("help","Tab between actions. Press Enter or Space to apply.",.Fill,.Fixed(20.0),hint)
+        plasma.button_with(mut v,"reset","Reset",plasma.ButtonSpec { width: .Fill },p,.Reset)
+        plasma.rule(mut v,"divider",p)
+        for i in 0..4u64 {
+            if !b.removed[i] {
+                plasma.button_with(mut v,name(b,i),label(b,i),plasma.ButtonSpec {
+                    width: .Fill, disabled: i == 1 && b.disabled
+                },p,.Activate(i))
+            }
+        }
+    }
+}

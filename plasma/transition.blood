@@ -1,0 +1,64 @@
+namespace plasma
+
+/// Full travel takes 125 ms for a small control or 250 ms for a panel.
+/// Reversals cover only the remaining distance along the same path.
+@derive(Copy, Eq)
+pub enum Timing { Control, Panel }
+
+/// A normalized geometry transition. The application owns the logical state
+/// and the clock. Only use value() for presentation, never for interaction.
+pub struct Transition {
+    priv track: ui.motion.Track
+    priv timing: Timing = .Control
+    priv position: f32 = 0.0
+    priv last: u64 = 0
+    priv due: u64 = 0
+}
+
+pub fn Transition.rest(open: bool) -> Transition {
+    let x = if open { 1.0f32 } else { 0.0f32 }
+    Transition { track: ui.motion.Track.rest(x), position: x }
+}
+
+/// Ease both endpoints. Sampling the same path backwards keeps reversals
+/// continuous in position without overshoot.
+pub fn Transition.value(t: Transition) -> f32 {
+    let x = t.position
+    x*x*(3.0-2.0*x)
+}
+
+/// End immediately at the supplied logical state, disarming any wakeup.
+pub fn Transition.cancel(mut t: Transition, open: bool) -> bool {
+    let old = t.position
+    t = Transition.rest(open)
+    old != t.position
+}
+
+/// Returns true when the displayed position changed. Forward the wakeup
+/// even when starting a transition returns false. Pass monotonic nanoseconds.
+pub fn Transition.advance(mut t: Transition, open: bool, timing: Timing, pref: ui.MotionPref, now_ns: u64) -> bool {
+    let target = if open { 1.0f32 } else { 0.0f32 }
+    let changed = t.track.target() != target
+    if !changed && t.due == 0 { return false }
+    if !(pref is .Full) { return t.cancel(open) }
+    let now = std.num.max<u64>(t.last,now_ns)
+    let redirect = changed || timing != t.timing
+    if !redirect && now < t.due { return false }
+    if redirect {
+        t.track.retarget(target,.Rate(if timing is .Control { 8.0 } else { 4.0 }),now)
+        t.timing = timing
+    }
+    let end = t.track.end_ns()
+    if now >= end { return t.cancel(open) }
+    let old = t.position
+    t.position = t.track.sample(now).x
+    t.last = now
+    // Cap polling at 60 Hz. Input and other deadlines may wake the host
+    // sooner. A delayed sample skips missed frames and never schedules a burst.
+    t.due = now + std.num.min<u64>(16_666_667,end-now)
+    old != t.position
+}
+
+pub fn Transition.wakeup(t: Transition) -> ui.Wakeup {
+    if t.due == 0 { .Idle } else { .At { deadline_ns: t.due } }
+}

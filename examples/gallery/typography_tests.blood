@@ -1,0 +1,67 @@
+namespace gallery.tests
+
+priv fn measured(text: str, spec: plasma.typeset.Spec) -> plasma.typeset.Metrics needs { plasma.typeset.Host } {
+    let .Some(m) = plasma.typeset.measure(text,spec) else { assert false; return plasma.typeset.Metrics {
+        width: 0.0, height: 0.0, baseline: 0.0, lines: 0, end: 0, truncated: false, missing: 0
+    } }
+    assert m.width <= spec.width && m.height >= m.baseline && m.baseline > 0.0
+    assert m.lines <= spec.lines && m.lines > 0
+    assert m.end <= text.len && m.truncated == (m.end < text.len)
+    m
+}
+
+test "text measurement handles fractional scale and fits complete paragraphs or returns no layout" {
+    provide { plasma.typeset.Host } {
+        let spec = plasma.typeset.Spec { width: 310.0, size: 20.0, color: 0xffffff }
+        for scale in [1.0f32,1.5,2.0] {
+            let style = plasma.typeset.Spec { scale, ..spec }
+            let small = measured("Shortcuts",style)
+            let big = measured("Shortcuts",plasma.typeset.Spec { size: 30.0, ..style })
+            assert !small.truncated && big.width > small.width && big.height > small.height
+            let multi = measured("One\nTwo\nThree",plasma.typeset.Spec { lines: 2, ..style })
+            assert multi.lines == 2 && multi.truncated && multi.end == 7
+            let short = measured("One\nTwo",style)
+            assert short.lines == 1 && short.end == 3 && short.height < multi.height
+        }
+        assert plasma.typeset.measure("",spec) is .None
+        assert plasma.typeset.measure("abc",plasma.typeset.Spec { width: 0.5, ..spec }) is .None
+        assert plasma.typeset.measure("abc",plasma.typeset.Spec { width: 0.0, ..spec }) is .None
+        assert plasma.typeset.measure("abc",plasma.typeset.Spec { width: 4097.0, ..spec }) is .None
+        assert plasma.typeset.measure("abc",plasma.typeset.Spec { scale: 0.0, ..spec }) is .None
+        assert plasma.typeset.measure("abc",plasma.typeset.Spec { lines: 0, ..spec }) is .None
+        assert plasma.typeset.measure("abc",plasma.typeset.Spec { lines: 33, ..spec }) is .None
+    }
+}
+
+test "line limits never cut through an accent, flag, emoji modifier or joined emoji" {
+    provide { plasma.typeset.Host } {
+        for text in ["éééééééééééé","🇵🇱🇵🇱🇵🇱🇵🇱🇵🇱🇵🇱","👍🏽👍🏽👍🏽👍🏽👍🏽👍🏽","👩‍💻👩‍💻👩‍💻👩‍💻👩‍💻👩‍💻"] {
+            let saw_partial = false
+            for width in [40.0f32,54.0,67.0,80.0,93.0,105.0] {
+                for lines in [1u32,2] {
+                    let m = measured(text,plasma.typeset.Spec { width, size: 20.0, color: 0xffffff, lines })
+                    let pos = 0u64
+                    while pos < m.end { pos = std.text.next_grapheme(text,pos) }
+                    assert pos == m.end
+                    if m.truncated && m.end > 0 { saw_partial = true }
+                }
+            }
+            assert saw_partial
+        }
+    }
+}
+
+test "typography controls keep editor contents and reset the preview independently" {
+    let s = gallery.State { page: 5, value: "Keep my value" }
+    s.update(.Typography)
+    s.update(.TextSize(2))
+    s.update(.TextSize(9))
+    s.update(.TextWrap)
+    assert s.typography.open && s.typography.index == 2 && !s.typography.two
+    s.update(.Reset)
+    assert s.typography.index == 0 && s.typography.two && s.value == "Keep my value"
+    s.update(.Page(7))
+    s.update(.Typography)
+    s.update(.TextWrap)
+    assert !s.typography.open && s.typography.two
+}

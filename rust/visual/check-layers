@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+echo "Private layer captures in $out"
+trap 'rm -f "$out/blood"' EXIT
+lock="$HOME/.cache/blood-heavy.lock"
+flock "$lock" visual/build-blood "$out/blood" layers
+flock "$lock" cargo build --offline --locked -p plasma-gallery
+flock "$lock" python3 visual/layers.py "$out/blood" target/debug/plasma-gallery "$out"

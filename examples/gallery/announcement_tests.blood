@@ -27,11 +27,12 @@ test "validation changes priority and clearing re-arms the same message" {
 test "a headless host drops changes without replay on the next observation" {
     provide { ui.WindowHost } {
         let window = ui.Window.headless(.Dark)
-        let a = plasma.Announcements.new()
+        let a = plasma.RootView.new(ui.key("headless"))
+        let owner = a.current()
         assert !announce(mut a,window,.Status,"Ready")
-        assert a.observe(.Status,"Ready") is .Silent
+        assert a.notify(owner,.Status,"Ready") is .Silent
         assert !announce(mut a,window,.Validation,"Required")
-        assert a.observe(.Validation,"Required") is .Silent
-        assert a.observe(.Status,"Corrected") is .Polite
+        assert a.notify(owner,.Validation,"Required") is .Silent
+        assert a.notify(owner,.Status,"Corrected") is .Polite
     }
 }

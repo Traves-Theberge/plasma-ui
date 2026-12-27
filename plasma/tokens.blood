@@ -1,0 +1,102 @@
+namespace plasma
+
+/// Logical points. The font face and alignment belong to the text's role.
+@derive(Copy)
+pub struct TypeScale {
+    caption: f32 = 11.0
+    body: f32 = 12.0
+    label: f32 = 13.0
+    title: f32 = 14.0
+    heading: f32 = 15.0
+    display: f32 = 16.0
+}
+
+// The single-line button's original 17 point line box at 12 pt body size.
+fn TypeScale.button_inset(scale: TypeScale, height: f32) -> f32 {
+    std.num.max<f32>(0.0,(height-scale.body-5.0)*0.5)
+}
+
+@derive(Copy)
+pub struct Spacing {
+    seam: f32 = 1.0
+    mini: f32 = 2.0
+    tight: f32 = 3.0
+    stack: f32 = 4.0
+    row: f32 = 5.0
+    related: f32 = 6.0
+    icon: f32 = 7.0
+    inline_gap: f32 = 8.0
+    inset: f32 = 9.0
+    group: f32 = 10.0
+    block: f32 = 12.0
+    panel: f32 = 16.0
+}
+
+@derive(Copy)
+pub struct Corners {
+    mark: f32 = 1.0
+    stripe: f32 = 2.0
+    row: f32 = 3.0
+    control: f32 = 4.0
+    panel: f32 = 5.0
+    code: f32 = 6.0
+    dialog: f32 = 8.0
+}
+
+@derive(Copy)
+pub struct Shadow {
+    blur: f32 = 0.0
+    dy: f32 = 0.0
+    alpha: f32 = 0.0
+}
+
+pub fn Shadow.apply(shadow: Shadow, style: ui.Style) -> ui.Style {
+    ui.Style { shadow_blur: shadow.blur, shadow_dy: shadow.dy, shadow_alpha: shadow.alpha, ..style }
+}
+
+@derive(Copy)
+pub struct Elevation {
+    card: Shadow = Shadow {}
+    dialog: Shadow = Shadow {}
+    scrim: f32 = 0.52
+}
+
+/// Colors still resolve against the current palette, including custom accents.
+@derive(Copy)
+pub struct Interaction {
+    stroke: f32 = 1.0
+    hover_mix: f32 = 0.06
+    selected_mix: f32 = 0.12
+    notice_mix: f32 = 0.07
+    disabled_text: Option<u32> = .None
+}
+
+pub struct Tokens {
+    type_scale: TypeScale = TypeScale {}
+    space: Spacing = Spacing {}
+    corners: Corners = Corners {}
+    elevation: Elevation = Elevation {}
+    interaction: Interaction = Interaction {}
+}
+
+/// Derive a palette for a subtree. Start with parent.tokens to inherit
+/// overrides from outer scopes. No global lookup, storage or subscriptions.
+pub fn Palette.with_tokens(p: Palette, tokens: Tokens) -> Palette {
+    Palette { tokens: tokens.clone(), ..p }
+}
+
+pub fn Palette.disabled_ink(p: Palette) -> u32 {
+    p.tokens.interaction.disabled_text ?? p.muted
+}
+
+pub fn Palette.selected_fill(p: Palette) -> ui.Color {
+    ui.Color.over_srgb(ink(p.surface),ink(p.accent),p.tokens.interaction.selected_mix)
+}
+
+pub fn Palette.notice_fill(p: Palette, color: u32) -> ui.Color {
+    ui.Color.over_srgb(ink(p.surface),ink(color),p.tokens.interaction.notice_mix)
+}
+
+pub fn Palette.filled_hover(p: Palette, fill: u32, fg: u32) -> ui.Color {
+    ui.Color.over_srgb(ink(fill),ink(fg),p.tokens.interaction.hover_mix)
+}

@@ -1,9 +1,10 @@
 namespace plasma
 
-@derive(Copy)
+@derive(Copy, Eq)
 pub enum Density { Regular, Compact }
 
 pub struct Palette {
+    tokens: Tokens = Tokens {}
     density: Density = .Regular
     focus: u32 = 0x00e5ff
     success: u32 = 0x91d7ba
@@ -72,25 +73,33 @@ pub fn button_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonS
     let fill = if spec.disabled { p.control } else { match spec.kind {
         .Primary => p.accent, .Danger => p.danger_fill, .Warning => p.warning, .Normal => p.control, .Quiet => p.surface
     } }
-    let fg = if spec.disabled { p.muted } else { match spec.kind {
+    let fg = if spec.disabled { p.disabled_ink() } else { match spec.kind {
         .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, _ => p.text
     } }
-    let h = if spec.height > 0.0 { std.num.max<f32>(24.0,spec.height) } else if p.density is .Compact { 24.0 } else { 27.0 }
+    let m = p.metrics()
+    let h = m.height(spec.height)
     let style = v.style(ui.Style {
-        bg: .Some(ink(fill)), color: .Some(ink(fg)), radius: 4.0,
-        border: .Some(ink(if spec.kind is .Normal && !spec.disabled { p.border } else { fill })), border_w: 1.0,
+        bg: .Some(ink(fill)), color: .Some(ink(fg)), radius: p.tokens.corners.control,
+        border: .Some(ink(if spec.kind is .Normal && !spec.disabled { p.border } else { fill })), border_w: p.tokens.interaction.stroke,
         pressed_border: .Some(ink(if spec.kind is .Normal || spec.kind is .Quiet { p.focus } else { fg })),
         hover_bg: .Some(if spec.disabled { ink(fill) } else if spec.kind is .Normal || spec.kind is .Quiet { ink(p.hover) }
-            else { ui.Color.over_srgb(ink(fill),ink(fg),0.06) }),
-        font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center), pad: ui.Insets.xy(9.0,(h-17.0)*0.5)
+            else { p.filled_hover(fill,fg) }),
+        font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+        pad: ui.Insets.xy(m.action_pad,p.tokens.type_scale.button_inset(h))
     })
     v.button_box(key,label,spec.width,.Fixed(h),style,move msg)
+    target_width(mut v,spec.width)
     if spec.disabled { v.describe(ui.DISABLED,"") }
 }
 
 /// Two-option convenience API for models that store a boolean.
 pub fn choice<Msg>(mut v: ui.View<Msg>, key: str, labels: [str;2], second: bool, p: Palette, pick: |bool| -> Msg) {
-    segments(mut v,key,labels,if second { 1 } else { 0 },p,{ i => pick(i == 1) })
+    let words = Labels {}
+    words.choice(mut v,key,labels,second,p,pick)
+}
+
+pub fn Labels.choice<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, labels: [str;2], second: bool, p: Palette, pick: |bool| -> Msg) {
+    words.segments(mut v,key,labels,if second { 1 } else { 0 },p,{ i => pick(i == 1) })
 }
 
 /// Focus this ID in response to a pick so arrows move selection and focus together.
@@ -98,39 +107,49 @@ pub fn segment_id(group: ui.Id, index: u64) -> ui.Id { group.child("opt${index}"
 
 /// Size to content. An out-of-range selection leaves all options unselected.
 pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], selected: u64, p: Palette, pick: |u64| -> Msg) {
+    let words = Labels {}
+    words.segments(mut v,key,labels,selected,p,pick)
+}
+
+pub fn Labels.segments<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, labels: [str], selected: u64, p: Palette, pick: |u64| -> Msg) {
     if labels.len() == 0 { return }
-    let rail = v.style(ui.Style { bg: .Some(ink(p.control)), pad: ui.Insets.all(2.0), radius: 5.0 })
-    let compact = p.density is .Compact
-    v.row(key,ui.Box { style: rail, w: .Hug, gap: 1.0 }) { mut v =>
+    let rail = v.style(ui.Style { bg: .Some(ink(p.control)), pad: ui.Insets.xy(p.tokens.space.mini,0.0), radius: p.tokens.corners.panel })
+    let m = p.metrics()
+    let pad = ui.Insets.xy(m.action_pad,p.tokens.type_scale.button_inset(m.control))
+    v.row(key,ui.Box { style: rail, w: .Hug, gap: p.tokens.space.seam }) { mut v =>
         for i in 0..labels.len() {
             let active = selected == i
             let fill = if active { p.hover } else { p.control }
             let st = v.style(ui.Style {
-                font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center),
-                pad: ui.Insets.xy(if compact { 7.0 } else { 10.0 }, if compact { 2.0 } else { 3.0 }), radius: 4.0,
-                bg: .Some(ink(fill)), border: .Some(ink(if active { p.outline } else { fill })), border_w: 1.0,
+                font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+                pad, radius: p.tokens.corners.control,
+                bg: .Some(ink(fill)), border: .Some(ink(if active { p.outline } else { fill })), border_w: p.tokens.interaction.stroke,
                 pressed_border: .Some(ink(p.focus)),
                 hover_bg: .Some(ink(p.hover)),
                 color: .Some(ink(if active { p.text } else { p.muted }))
             })
-            v.button_box("opt${i}",labels[i],.Hug,.Fixed(if compact { 21.0 } else { 23.0 }),st,pick(i))
-            v.describe(if active { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE },"${i+1} of ${labels.len()}")
+            v.button_box("opt${i}",labels[i],.Hug,.Fixed(m.control),st,pick(i))
+            target_width(mut v,.Hug)
+            v.describe(if active { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE },"${i+1} ${words.of} ${labels.len()}")
             if labels.len() > 1 {
-                v.on_key(.Left,ui.Mods {},pick(if i == 0 { labels.len()-1 } else { i-1 }))
-                v.on_key(.Right,ui.Mods {},pick(if i+1 == labels.len() { 0 } else { i+1 }))
+                let prev = if i == 0 { labels.len()-1 } else { i-1 }
+                let next = if i+1 == labels.len() { 0 } else { i+1 }
+                v.on_key(.Left,ui.Mods {},pick(if v.rtl() { next } else { prev }))
+                v.on_key(.Right,ui.Mods {},pick(if v.rtl() { prev } else { next }))
             }
         }
     }
 }
 
 pub fn field_style<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(ink(p.control)), color: .Some(ink(p.text)), pad: ui.Insets.xy(8.0,3.0),
-        font: ui.Font.sized(12.0,ui.FACE_REGULAR), radius: 4.0, border_w: 1.0, border: .Some(ink(p.outline)),
+    v.style(ui.Style { bg: .Some(ink(p.control)), color: .Some(ink(p.text)), pad: ui.Insets.xy(p.metrics().gap,p.metrics().row_pad),
+        font: ui.Font.sized(p.tokens.type_scale.body,ui.FACE_REGULAR), radius: p.tokens.corners.control,
+        border_w: p.tokens.interaction.stroke, border: .Some(ink(p.outline)),
         pressed_border: .Some(ink(p.focus)), caret_ink: .Some(ink(p.text)) })
 }
 
 pub fn setting<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, p: Palette, move msg: Msg) {
-    setting_row(mut v,key,label,"",checked,42.0,p,move msg)
+    setting_row(mut v,key,label,"",checked,0.0,p,move msg)
 }
 
 @derive(Copy)
@@ -153,30 +172,29 @@ pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, detail: str, s
     // The native button owns activation and semantics. Its decorative sibling
     // measures both lines at the actual available width, reserving the rail.
     let checked = spec.checked
-    let compact = p.density is .Compact
-    let min_h = if detail.len == 0 { 28.0f32 } else { 42.0f32 }
-    let height = std.num.max<f32>(min_h,if spec.height > 0.0 { spec.height } else if compact { 42.0 } else { 48.0 })
+    let m = p.metrics()
+    let height = m.height(spec.height,detail.len > 0)
     let action = v.style(ui.Style { bg: .Some(ink(p.surface)), color: .Some(ui.Color.clear()),
-        border: .Some(ui.Color.clear()), border_w: 1.0, pressed_border: .Some(ink(p.focus)),
-        hover_bg: .Some(ink(if spec.disabled { p.surface } else { p.control })), radius: 3.0 })
-    let label_ink = type_style(mut v,13.0,ui.FACE_MEDIUM,if spec.disabled { p.muted } else { p.text })
-    let secondary = type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+        border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke, pressed_border: .Some(ink(p.focus)),
+        hover_bg: .Some(ink(if spec.disabled { p.surface } else { p.control })), radius: p.tokens.corners.row })
+    let label_ink = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,if spec.disabled { p.disabled_ink() } else { p.text })
+    let secondary = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
     v.stack(key,ui.Box {}) { mut v =>
         v.button_box("control",label,.Fill,.Fill,action,move msg)
         v.describe_switch(checked)
         v.describe(if spec.disabled { ui.DISABLED } else { 0u8 },detail)
-        let pad = if compact { 2.0f32 } else { 3.0f32 }
-        v.col("copy",ui.Box { min_h: height, gap: 1.0, justify: .Center,
-            pad: ui.Insets { top: pad, bottom: pad, left: 5.0, right: 44.0 } }) { mut v =>
+        let pad = m.row_pad
+        v.col("copy",ui.Box { min_h: height, gap: p.tokens.space.seam, justify: .Center,
+            pad: ui.Insets { top: pad, bottom: pad, left: p.tokens.space.row, right: 30.0+p.tokens.space.row+p.tokens.space.inset } }) { mut v =>
             v.decorative()
             v.text_box("label",label,.Fill,.Hug,label_ink)
             if detail.len > 0 { v.text_box("detail",detail,.Fill,.Hug,secondary) }
         }
-        v.row("indicator",ui.Box { h: .Fill, align: .Center, pad: ui.Insets { right: 5.0 } }) { mut v =>
+        v.row("indicator",ui.Box { h: .Fill, align: .Center, pad: ui.Insets { right: p.tokens.space.row } }) { mut v =>
             v.decorative()
             v.space()
             let rail = v.style(ui.Style { corners: .Capsule,
-                bg: .Some(ink(if checked { if spec.disabled { p.muted } else { p.accent } } else { p.track })) })
+                bg: .Some(ink(if checked { if spec.disabled { p.disabled_ink() } else { p.accent } } else { p.track })) })
             let knob = v.style(ui.Style { corners: .Circle, bg: .Some(ink(if checked { p.active_thumb } else { p.thumb })) })
             v.row("rail",ui.Box { w: .Fixed(30.0), h: .Fixed(18.0), style: rail,
                 pad: ui.Insets.all(2.0), align: .Center }) { mut v =>
@@ -187,10 +205,10 @@ pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, detail: str, s
     }
 }
 
-pub fn status<Msg>(mut v: ui.View<Msg>, key: str, label: str, color: u32) {
+pub fn status<Msg>(mut v: ui.View<Msg>, key: str, label: str, color: u32, p: Palette = Palette {}) {
     let dot = v.style(ui.Style { bg: .Some(ink(color)), corners: .Circle })
-    let text = type_style(mut v,12.0,ui.FACE_MEDIUM,color)
-    v.row(key,ui.Box { w: .Hug, align: .Center, gap: 7.0 }) { mut v =>
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,color)
+    v.row(key,ui.Box { w: .Hug, align: .Center, gap: p.tokens.space.icon }) { mut v =>
         v.rect("dot",ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: dot })
         v.decorative()
         v.text("label",label,text)
@@ -207,30 +225,45 @@ pub struct CheckboxSpec {
 }
 
 pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, p: Palette, move msg: Msg) {
-    checkbox_with(mut v,key,label,CheckboxSpec { state: if checked { .Checked } else { .Unchecked } },p,move msg)
+    let words = Labels {}
+    words.checkbox(mut v,key,label,checked,p,move msg)
+}
+
+pub fn Labels.checkbox<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label: str, checked: bool, p: Palette, move msg: Msg) {
+    words.checkbox_with(mut v,key,label,CheckboxSpec { state: if checked { .Checked } else { .Unchecked } },p,move msg)
 }
 
 /// The caller decides the next state on activation, including how to resolve Mixed.
 pub fn checkbox_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: CheckboxSpec, p: Palette, move msg: Msg) {
+    let words = Labels {}
+    words.checkbox_with(mut v,key,label,spec,p,move msg)
+}
+
+pub fn Labels.checkbox_with<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label: str, spec: CheckboxSpec, p: Palette, move msg: Msg) {
     let checked = spec.state is .Checked
     let active = !(spec.state is .Unchecked)
-    let fill = if spec.disabled { p.muted } else { p.accent }
-    let action = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ink(if spec.disabled { p.muted } else { p.text })),
-        border: .Some(ui.Color.clear()), border_w: 1.0, pressed_border: .Some(ink(p.focus)), radius: 4.0,
-        font: ui.Font.sized(13.0,ui.FACE_MEDIUM), pad: ui.Insets { left: 29.0, top: 4.0 } })
+    let fill = if spec.disabled { p.disabled_ink() } else { p.accent }
+    let m = p.metrics()
+    let text = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,if spec.disabled { p.disabled_ink() } else { p.text })
+    let action = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()),
+        border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke, pressed_border: .Some(ink(p.focus)), radius: p.tokens.corners.control,
+        font: ui.Font.sized(0.0,0u8), pad: ui.Insets.zero() })
     let mark = v.style(ui.Style { bg: .Some(ink(if active { fill } else { p.background })),
-        radius: 4.0, border_w: 1.0, border: .Some(ink(if active { fill } else { p.muted })) })
-    v.stack(key,ui.Box { h: .Fixed(28.0) }) { mut v =>
+        radius: p.tokens.corners.control, border_w: p.tokens.interaction.stroke, border: .Some(ink(if active { fill } else { p.muted })) })
+    v.stack(key,ui.Box {}) { mut v =>
         v.button_box("control",label,.Fill,.Fill,action,move msg)
         // Blood 0.0.24's kit uses Switch with the value "mixed". There is
         // no checkbox role or mixed flag. Spell out the off state for speak().
         v.describe_switch(checked)
         v.describe(if spec.disabled { ui.DISABLED } else { 0u8 },match spec.state {
             .Checked => ""
-            .Unchecked => "unchecked"
+            .Unchecked => words.unchecked.clone()
             .Mixed => "mixed"
         })
-        v.row("indicator",ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 5.0 } }) { mut v =>
+        // The full label remains on the button. The decorative row determines
+        // the actual wrapped height, including the clickable space on each line.
+        v.row("indicator",ui.Box { min_h: m.control, gap: m.gap, align: .Center,
+            pad: ui.Insets.xy(p.tokens.space.row,m.row_pad) }) { mut v =>
             v.decorative()
             v.row("box",ui.Box { w: .Fixed(16.0),h: .Fixed(16.0),style: mark,align: .Center,justify: .Center }) { mut v =>
                 if checked {
@@ -240,10 +273,11 @@ pub fn checkbox_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: Check
                         c.line(ui.canvas.Pt.new(4.5,9.0),ui.canvas.Pt.new(10.5,3.0),pen)
                     }
                 } else if spec.state is .Mixed {
-                    let dash = v.style(ui.Style { bg: .Some(ink(p.active_thumb)), radius: 1.0 })
+                    let dash = v.style(ui.Style { bg: .Some(ink(p.active_thumb)), radius: p.tokens.corners.mark })
                     v.rect("dash",ui.Box { w: .Fixed(10.0), h: .Fixed(2.0), style: dash })
                 }
             }
+            v.text_box("label",label,.Fill,.Hug,text)
         }
     }
 }

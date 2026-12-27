@@ -1,0 +1,166 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum DismissReason { Outside, FocusOutside, Escape, Close }
+
+/// One active surface. Managed layers already have a unique FocusScope.
+/// On the base plane supply a fresh nonzero instance on every open.
+@derive(Copy, Eq)
+pub struct DismissableLayer {
+    owner: FocusScope
+    panel: ui.Id
+    instance: u64 = 0
+    outside: bool = true
+    escape: bool = true
+    focus_outside: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct DismissRequest {
+    layer: DismissableLayer
+    reason: DismissReason
+}
+
+/// Pass goes through normal Blood routing. Consume and Request both stop
+/// routing, including when the application vetoes a Request.
+@derive(Copy, Eq)
+pub enum DismissRoute { Pass, Consume, Request(DismissRequest) }
+
+pub fn DismissableLayer.live(layer: DismissableLayer, root: RootView) -> bool {
+    root.owns(layer.owner) && !layer.panel.is_none() && (root.depth() > 0 || layer.instance != 0)
+}
+
+/// Recheck the current policy and lifetime in the message handler. The
+/// caller may decline the request without changing focus or popping a scope.
+pub fn DismissableLayer.accepts(layer: DismissableLayer, root: RootView, request: DismissRequest) -> bool {
+    if request.layer != layer || !layer.live(root) { return false }
+    match request.reason {
+        .Outside => layer.outside
+        .FocusOutside => layer.focus_outside
+        .Escape => layer.escape
+        .Close => true
+    }
+}
+
+priv fn in_branch(id: ui.Id, panel: ui.Id, branches: [ui.Id]) -> bool {
+    if id == panel { return true }
+    for branch in branches { if branch == id { return true } }
+    false
+}
+
+/// Call on a committed focus transition. An empty focus on window blur or
+/// a removed control is not a move into another surface.
+pub fn DismissableLayer.focus<Msg>(layer: DismissableLayer, root: RootView, scene: ui.Scene<Msg>,
+    branches: [ui.Id]) -> Option<DismissRequest> {
+    if !layer.focus_outside || !layer.live(root) || scene.rect_of(layer.panel) is .None { return .None }
+    let id = scene.focused()
+    if id.is_none() { return .None }
+    let .Some(i) = scene.slab.v.decl.find(id) else { return .None }
+    if contains_focus(scene,layer.panel,branches,i) { return .None }
+    .Some(DismissRequest { layer, reason: .FocusOutside })
+}
+
+// Consult the presented focus ancestry before a departing panel is removed.
+fn contains_focus<Msg>(scene: ui.Scene<Msg>, panel: ui.Id, branches: [ui.Id], i: u32) -> bool {
+    let at = i
+    while at != ui.NO_NODE {
+        if in_branch(scene.slab.v.decl.id[at.to_u64()],panel,branches) { return true }
+        at = scene.slab.v.decl.parent[at.to_u64()]
+    }
+    false
+}
+
+@derive(Copy)
+priv struct OutsidePress {
+    layer: DismissableLayer
+    x: f32
+    y: f32
+    valid: bool
+}
+
+/// Keep one per window. No interactive scrim, extra Tab stop or focus change.
+pub struct DismissGesture {
+    priv press: Option<OutsidePress> = .None
+}
+
+pub fn DismissGesture.new() -> DismissGesture { DismissGesture {} }
+pub fn DismissGesture.cancel(mut g: DismissGesture) { g.press = .None }
+pub fn DismissGesture.active(g: DismissGesture) -> bool { g.press is .Some(_) }
+
+priv fn outside_panel<Msg>(scene: ui.Scene<Msg>, rect: ui.Rect, branches: [ui.Id], x: f32, y: f32, trigger: ui.Id) -> bool {
+    if rect.contains(x,y) { return false }
+    if !trigger.is_none() && scene.rect_of(trigger) is .Some(t) && t.contains(x,y) { return false }
+    for branch in branches {
+        if scene.rect_of(branch) is .Some(r) && r.contains(x,y) { return false }
+    }
+    true
+}
+
+priv fn inside_window<Msg>(scene: ui.Scene<Msg>, x: f32, y: f32) -> bool {
+    let size = scene.vp()
+    ui.Rect.new(0.0,0.0,size.w,size.h).contains(x,y)
+}
+
+/// Filter primary pointer gestures before normal dispatch. Allow four
+/// logical points of jitter. Returning over the start cannot undo a drag.
+pub fn DismissGesture.route<Msg>(mut g: DismissGesture, layer: DismissableLayer, root: RootView,
+    scene: ui.Scene<Msg>, input: ui.Input, branches: [ui.Id], trigger: ui.Id = ui.Id.none()) -> DismissRoute {
+    if input is .Cancel | .Resize { g.cancel(); return .Pass }
+    if !layer.live(root) { g.cancel(); return .Pass }
+    if input is .Down { x,y } {
+        g.cancel()
+        let .Some(r) = scene.rect_of(layer.panel) else { return .Consume }
+        if !r.contains(r.x,r.y) || !inside_window(scene,x,y) { return .Consume }
+        if !outside_panel(scene,r,branches,x,y,trigger) { return .Pass }
+        g.press = .Some(OutsidePress { layer,x,y,valid: layer.outside })
+        return .Consume
+    }
+    let .Some(press) = g.press else { return .Pass }
+    let (x,y) = match input {
+        .Move { x,y } | .Up { x,y } => (x,y)
+        _ => return .Pass
+    }
+    let dx = x-press.x
+    let dy = y-press.y
+    let valid = press.valid && press.layer == layer && dx*dx+dy*dy <= 16.0 && inside_window(scene,x,y)
+    if valid {
+        if scene.rect_of(layer.panel) is .Some(r) {
+            valid = r.contains(r.x,r.y) && outside_panel(scene,r,branches,x,y,trigger)
+        } else { valid = false }
+    }
+    if input is .Move {
+        g.press = .Some(OutsidePress { valid, ..press })
+        return .Consume
+    }
+    g.cancel()
+    if valid { .Request(DismissRequest { layer,reason: .Outside }) } else { .Consume }
+}
+
+/// Polled events are in logical window coordinates. Forward all unrelated
+/// events, including IME data and child keyboard shortcuts, unchanged.
+pub fn DismissGesture.host<Msg>(mut g: DismissGesture, layer: DismissableLayer, root: RootView,
+    scene: ui.Scene<Msg>, ev: ui.engine.HostEvent, branches: [ui.Id], trigger: ui.Id = ui.Id.none()) -> DismissRoute {
+    if ev.kind == ui.engine.EV_BLUR || ev.kind == ui.engine.EV_RESIZE || ev.kind == ui.engine.EV_QUIT {
+        g.cancel()
+        return .Pass
+    }
+    // A held Escape must not dismiss the newly revealed parent.
+    let plain = ui.Mods {}
+    if ev.kind == ui.engine.EV_KEY && (ev.mods & ui.engine.MOD_REPEAT) != 0u32 &&
+        ui.engine.mac_key(ev.a) is .Escape && ui.engine.mac_mods(ev.mods) == plain &&
+        layer.live(root) { return .Consume }
+    if ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
+        if !(ui.engine.button_from_mods(ev.mods) is .Left) { return .Pass }
+    } else if ev.kind != ui.engine.EV_MOVE || !g.active() { return .Pass }
+    let .Some(input) = ev.input(0.0,0.0) else { return .Pass }
+    g.route(layer,root,scene,input,branches,trigger)
+}
+
+/// A managed Portal's panel uses the active lifetime as its parent ID.
+pub fn DismissableLayer.modal(owner: FocusScope) -> DismissableLayer {
+    DismissableLayer { owner, panel: owner.id().child("panel") }
+}
+
+pub fn DismissableLayer.request(layer: DismissableLayer, reason: DismissReason) -> DismissRequest {
+    DismissRequest { layer,reason }
+}

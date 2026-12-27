@@ -1,0 +1,80 @@
+namespace glyphs
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let window = ui.Window.open(472.0,334.0,"Plasma UI · Parity",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let _ = window.set_min_size(472.0,334.0)
+        let scene = ui.Scene.new<Msg>(472.0,334.0)
+        let board = Board {}
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        scene.invalidate()
+        loop {
+            let kind = scene.step_host_with(board,mut window,board_draw)
+            if !(kind is .Idle) || window.has_pending_submit() {
+                let active = scene.wants_frame()
+                let _ = window.present(mut scene,kind,active)
+            }
+            if !window.poll_inputs_with(2000,mut events,mut scene,mut board,ui.OutlineText {},board_draw,board_on) { break }
+        }
+    }
+    0
+}
+
+pub struct Board {
+    root: plasma.RootView = plasma.RootView.new(ui.key("window"))
+    light: bool = false
+    pinned: bool = false
+}
+@derive(Copy)
+pub enum Msg { Change, Child, Reset, Pin }
+pub fn board_on(mut b: Board, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Change => {
+            let beat = plasma.Interval.new()
+            beat.start(0,10)
+            if beat.poll(35) { b.light = !b.light }
+        }
+        .Child => ()
+        .Pin => b.pinned = !b.pinned
+        .Reset => b.light = false
+    }
+    move cmds
+}
+
+pub fn board_draw(b: Board, mut v: ui.View<Msg>) {
+    let p = if b.light { plasma.Palette.light() } else { plasma.Palette {} }
+    let host = ui.key("stack")
+    let stack = v.open_stack("stack",ui.Box.fill())
+    defer v.end(move stack)
+    let base = v.style(ui.Style { bg: .Some(plasma.ink(p.background)) })
+    v.col("board",ui.Box { h: .Fill, pad: ui.Insets.all(16.0), gap: 12.0, style: base }) { mut v =>
+        let trigger = plasma.slot(mut v,"",false) { mut v =>
+            plasma.button_with(mut v,"theme","Theme",plasma.ButtonSpec { kind: .Primary, width: .Fixed(104.0) },p,.Child)
+        }
+        let _ = trigger.map_click(mut v) { _child => Msg.Change }
+        v.row("icons",ui.Box { h: .Fixed(16.0), gap: 12.0 }) { mut v =>
+            for i in 0..16u64 {
+                v.col_ix(i,ui.Box { w: .Fixed(16.0) }) { mut v => icon(mut v,i,p.accent) }
+            }
+        }
+        v.row("status",ui.Box { h: .Fixed(20.0), align: .Center }) { mut v =>
+            plasma.status(mut v,"state","Connected",p.success,p)
+        }
+        v.col("ready",ui.Box { h: .Fixed(56.0) }) { mut v =>
+            plasma.notice(mut v,"success","Connected","The keyboard is ready.",.Success,p)
+        }
+        v.col("paused",ui.Box { h: .Fixed(56.0) }) { mut v =>
+            plasma.notice(mut v,"warning","Paused","Input is temporarily paused.",.Warning,p)
+        }
+        plasma.notice(mut v,"error","Disconnected","Check the device connection.",.Error,p)
+    }
+    let note = plasma.Portal { host, origin: host.child("board").child("theme"), owner: b.root.current() }
+    let _ = note.render(mut v,b.root,"reset",plasma.PortalLayout { align: .End, justify: .Start, pad: ui.Insets.all(16.0) }) { mut v =>
+        plasma.button_with(mut v,"restore","Reset",plasma.ButtonSpec { width: .Fixed(104.0) },p,.Reset)
+    }
+    let _ = note.render(mut v,b.root,"pin",plasma.PortalLayout { align: .End, justify: .Start, pad: ui.Insets { right: 132.0, top: 16.0 } }) { mut v =>
+        plasma.toggle(mut v,"pin","Pin",plasma.ToggleSpec { pressed: b.pinned, width: .Fixed(88.0) },p,.Pin,"Pin device")
+    }
+}

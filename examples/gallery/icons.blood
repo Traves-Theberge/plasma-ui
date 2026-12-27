@@ -93,6 +93,14 @@ fn icon(mut v: ui.View<Msg>, kind: u64, color: u32) {
                 }
                 line(mut c,5.0,10.5,11.0,10.5,color)
             }
+            14 => {
+                for i in 0..3u32 {
+                    let x = 3.0+i.to_f32()*5.0
+                    let y = if i == 1 { 5.0f32 } else { 10.0f32 }
+                    line(mut c,x,2.0,x,14.0,color)
+                    line(mut c,x-1.5,y,x+1.5,y,color)
+                }
+            }
             _ => {
                 for i in 0..2u32 {
                     let x = 2.0 + i.to_f32()*6.0

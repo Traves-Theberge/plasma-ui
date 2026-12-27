@@ -3,23 +3,23 @@ namespace gallery
 test "sample deadlines stay asleep until due and disappear when the session stops" {
     let s = State { page: OVERLAY }
     let timer = DemoClock {}
-    assert !timer.advance(mut s,1) && timer.wait_ms(1) == IDLE_MS
+    assert !timer.advance(mut s,1) && timer.interval.wakeup().wait_ms(1,IDLE_MS) == IDLE_MS
     s.update(.ToggleDemo)
-    assert !timer.advance(mut s,100) && timer.wait_ms(100) == 450
-    assert !timer.advance(mut s,99+SAMPLE_NS) && timer.wait_ms(99+SAMPLE_NS) == 1
+    assert !timer.advance(mut s,100) && timer.interval.wakeup().wait_ms(100,IDLE_MS) == 450
+    assert !timer.advance(mut s,99+SAMPLE_NS) && timer.interval.wakeup().wait_ms(99+SAMPLE_NS,IDLE_MS) == 1
     assert timer.advance(mut s,100+SAMPLE_NS) && s.ticks == 1
     assert !timer.advance(mut s,100+SAMPLE_NS)
     assert timer.advance(mut s,100+5*SAMPLE_NS) && s.ticks == 2
-    assert timer.wait_ms(100+5*SAMPLE_NS) == 450
+    assert timer.interval.wakeup().wait_ms(100+5*SAMPLE_NS,IDLE_MS) == 450
     s.update(.ToggleDemo)
     s.update(.ToggleDemo)
     assert !timer.advance(mut s,100+9*SAMPLE_NS) && s.ticks == 0
     s.update(.Page(0))
-    assert !timer.advance(mut s,100+12*SAMPLE_NS) && timer.wait_ms(1) == IDLE_MS
+    assert !timer.advance(mut s,100+12*SAMPLE_NS) && timer.interval.wakeup().wait_ms(1,IDLE_MS) == IDLE_MS
 }
 
 test "static pages never request another frame after their initial layout" {
-    for page in [0u64,OVERLAY,FOCUS,MANAGEMENT,KEYBOARD] {
+    for page in [0u64,OVERLAY,FOCUS,MANAGEMENT,KEYBOARD,SLIDER] {
         let s = State { page }
         let w = ui.Scene.new<Msg>(820.0,486.0)
         let sh = ui.FakeShell {}

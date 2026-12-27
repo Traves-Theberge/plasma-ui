@@ -1,0 +1,11 @@
+revision,phase,seconds,rss_kib,cpu_pct,wakes,timeouts,presents,failed
+before,idle,3.0016,234180,0.00796,2,2,0,0
+before,dark_nested,3.0002,236080,0.03501,1,1,0,0
+before,dark_return,3.00021,236088,0.04206,1,1,0,0
+before,light_nested,3.0022,236120,0.0196,1,1,0,0
+before,light_return,3.00217,236124,0.01748,1,1,0,0
+after,idle,3.00023,234224,0.00765,2,2,0,0
+after,dark_nested,3.00317,236124,0.03558,1,1,0,0
+after,dark_return,3.00093,236136,0.03583,1,1,0,0
+after,light_nested,3.00023,236168,0.01753,1,1,0,0
+after,light_return,3.00024,236168,0.02223,1,1,0,0

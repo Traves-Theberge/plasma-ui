@@ -1,0 +1,8 @@
+2s idle CPU seconds 0.02 redraws 0
+Render samples 45 allocation counts after warmup [(33, 1)]
+Toggle pair / radio group / portal allocations 45 [(11, 24, 5), (14, 24, 5)]
+Scene nodes [{'role': 'Window'}, {'role': 'Button', 'on_action': ['Click', 'Focus'], 'label': 'Theme'}, {'role': 'Splitter', 'orientation': 'Vertical'}, {'role': 'Image', 'label': 'Connected'}, {'role': 'Splitter', 'orientation': 'Horizontal'}, {'role': 'Button', 'on_action': ['Click', 'Focus'], 'label': 'Density'}, {'role': 'Button', 'on_action': ['Click', 'Focus'], 'label': 'Pin device', 'toggled': 'True'}, {'role': 'Button', 'label': 'Locked', 'toggled': 'True'}, {'role': 'RadioGroup', 'label': 'Source'}, {'role': 'RadioButton', 'on_action': ['Click', 'Focus'], 'label': 'Keyboard', 'toggled': 'True'}, {'role': 'RadioButton', 'label': 'Unavailable', 'toggled': 'False'}, {'role': 'RadioButton', 'on_action': ['Click', 'Focus'], 'label': 'Gamepad', 'toggled': 'False'}, {'role': 'Button', 'on_action': ['Click', 'Focus'], 'label': 'Reset'}]
+Stable Pin device name with both toggle states passed
+Detached control is last in window reading order
+Native sizes, separator strokes, forward/reverse traversal and six theme-density combinations passed
+Toggle, radio group traversal, disabled skip and detached Reset passed

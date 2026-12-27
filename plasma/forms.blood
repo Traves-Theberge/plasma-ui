@@ -8,7 +8,7 @@ pub fn Palette.tone(p: Palette, tone: Tone) -> u32 {
 }
 
 pub fn card_style<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
-    v.style(ui.Style { bg: .Some(ink(p.surface)), radius: 5.0 })
+    v.style(p.tokens.elevation.card.apply(ui.Style { bg: .Some(ink(p.surface)), radius: p.tokens.corners.panel }))
 }
 
 pub enum FieldNote { None, Help(str), Error(str) }
@@ -18,7 +18,7 @@ pub enum FieldNote { None, Help(str), Error(str) }
 // of the label at the end of the declaration buffer (ui/view.blood).
 // Share the note's UTF-8 bytes with that span, keeping the editable value and
 // placeholder independent. Only extend the immediately preceding field.
-priv fn field_note<Msg>(mut v: ui.View<Msg>, error: bool, text: str, style: ui.StyleId) {
+priv fn field_note<Msg>(mut v: ui.View<Msg>, error: bool, prefix: str, text: str, style: ui.StyleId) {
     if text.len == 0 { return }
     let n = v.decl.marks.len()
     if n > 0 && v.decl.marks[n-1].node.to_u64()+1 == v.decl.len() {
@@ -27,18 +27,18 @@ priv fn field_note<Msg>(mut v: ui.View<Msg>, error: bool, text: str, style: ui.S
                 if len > 0 { std.buf.push_str(mut v.decl.bytes.items,", ") }
                 if error {
                     // Append directly to the prefix instead of allocating a formatted str.
-                    v.text("error","Error: ",style)
+                    v.text_box("error",prefix,.Fill,.Hug,style)
                     std.buf.push_str(mut v.decl.bytes.items,text)
                     v.decl.text_len[v.decl.len()-1] += text.len.to_u32()
-                } else { v.text("help",text,style) }
+                } else { v.text_box("help",text,.Fill,.Hug,style) }
                 v.decl.marks[n-1].field_label = .Some((at,v.decl.bytes.len().to_u32()-at))
                 return
             }
         }
     }
     // Preserve the visible cue even if a later SDK changes its declaration layout.
-    if error { v.text("error","Error: ${text}",style) }
-    else { v.text("help",text,style) }
+    if error { v.text_box("error","${prefix}${text}",.Fill,.Hug,style) }
+    else { v.text_box("help",text,.Fill,.Hug,style) }
 }
 
 /// The label names the editor even when the value is empty. A non-empty error
@@ -46,16 +46,23 @@ priv fn field_note<Msg>(mut v: ui.View<Msg>, error: bool, text: str, style: ui.S
 @inline
 pub fn field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, note: FieldNote,
     p: Palette, send: |move str| -> Msg) {
-    let name = type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
-    let hint = type_style(mut v,12.0,ui.FACE_REGULAR,if note is .Error { p.error } else { p.muted })
+    let words = Labels {}
+    words.field(mut v,key,label,value,note,p,send)
+}
+
+@inline
+pub fn Labels.field<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label: str, value: str, note: FieldNote,
+    p: Palette, send: |move str| -> Msg) {
+    let name = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let hint = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,if note is .Error { p.error } else { p.muted })
     let style = field_style(mut v,p)
-    v.col(key,ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-        v.text("label",label,name)
-        v.field("input",label,value,ui.FieldSpec { style, h: .Fixed(if p.density is .Compact { 26.0 } else { 30.0 }) },
+    v.col(key,ui.Box { w: .Fill, gap: p.metrics().stack }) { mut v =>
+        v.text_box("label",label,.Fill,.Hug,name)
+        v.field("input",label,value,ui.FieldSpec { style, h: .Fixed(p.metrics().control) },
             { move text => send(move text) })
         match note {
-            .Error(error) => field_note(mut v,true,error,hint)
-            .Help(help) => field_note(mut v,false,help,hint)
+            .Error(error) => field_note(mut v,true,words.error_prefix,error,hint)
+            .Help(help) => field_note(mut v,false,words.error_prefix,help,hint)
             .None => ()
         }
     }
@@ -64,17 +71,18 @@ pub fn field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, note: F
 /// An inline notice. The host decides whether to announce dynamic changes.
 pub fn notice<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, tone: Tone, p: Palette) {
     let color = p.tone(tone)
-    let heading = type_style(mut v,13.0,ui.FACE_SEMIBOLD,color)
-    let body = type_style(mut v,12.0,ui.FACE_REGULAR,p.text)
-    let box = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(ink(p.surface),ink(color),0.07)), radius: 4.0 })
-    let line = v.style(ui.Style { bg: .Some(ink(color)), radius: 2.0 })
-    v.row(key,ui.Box { gap: 10.0, style: box, pad: ui.Insets.all(if p.density is .Compact { 6.0 } else { 9.0 }) }) { mut v =>
+    let heading = type_style(mut v,p.tokens.type_scale.label,ui.FACE_SEMIBOLD,color)
+    let body = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+    let box = v.style(ui.Style { bg: .Some(p.notice_fill(color)), radius: p.tokens.corners.control })
+    let line = v.style(ui.Style { bg: .Some(ink(color)), radius: p.tokens.corners.stripe })
+    v.row(key,ui.Box { gap: p.tokens.space.group, style: box,
+        pad: ui.Insets.all(p.metrics().inset) }) { mut v =>
         v.rect("stripe",ui.Box { style: line, w: .Fixed(3.0), h: .Fixed(if detail.len == 0 { 18.0 } else { 36.0 }) })
         v.decorative()
-        v.col("copy",ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-            v.text("title",title,heading)
+        v.col("copy",ui.Box { w: .Fill, gap: p.tokens.space.tight }) { mut v =>
+            v.text_box("title",title,.Fill,.Hug,heading)
             v.describe_heading()
-            if detail.len > 0 { v.text("detail",detail,body) }
+            if detail.len > 0 { v.text_box("detail",detail,.Fill,.Hug,body) }
         }
     }
 }
@@ -83,22 +91,28 @@ pub fn notice<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, tone:
 /// separately so discovery and device identity remain in the application.
 pub fn picker<Msg>(mut v: ui.View<Msg>, key: str, label: str, current: str, index: u64, count: u64,
     p: Palette, pick: |u64| -> Msg) {
+    let words = Labels {}
+    words.picker(mut v,key,label,current,index,count,p,pick)
+}
+
+pub fn Labels.picker<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label: str, current: str, index: u64, count: u64,
+    p: Palette, pick: |u64| -> Msg) {
     let valid = index < count
-    let title = type_style(mut v,12.0,ui.FACE_MEDIUM,p.muted)
-    let value = type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
+    let title = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.muted)
+    let value = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
     let spec = ButtonSpec { disabled: count < 2 }
-    v.row(key,ui.Box { gap: 6.0, align: .Center }) { mut v =>
-        v.col("selected",ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-            v.text("label",if valid { "${label}   ${index+1} of ${count}" } else { label.clone() },title)
+    v.row(key,ui.Box { gap: p.tokens.space.related, align: .Center }) { mut v =>
+        v.col("selected",ui.Box { w: .Fill, gap: p.metrics().stack }) { mut v =>
+            v.text("label",if valid { "${label}   ${index+1} ${words.of} ${count}" } else { label.clone() },title)
             if valid { v.text_box("value",current,.Fill,.Hug,value) }
-            else { v.text("value",if count == 0 { "None available" } else { "Selection unavailable" },value) }
+            else { v.text("value",if count == 0 { words.none.clone() } else { words.unavailable.clone() },value) }
         }
         if valid {
             let prev = if index == 0 { count-1 } else { index-1 }
             let next = if index+1 < count { index+1 } else { 0u64 }
-            button_with(mut v,"prev","Previous",spec,p,pick(prev))
+            button_with(mut v,"prev",words.previous,spec,p,pick(prev))
             v.describe(0u8,label)
-            button_with(mut v,"next","Next",spec,p,pick(next))
+            button_with(mut v,"next",words.next,spec,p,pick(next))
             v.describe(0u8,label)
         }
     }
@@ -108,9 +122,15 @@ pub fn picker<Msg>(mut v: ui.View<Msg>, key: str, label: str, current: str, inde
 /// visible, including when a device is unavailable.
 pub fn actions<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonSpec, p: Palette,
     move cancel: Msg, move confirm: Msg) {
-    v.row(key,ui.Box { gap: 8.0, align: .Center }) { mut v =>
+    let words = Labels {}
+    words.actions(mut v,key,label,spec,p,move cancel,move confirm)
+}
+
+pub fn Labels.actions<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label: str, spec: ButtonSpec, p: Palette,
+    move cancel: Msg, move confirm: Msg) {
+    v.row(key,ui.Box { gap: p.metrics().gap, align: .Center }) { mut v =>
         v.space()
-        button(mut v,"cancel","Cancel",.Normal,p,move cancel)
+        button(mut v,"cancel",words.cancel,.Normal,p,move cancel)
         button_with(mut v,"confirm",label,spec,p,move confirm)
     }
 }

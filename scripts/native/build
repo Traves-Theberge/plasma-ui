@@ -9,24 +9,38 @@ out="$PWD/build/native"
 mkdir -p "$out"
 stage=$(mktemp -d)
 trap 'rm -r -- "$stage"' EXIT
-plasma_stage_gallery "$src" "$stage"
+example=gallery
+if [[ $1 == drag ]]; then example=drag; fi
+case $1 in accessible|windows|updates|text-fixture) example=accessible;; esac
+plasma_stage_gallery "$src" "$stage" "$example"
 case "$1" in
     plain) ;;
-    session|focus|management|keyboard|semantics)
-        # Keep the gallery's real draw and update paths. Skip window/timer work.
+    layout-scale)
+        # Change only this staged host. Keep the ordinary gallery's preferences.
+        sed -i '/state.ui_scale = window.ui_scale()/i\        state.update(.Page(7))\n        if !window.set_ui_scale(1250) { return 3 }' "$stage/gallery/main.blood"
+        ;;
+    drag)
+        (cd "$stage"; blood --db "$PWD/.blood" lint drag; blood --db "$PWD/.blood" test drag --release --show-output)
+        ;;
+    session|focus|management|slot|portal|layer|stack|placement|popup|popover|dialog|alert|keyboard|semantics|slider|theme|density|direction|picker|localization|typebench|transitions|resize)
+        # These headless probes replace the program root. The window tests
+        # target the original entry and are linted and run by the normal suite.
         sed -i '/^pub fn main()/,$d' "$stage/gallery/main.blood"
-        # The headless window test also calls the host adapter removed above.
-        rm "$stage/gallery/announcement_tests.blood"
+        rm "$stage/gallery/"*_tests.blood
         cp "scripts/native/$1.blood" "$stage/gallery/probe.blood"
         (cd "$stage"; blood --db "$PWD/.blood" lint gallery)
         ;;
-    atspi)
-        # Only the temporary gallery host may advertise the prototype.
-        cp scripts/native/atspi/adapter.c "$stage/pkg/ui/linux/a11y_linux.c"
-        export PLASMA_TEST_CC="$BLOOD_CC" BLOOD_CC="$PWD/scripts/native/atspi/cc"
-        python3 scripts/native/atspi/stage.py "$stage"
+    accessible|windows|updates|text-fixture)
+        export PLASMA_TEST_CC="$BLOOD_CC" BLOOD_CC="$PWD/scripts/native/atspi/cc" PLASMA_UI_INCLUDE="$stage/pkg/ui"
+        if [[ $1 == text-fixture ]]; then
+            cp scripts/native/text/fixture.blood "$stage/accessible/"
+            sed -i 's/gallery.draw/fixture/g; s/820.0,486.0/480.0,210.0/g; /set_min_size/d' "$stage/accessible/main.blood"
+        elif [[ $1 != accessible ]]; then
+            cp "scripts/native/atspi/$1.blood" "$stage/accessible/main.blood"
+            (cd "$stage"; blood --db "$PWD/.blood" lint accessible)
+        fi
         ;;
     trace|alloc) python3 scripts/native/inject.py "$stage" "$1";;
     *) exit 2;;
 esac
-(cd "$stage"; blood --db "$PWD/.blood" build gallery.main --release -o "$out/$1")
+(cd "$stage"; blood --db "$PWD/.blood" build "$example.main" --release -o "$out/$1")

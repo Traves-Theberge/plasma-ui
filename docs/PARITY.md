@@ -1,10 +1,10 @@
 # Plasma parity and roadmap
 
-**Definition of done · Plasma 0.2.0 on Blood 0.0.24 · 2026-12-26**
+**Definition of done · Plasma 0.2.0 on Blood 0.0.24 · 2026-12-27**
 
-**Measured inventory, assessed against source.** 5 HAVE / 37 PARTIAL / 111 MISSING of 153 distinct capabilities. These counts measure scope. Work per capability varies. Existing usable behavior is recorded even where an entire reference family is incomplete.
+**Measured inventory, assessed against source.** 25 HAVE / 29 PARTIAL / 99 MISSING of 153 distinct capabilities. These counts measure scope. Work per capability varies. Existing usable behavior is recorded even where an entire reference family is incomplete.
 
-**Measured change.** Intake was 0 HAVE / 42 PARTIAL / 111 MISSING. [Focus Trap](focus.md) brought the inventory to 1 HAVE / 41 PARTIAL / 111 MISSING. [Focus management](management.md) brought it to 2 HAVE / 40 PARTIAL / 111 MISSING. [Keyboard navigation](keyboard.md) moved from PARTIAL to HAVE. The [accessibility semantics pass](semantics.md) moved the count from 3 HAVE / 39 PARTIAL / 111 MISSING to 4 HAVE / 38 PARTIAL / 111 MISSING. Native screen-reader delivery remains a separate requirement. The [Git consumer check](consumer.md#verified-git-dependency) moved Packaging to HAVE, bringing the total to 5 HAVE / 37 PARTIAL / 111 MISSING.
+**Measured change.** Intake was 0 HAVE / 42 PARTIAL / 111 MISSING. [Focus Trap](focus.md) brought the inventory to 1 HAVE / 41 PARTIAL / 111 MISSING. [Focus management](management.md) brought it to 2 HAVE / 40 PARTIAL / 111 MISSING. [Keyboard navigation](keyboard.md) moved from PARTIAL to HAVE. The [accessibility semantics pass](semantics.md) moved the count from 3 HAVE / 39 PARTIAL / 111 MISSING to 4 HAVE / 38 PARTIAL / 111 MISSING. Native screen-reader delivery remains a separate requirement. The [Git consumer check](consumer.md#verified-git-dependency) moved Packaging to HAVE, bringing the total to 5 HAVE / 37 PARTIAL / 111 MISSING. The [mixer controls](slider.md) moved Slider and Toggle from MISSING to PARTIAL. The read-only meter is tracked with LinX and does not count as Progress. The [in-window gesture trial](gestures.md) moved Drag and drop from MISSING to PARTIAL. The [opt-in Linux bridge](semantics.md#linux-package-verification) moved the count from 5 HAVE / 40 PARTIAL / 108 MISSING to 6 HAVE / 39 PARTIAL / 108 MISSING. [Theme](theme.md) then moved from PARTIAL to HAVE, bringing the count to 7 HAVE / 38 PARTIAL / 108 MISSING. [Theme tokens](tokens.md) advanced from PARTIAL to HAVE, bringing the count to 8 HAVE / 37 PARTIAL / 108 MISSING. [Density](density.md) closed milestone 1.3 at 9 HAVE / 36 PARTIAL / 108 MISSING. [Direction](direction.md) opened 1.4 at 10 HAVE / 36 PARTIAL / 107 MISSING. [Localization](localization.md) moved from MISSING to HAVE, bringing the count to 11 HAVE / 36 PARTIAL / 106 MISSING. [Motion](motion.md) moved from MISSING to HAVE, bringing the count to 12 HAVE / 36 PARTIAL / 105 MISSING. [Layout and resizing](layout.md) moved from PARTIAL to HAVE, bringing the count to 13 HAVE / 35 PARTIAL / 105 MISSING. [Invalidation and scheduling](scheduling.md) moved from PARTIAL to HAVE, bringing the count to 14 HAVE / 34 PARTIAL / 105 MISSING. [Testing and profiling](profiling.md) closed milestone 1.5 at 15 HAVE / 33 PARTIAL / 105 MISSING. [Root View](root.md) moved from MISSING to HAVE, bringing the count to 16 HAVE / 33 PARTIAL / 104 MISSING. [Slot](slot.md) moved from MISSING to HAVE, bringing the count to 17 HAVE / 33 PARTIAL / 103 MISSING. [Portal](portal.md) moved from MISSING to HAVE, bringing the count to 18 HAVE / 33 PARTIAL / 102 MISSING. The [Toggle speech fix](toggle.md) moved Toggle from PARTIAL to HAVE, bringing the count to 19 HAVE / 32 PARTIAL / 102 MISSING. [Dismissable Layer](layer.md) moved from PARTIAL to HAVE, bringing the count to 20 HAVE / 31 PARTIAL / 102 MISSING. [Overlay and dialog stack](stack.md) closed milestone 2.1 at 21 HAVE / 30 PARTIAL / 102 MISSING. [Placement and collision](placement.md) opened milestone 2.2 at 22 HAVE / 30 PARTIAL / 101 MISSING. [Popup](popup.md) moved through 22 HAVE / 31 PARTIAL / 100 MISSING to 23 HAVE / 30 PARTIAL / 100 MISSING. [Popover](popover.md) moved through 23 HAVE / 31 PARTIAL / 99 MISSING to 24 HAVE / 30 PARTIAL / 99 MISSING, closing milestone 2.2. [Dialog](dialog.md) brought the inventory to 25 HAVE / 29 PARTIAL / 99 MISSING.
 
 See [current work, milestones and holds](PROGRESS.md). This audit owns each capability and its status. Link the tests, captures and measurements before promoting a row. Run `./scripts/check-parity --update` to refresh both inventories, then `./scripts/check-parity` to verify them. Recheck changed upstream catalogs as a separate revision so scope changes stay visible.
 
@@ -21,7 +21,7 @@ The unit is a public component family, utility or independently testable framewo
 
 **HAVE** requires public reusable API, documented variants and states, keyboard and pointer contracts where applicable, scene accessibility semantics and focus tests, gallery exercise in light and dark, contrast and density coverage, native evidence and idle and allocation measurements for rendering paths. A source-only check or one application working cannot earn HAVE. The host screen-reader bridge has a separate release gate. Scene semantics do not certify real assistive technology. **PARTIAL** means some relevant reusable behavior exists with the named gap. **MISSING** means Plasma exposes no usable implementation. Blood internals and private gallery drawings alone do not count.
 
-Inspect [keyboard navigation](../plasma/keyboard.blood), [scope management](../plasma/scopes.blood), [focus](../plasma/focus.blood), [controls](../plasma/controls.blood), [forms](../plasma/forms.blood), [selection](../plasma/selection.blood), [activity](../plasma/activity.blood), [gallery](../examples/gallery/), [API](api.md), [native measurements](native.md), [accessibility experiment](filtering.md) and [idle audit](idle.md). No current application, including Input Overlay, sets the order. Its [compatibility map](consumer.md) tracks regressions independently.
+Inspect [keyboard navigation](../plasma/keyboard.blood), [scope management](../plasma/scopes.blood), [focus](../plasma/focus.blood), [controls](../plasma/controls.blood), [forms](../plasma/forms.blood), [selection](../plasma/selection.blood), [activity](../plasma/activity.blood), [gallery](../examples/gallery/), [API](api.md), [native measurements](native.md), [Linux accessibility package](semantics.md#linux-package-verification) and [idle audit](idle.md). No current application, including Input Overlay, sets the order. Its [compatibility map](consumer.md) tracks regressions independently.
 
 ## Ordered roadmap
 
@@ -44,32 +44,32 @@ Focus Trap bounds keyboard traversal. Focus management handles entry, return and
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
 | Accessibility semantics | F | HAVE | [Scene and external checks](semantics.md) cover field feedback, mixed and disabled states, role and name audits, priority and deduplication, light and dark captures, both densities, idle and allocation measurements. Blood uses field-name and switch fallbacks. |
-| Accessibility bridge | F | PARTIAL | The [private Linux client](semantics.md#external-client) read mixed state, corrected field names and prioritized notifications. [Assistive clicks](semantics.md#assistive-activation) work on the staged host. Verify text access, native speech, lifecycle and event-driven updates before enabling a production bridge. |
+| Accessibility bridge | F | HAVE | The [opt-in Linux package](api.md#optional-linux-screen-reader-bridge) uses stock Blood interfaces. [Private native checks and costs](semantics.md#linux-package-verification) cover assistive actions, focus, speech, selection, two windows, service loss and recovery, Wayland geometry and idle fallback. The stock host remains gated. |
 
 #### 1.3 Themes and density
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Theme | G | PARTIAL | Palette provides dark, light and contrast. Add scoped overrides, system changes and persisted preferences. |
-| Theme tokens | F | PARTIAL | Colors are named. Centralize spacing, radii, elevations, type scale and interaction states. |
-| Density | F | PARTIAL | Two modes affect many controls. Normalize heights, hit targets, wrapping and spacing throughout. |
+| Theme | G | HAVE | [Theme preferences and scoped overrides](theme.md) cover explicit modes, live system changes, persisted choices, high contrast, keyboard and assistive focus, both densities, fallback, native captures and release costs. |
+| Theme tokens | F | HAVE | [Scoped style values](tokens.md) cover type, spacing, radii, elevation and interaction states. Inherited and overridden controls passed both densities, native focus, AT-SPI, contrast and [release checks](tokens.md#release-measurements). |
+| Density | F | HAVE | [Shared metrics](density.md#shared-measurements) align standard targets in both densities. Verified wrapping, pointer edges, live focus, native assistive bounds, [private captures](density.md#private-screenshots) and [update costs](density.md#density-update-costs). |
 
 #### 1.4 Languages, text and motion
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Direction | S R | MISSING | Propagate direction through layouts, arrows and popup alignment. |
-| Localization | F | MISSING | Provide localizable labels, plural rules and formatted dates and numbers. |
-| Text and font metrics | F | PARTIAL | The type helper uses Blood fonts. Prove fallback, scaling, grapheme boundaries and multiline truncation. |
-| Motion | B | MISSING | Define transition timing, cancellation and reduced-motion behavior. |
+| Direction | S R | HAVE | [Inherited reading order](api.md#reading-direction) controls layout, horizontal input and logical popup alignment. Verified [live focus and assistive geometry](direction.md#keyboard-and-assistive-bounds), [both themes](screenshots/README.md#direction) and [costs](direction.md#release-measurements). |
+| Localization | F | HAVE | [Catalogs and formatting](api.md#localization) cover control copy, accessible filters, integer plurals, numbers and dates for en-US, de-DE and pl-PL. Verified [live keyboard and AT-SPI switching](localization.md#gallery-and-native-checks), [both themes](screenshots/README.md#localization), [editor costs](localization.md#picker-update-costs) and [idle](localization.md#release-measurements). |
+| Text and font metrics | F | PARTIAL | [Prepared Linux labels](api.md#prepared-linux-text) verify fallback, bidirectional rendering, scale, grapheme-safe truncation, [reader geometry](text.md#private-gallery-checks) and [costs](text.md#performance). Blood still needs a [shared shaping fix](text.md#host-boundary) for native fields, selection and IME. |
+| Motion | B | HAVE | [Controlled transitions](api.md#motion), [timing and cancellation](motion.md#timing-and-cancellation), [focus and reader checks](motion.md#gallery-and-reader), [captures](screenshots/README.md#motion) and [performance](motion.md#performance). Apps supply the preference. Automatic desktop detection is unverified. |
 
 #### 1.5 Responsive layout and performance
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Layout and resizing | F | PARTIAL | Switches wrap and charts can follow width. Expose adaptive containers, breakpoints and scale-safe sizing. |
-| Invalidation and scheduling | F | PARTIAL | The gallery sleeps when idle. Expose reusable deadline and dirty-state policies across windows. |
-| Testing and profiling | F | PARTIAL | Scene tests and native probes exist. Require reusable contract checks, budgets and cross-host comparisons. |
+| Layout and resizing | F | HAVE | [Adaptive containers](api.md#adaptive-layout), [keyboard and reader checks](layout.md#gallery-and-reader), [fractional scales](layout.md#scale-checks), [captures](screenshots/README.md#adaptive-layout) and [costs](layout.md#performance). Live monitor changes remain unverified. |
+| Invalidation and scheduling | F | HAVE | [Per-window policy and intervals](api.md#window-scheduling) with [controlled clocks](scheduling.md#controlled-clock-checks), [independent windows and reader focus](scheduling.md#gallery-and-reader), [captures](screenshots/README.md#window-scheduling) and [costs](scheduling.md#performance). Hosts signal explicit visibility changes. |
+| Testing and profiling | F | HAVE | [Reusable input checks](profiling.md#add-a-component), [resource budgets and failure tests](profiling.md#budgets), [two Linux host builds](profiling.md#measured-comparison) and [captures](screenshots/README.md#component-checks). Native presentation CPU is measured separately. |
 
 #### 1.6 Versioned package
 
@@ -85,25 +85,25 @@ Build the root and layer stack before anchoring popovers. Menus and pickers need
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Root View | G | MISSING | Host theme, focus, layer and notification services per window. |
-| Slot | R | MISSING | Compose child properties, events and refs without replacing control identity. |
-| Portal | R | MISSING | Render detached content with logical ownership and correct accessibility order. |
-| Dismissable Layer | R | PARTIAL | A modal barrier blocks background input. Add reusable top-layer arbitration, outside gestures and cancellation. |
-| Overlay and dialog stack | F | PARTIAL | The gallery can replace a modal with its detail view. Add a shared stack, priority, restoration and teardown. |
+| Root View | G | HAVE | [Per-window API](api.md#root-view) with controlled theme, managed focus, layer ownership and live feedback. See [lifetime tests](root.md#tests), [two-window checks](root.md#gallery-and-reader), [captures](screenshots/README.md#root-view) and [performance](root.md#performance). |
+| Slot | R | HAVE | [Single-child composition](api.md#slot) keeps the target identity, role, value and native keys. See [scene tests](slot.md#scene-tests), [reader checks](slot.md#gallery-verification), [captures](screenshots/README.md#slot) and [costs](slot.md#performance). |
+| Portal | R | HAVE | [Root-level surfaces](api.md#portal) support nonmodal cards and managed dialogs. See [clipping and lifetime tests](portal.md#scene-tests), [reader order](portal.md#gallery-and-reader), [captures](screenshots/README.md#portal) and [costs](portal.md#measurement-boundaries). |
+| Dismissable Layer | R | HAVE | [Controlled dismissal](api.md#dismissable-layer) guards the active lifetime, focus branches, outside releases, Escape, explicit Close and vetoes. See [tests](layer.md#scene-tests), [private windows](layer.md#private-windows), [captures](screenshots/README.md#dismissable-layer) and [measurements](layer.md#measurements). |
+| Overlay and dialog stack | F | HAVE | [One stack per root](api.md#overlay-and-dialog-stack) orders peers, suspends them under dialogs, replaces a dialog atomically and restores the surviving opener. See [scene cases](stack.md#scene-tests), [private windows](stack.md#private-windows), [captures](screenshots/README.md#overlay-and-dialog-stack), [native costs](stack.md#native-costs) and [release probes](stack.md#release-probes). |
 
 #### 2.2 Anchored popups
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Placement and collision | F | MISSING | Anchor, offset, flip, shift and clamp within the usable viewport. |
-| Popup | B | MISSING | Expose an anchored open/close primitive with focus handoff. |
-| Popover | G B S R | MISSING | Provide interactive anchored content, modal and nonmodal behavior. |
+| Placement and collision | F | HAVE | [Shared geometry](api.md#placement-and-collision) handles logical edges, alignment, gap, flip, shift and reduced offers. [Scene tests](placement.md#geometry-checks), [private gallery](placement.md#private-gallery), [screenshots](screenshots/README.md#placement-and-collision), [idle CPU](placement.md#native-costs) and [release costs](placement.md#release-probes) cover the contract. |
+| Popup | B | HAVE | [Root and local panels](api.md#popup) share one lifetime, anchored rendering, guarded dismissal, trigger retirement and focus return. [Controller tests](popup.md#controller-checks), [private Xvfb and Orca](popup.md#private-gallery), [captures](screenshots/README.md#popup), [native costs](popup.md#native-costs) and [release probes](popup.md#release-probes) cover the public API. |
+| Popover | G B S R | HAVE | [Named, anchored controls](api.md#popover) support modal containment, nonmodal departure and localized dismissal. See [controller tests](popover.md#controller-checks), [AT-SPI and Orca](popover.md#private-gallery), [both themes and sizes](screenshots/README.md#popover), [idle samples](popover.md#native-costs) and [release probes](popover.md#release-probes). |
 
 #### 2.3 Dialogs and confirmations
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Dialog | G B S R | PARTIAL | The focus panel hosts content and a title. Add formal title and description linkage, sizing, scroll policy and controlled dismissal. |
+| Dialog | G B S R | HAVE | [Controlled dialogs](api.md#dialog) keep a named header above a bounded scroll body. See [traversal and dismissal](dialog.md#controller-checks), [AT-SPI and Orca](dialog.md#private-gallery), [captures](screenshots/README.md#dialog), [idle measurements](dialog.md#native-costs) and [release probes](dialog.md#release-probes). |
 | Alert Dialog | G B S R | PARTIAL | Cancel-first confirmation has keyboard tests. Add explicit alert semantics, naming and busy states. |
 
 #### 2.4 Hover surfaces and side panels
@@ -132,7 +132,7 @@ Finish action, selection and content primitives so later composites share disabl
 |---|---|---|---|
 | Button | G B S | PARTIAL | Five action kinds and disabled behavior exist. Add icon-only naming, loading, sizing and focus variants. |
 | Button Group | S | MISSING | Compose joined actions with consistent borders and keyboard movement. |
-| Toggle | G B S R | MISSING | Provide a controlled pressed button with a stable accessible name, keyboard activation and disabled state. Test [Mute](PROGRESS.md#linx-handoff). |
+| Toggle | G B S R | HAVE | [Controlled Mute](slider.md#mute-toggle) covers both states, stable names, keyboard, pointer, contrast and disabled behavior. The [Linux bridge](toggle.md) exposes pressed state on activation and refocus. See [captures](screenshots/README.md#toggle) and [cost](toggle.md#cost). |
 | Toggle Group | B S R | PARTIAL | Segments cover one required choice. Add multi-select, optional clearing, orientation and roving focus. |
 
 #### 3.2 Binary and exclusive choices
@@ -178,7 +178,7 @@ Finish action, selection and content primitives so later composites share disabl
 
 #### 3.6 Feedback and loading
 
-Test whether the same bar drawing code can serve a [read-only LinX level indicator](PROGRESS.md#linx-handoff). A level describes a current measurement. Completing Progress alone cannot verify the meter.
+The [read-only level indicator](slider.md#level-indicators) draws normalized measurements and markers without a timer. A future Progress component needs its own loading semantics and an indeterminate state.
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
@@ -225,7 +225,7 @@ Make field behavior reliable with native input and validation before adding more
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Slider | G B S R | MISSING | Support controlled horizontal and vertical values, ranges, bounds, steps, click, captured drag, wheel, focused arrows, Home/End and disabled behavior. Verify accessible name, range and formatted value. [First vertical trial and LinX handoff](PROGRESS.md#linx-handoff). |
+| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys and disabled states. Add a two-thumb interval and [desktop slider semantics](slider.md#desktop-accessibility). |
 | Rating | G | MISSING | Provide clearable rating, read-only mode and keyboard movement. |
 | Color Picker | G B | MISSING | Offer channel entry, swatches, contrast and alpha handling. |
 
@@ -248,7 +248,7 @@ Build scrolling, virtualization and keyboard collections before toolbar and menu
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Drag and drop | F | MISSING | Expose typed drag data, hit targets, cancellation, external files and keyboard alternatives. |
+| Drag and drop | F | PARTIAL | [Captured in-window gestures](gestures.md) cover stable IDs, group and box selection, target feedback and cancellation. [LinX Sound Map](gestures.md#linx-sound-map-trial) verified both layouts and tested list changes in the shared model. Add typed transfers, external files, accessible keyboard alternatives and main gallery coverage. |
 | Collapsible | G B S R | MISSING | Provide controlled disclosure with expanded state. |
 | Accordion | G B S R | MISSING | Compose single and multiple disclosure sections with focus navigation. |
 | Tabs | G B S R | MISSING | Support linked tab panels, orientation and automatic or manual activation. |
@@ -285,7 +285,7 @@ Combine tested layers and collections for select, combobox, command palette and 
 |---|---|---|---|
 | Select | G B S R | PARTIAL | Inline select and picker support full names. Add anchored placement, grouped disabled options and typeahead. |
 | Native Select | S | MISSING | Offer a platform-backed or explicitly documented equivalent select. |
-| Combobox | G B S | PARTIAL | Searchable selection works. Add editable semantics, popup linkage, multi-select and asynchronous results. Verify stable selection IDs and focus return in the [application picker](PROGRESS.md#linx-handoff). |
+| Combobox | G B S | PARTIAL | Searchable selection works. Add editable semantics, popup linkage, multi-select and asynchronous results. The [accessible filter label](api.md#localization) is configurable. Expose custom rows with secondary status. Verify stable selection IDs and focus return in the [application picker](PROGRESS.md#linx-handoff). |
 | Command | G S | MISSING | Build a searchable action list with groups, shortcuts, empty state and focus return. |
 
 #### 6.2 Date entry and settings

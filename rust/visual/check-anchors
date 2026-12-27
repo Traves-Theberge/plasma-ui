@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+echo "Private anchor captures in $out"
+trap 'if [[ -f "$out/blood" ]]; then unlink "$out/blood"; fi' EXIT
+flock --close "$HOME/.cache/blood-heavy.lock" bash -ec '
+visual/build-blood "$1/blood" anchors
+cargo build --offline --locked -j 1 -p plasma-gallery --features scene-audit
+python3 visual/anchors.py "$1"
+' anchors "$out"

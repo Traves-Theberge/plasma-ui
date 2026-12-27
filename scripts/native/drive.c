@@ -131,15 +131,62 @@ static void checkpoint(const char *name) {
     if (getchar() == EOF) exit(3);
 }
 
+static void chord(const char *modifier, const char *name) {
+    KeyCode mod = XKeysymToKeycode(d, XStringToKeysym(modifier));
+    assert(mod);
+    XTestFakeKeyEvent(d, mod, True, 0);
+    key(name);
+    XTestFakeKeyEvent(d, mod, False, 0);
+}
+
+// Own CLIPBOARD only on the test display. Serve the actual X11 paste request
+// so the field, selection and change event travel through the native editor.
+static void paste_fixture(void) {
+    static const char sample[] = "Aé🚀e\u0301Z";
+    Atom clip = XInternAtom(d, "CLIPBOARD", False);
+    Atom utf8 = XInternAtom(d, "UTF8_STRING", False);
+    Window owner = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 1, 1, 0, 0, 0);
+    XSetSelectionOwner(d, clip, owner, CurrentTime);
+    assert(XGetSelectionOwner(d, clip) == owner);
+    chord("Control_L", "v");
+    XFlush(d);
+    XEvent req = {0};
+    long until = now() + 3000000000L;
+    while (!XCheckTypedWindowEvent(d, owner, SelectionRequest, &req)) {
+        assert(now() < until);
+        usleep(1000);
+    }
+    XSelectionRequestEvent *r = &req.xselectionrequest;
+    assert(r->target == utf8 && r->selection == clip && r->property != None);
+    XChangeProperty(d, r->requestor, r->property, utf8, 8, PropModeReplace,
+                    (const unsigned char *)sample, sizeof(sample)-1);
+    XEvent reply = {.xselection = {
+        .type = SelectionNotify, .requestor = r->requestor, .selection = clip,
+        .target = utf8, .property = r->property, .time = r->time
+    }};
+    XSendEvent(d, r->requestor, False, NoEventMask, &reply);
+    XSync(d, False);
+    XDestroyWindow(d, owner);
+}
+
 static void accessible_steps(void) {
-    click(68,248);
+    const char *theme = getenv("PLASMA_ATSPI_CAPTURE");
+    if (theme && !strcmp(theme, "light")) click(681,101);
+    click(68,235);
     checkpoint("switches");
+    XSetInputFocus(d, DefaultRootWindow(d), RevertToParent, CurrentTime);
+    XMoveResizeWindow(d, win, 71, 49, 880, 540);
+    checkpoint("inactive");
+    XSetInputFocus(d, win, RevertToParent, CurrentTime);
+    checkpoint("moved");
+    XMoveResizeWindow(d, win, x0, y0, 820, 486);
+    checkpoint("restored");
     click(300,120);
     key("Tab");
     checkpoint("focused");
     key("space");
     checkpoint("locked");
-    click(68,323);
+    click(68,307);
     click(258,134);
     for (const char *p = "clavier"; *p; ++p) {
         char k[2] = {*p, 0};
@@ -153,27 +200,50 @@ static void accessible_steps(void) {
     checkpoint("filtered");
     key("Return");
     checkpoint("picked");
-    click(68,198);
+    click(68,187);
     click(775,20);
     key("Tab");
     checkpoint("mixed");
     key("space");
     checkpoint("all");
-    click(68,273);
+    click(68,259);
     click(775,20);
     key("Tab");
+    checkpoint("typography");
+    key("Tab");
     checkpoint("hint");
-    KeyCode ctrl = XKeysymToKeycode(d, XStringToKeysym("Control_L"));
-    XTestFakeKeyEvent(d, ctrl, True, 0);
-    key("a");
-    XTestFakeKeyEvent(d, ctrl, False, 0);
+    chord("Control_L", "a");
+    checkpoint("selected");
     key("BackSpace");
     checkpoint("error");
     key("space"); // Still invalid. Do not repeat the error.
     checkpoint("repeat");
     key("x");
     checkpoint("corrected");
-    click(68,298);
+    chord("Control_L", "a");
+    settle();
+    paste_fixture();
+    checkpoint("unicode");
+    key("Home");
+    key("Right");
+    checkpoint("caret");
+    chord("Shift_L", "Right");
+    chord("Shift_L", "Right");
+    checkpoint("forward");
+    key("q");
+    checkpoint("replace");
+    key("End");
+    chord("Shift_L", "Left");
+    chord("Shift_L", "Left");
+    checkpoint("reverse");
+    key("Tab");
+    checkpoint("blurred");
+    chord("Shift_L", "Tab");
+    key("End");
+    checkpoint("refocused");
+    key("Right");
+    checkpoint("unchanged");
+    click(68,283);
     checkpoint("status");
     click(775,20);
     key("Tab");
@@ -190,7 +260,7 @@ int main(int argc, char **argv) {
         accessible_steps();
     } else {
         if (!strcmp(argv[1], "light")) click(681,101);
-        click(68,323);
+        click(68,307);
         click(258,134);
         if (!strcmp(argv[1], "compare")) {
             XTestFakeMotionEvent(d, -1, x0+280, y0+217, 0);
@@ -223,18 +293,18 @@ int main(int argc, char **argv) {
             settle();
             key("Escape");
             capture(193,141,ring);
-            click(68,248);
+            click(68,235);
             click(300,120);
             key("Tab");
             capture(193,175,ring);
-            click(68,173);
+            click(68,163);
             key("Tab");
             capture(7,198,ring);
-            click(68,198);
+            click(68,187);
             click(760,20);
             key("Tab");
             capture(193,127,ring);
-            click(68,101);
+            click(68,97);
             click(light ? 681 : 620, 101);
             for (int i = 0; i < (light ? 2 : 3); i++) {
                 key("Tab");

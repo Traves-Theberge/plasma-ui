@@ -1,0 +1,152 @@
+namespace gallery.tests
+
+test "logical anchor alignment uses physical bounds and preserves block placement" {
+    let anchor = ui.Rect.new(160.0,8.0,60.0,24.0)
+    let panel = ui.Rect.new(-1.0,36.0,100.0,80.0)
+    let safe = ui.Rect.new(50.0,0.0,260.0,160.0)
+    for dir in [ui.Direction.LeftToRight,ui.Direction.RightToLeft] {
+        let rtl = dir == .RightToLeft
+        let a = plasma.align_popup(dir,anchor,panel,safe)
+        let b = plasma.align_popup(dir,anchor,panel,safe,.End)
+        let c = plasma.align_popup(dir,anchor,panel,safe,.Center)
+        assert a.x == (if rtl { 120.0 } else { 160.0 })
+        assert b.x == (if rtl { 160.0 } else { 120.0 })
+        assert c.x == 140.0 && c.w == panel.w && c.y == panel.y && c.h == panel.h
+        assert plasma.inline_x(dir,anchor,10.0,.Start) == (if rtl { 210.0 } else { 160.0 })
+        assert plasma.align_popup(dir,anchor.offset(-120.0,0.0),panel,safe).x == safe.x
+        assert plasma.align_popup(dir,anchor.offset(120.0,0.0),panel,safe).right() == safe.right()
+        let full = plasma.align_popup(dir,anchor,panel.with_w(500.0),safe)
+        assert full.x == safe.x && full.w == safe.w
+        let empty = plasma.align_popup(dir,anchor,panel,safe.with_w(0.0))
+        assert empty.x == safe.x && empty.w == 0.0
+    }
+}
+
+priv fn directed_form(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    let dir = if s.keys.rtl { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
+    assert plasma.reading_direction(v) == .LeftToRight
+    let st = plasma.direction_style(mut v,dir)
+    v.col("page",ui.Box { style: st }) { mut v =>
+        assert plasma.reading_direction(v) == dir
+        let inherited = plasma.direction_style(mut v,.Inherit)
+        v.col("fields",ui.Box { style: inherited }) { mut v =>
+            assert plasma.reading_direction(v) == dir
+            plasma.segments(mut v,"mode",["A","B","C"],s.profile,p,{ i => .Pick(i) })
+            plasma.setting(mut v,"setting","Audio",s.enabled,p,.Flip)
+            plasma.checkbox(mut v,"check","Save",s.checked,p,.Check)
+            plasma.select(mut v,"device","Output",["USB 1","USB 2"],0,false,p,{ e => .Select(e) })
+        }
+        let opposite = if s.keys.rtl { ui.Direction.LeftToRight } else { ui.Direction.RightToLeft }
+        let override = plasma.direction_style(mut v,opposite,ui.Style { radius: 5.0 })
+        v.row("inner",ui.Box { style: override }) { mut v =>
+            assert plasma.reading_direction(v) == opposite
+            plasma.choice(mut v,"pair",["1","2"],s.profile == 1,p,{ second => .Pick(if second { 1 } else { 0 }) })
+        }
+        assert plasma.reading_direction(v) == dir
+        plasma.button(mut v,"last","OK",.Normal,p,.Click)
+    }
+    assert plasma.reading_direction(v) == .LeftToRight
+}
+
+priv fn bounds(w: ui.Scene<gallery.Msg>, id: ui.Id) -> ui.Rect {
+    let .Some(r) = w.rect_of(id) else { assert false; return ui.Rect.zero() }
+    r
+}
+
+test "nested direction scopes mirror insets, controls, pointer hits and wrapped arrows once" {
+    let root = ui.key("page")
+    let fields = root.child("fields")
+    let mode = fields.child("mode")
+    let first = plasma.segment_id(mode,0)
+    let second = plasma.segment_id(mode,1)
+    let pair = root.child("inner").child("pair")
+    let rail = fields.child("setting").child("indicator").child("rail")
+    let chevron = fields.child("device").child("head").child("indicator").child("arrow")
+    let mark = fields.child("check").child("indicator").child("box")
+    for compact in [false,true] {
+        for rtl in [false,true] {
+            let s = gallery.State { keys: gallery.KeyboardDemo { rtl }, compact, enabled: false }
+            let w = ui.Scene.new<gallery.Msg>(260.0,320.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},directed_form)
+            let a = bounds(w,first)
+            let b = bounds(w,second)
+            assert (a.x > b.x) == rtl
+            assert (bounds(w,plasma.segment_id(pair,0)).x < bounds(w,plasma.segment_id(pair,1)).x) == rtl
+            assert (bounds(w,root.child("last")).x > 130.0) == rtl
+            assert (bounds(w,mark).x > 130.0) == rtl
+            assert (bounds(w,chevron).x < 130.0) == rtl
+            let line = bounds(w,rail)
+            let knob = bounds(w,rail.child("knob"))
+            assert (line.x < 130.0) == rtl && (knob.x > line.x+8.0) == rtl
+            let x = line.x+1.0
+            let y = line.y+2.0
+            w.input_with(mut s,.Down { x,y },directed_form,gallery.on)
+            w.input_with(mut s,.Up { x,y },directed_form,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},directed_form)
+            assert s.enabled && (bounds(w,rail.child("knob")).x < knob.x) == rtl
+            for key in [ui.KeyIn.Left,ui.KeyIn.Right] {
+                w.input_with(mut s,.Focus(first),directed_form,gallery.on)
+                w.input_with(mut s,.Key { key },directed_form,gallery.on)
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},directed_form)
+                assert s.profile == (if (key is .Left) == rtl { 1 } else { 2 })
+            }
+            w.input_with(mut s,.Down { x: b.x+1.0, y: b.y+2.0 },directed_form,gallery.on)
+            w.input_with(mut s,.Up { x: b.x+1.0, y: b.y+2.0 },directed_form,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},directed_form)
+            assert s.profile == 1 && !w.wants_frame()
+        }
+    }
+}
+
+test "a live direction change preserves the focused tool, logical Tab return and LTR islands" {
+    let root = gallery.sample_id(gallery.KEYBOARD)
+    let tools = root.child("strip")
+    let mover = tools.child("move")
+    let axis = root.child("layout").child("axis")
+    let toggle = plasma.toggle_id(root.child("layout").child("direction"))
+    let heading = root.child("heading").child("focus")
+    let languages = root.child("languages")
+    for compact in [false,true] {
+        for theme in 0..3u64 {
+            let s = gallery.State { page: gallery.KEYBOARD, theme, compact, hebrew: .Some(true) }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let old_button = bounds(w,heading)
+            let old_axis = bounds(w,axis)
+            let old_toggle = bounds(w,toggle)
+            w.input_with(mut s,.Key { key: .Char { ch: 'm' }, mods: ui.Mods { opt: true } },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert w.focused() == mover && s.keys.selected == 1
+            for rtl in [true,false] {
+                ui.dispatch_with(mut w,mut s,.Keys(.Direction),gallery.draw,gallery.on)
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+                assert w.focused() == mover && s.keys.selected == 1 && s.keys.rtl == rtl
+                assert bounds(w,toggle).x == old_toggle.x && bounds(w,axis).x == old_axis.x
+                assert (bounds(w,heading).x < old_button.x) == rtl
+                assert bounds(w,root.child("code")).bottom() <= 448.0
+                if rtl {
+                    assert bounds(w,languages.child("he")).x >= bounds(w,languages.child("en")).right()
+                    // Access.speak replaces every non-ASCII byte with '?'. Check the exported name.
+                    let .Some(node) = w.a11y.node(languages.child("he")) else { assert false; return }
+                    let bytes = w.a11y.curr.name_bytes()
+                    let at = node.label_at.to_u64()
+                    assert (std.text.from_utf8_slice(bytes[at..at+node.label_len.to_u64()]) ?? "") == "קיצורים"
+                    assert std.text.contains(w.a11y.speak(languages.child("en")),"SHORTCUTS")
+                }
+                w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+                assert w.focused() == axis
+                w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },gallery.draw,gallery.on)
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+                assert w.focused() == mover && w.focus_visible() && !w.wants_frame()
+            }
+            s.hebrew = .Some(false)
+            ui.dispatch_with(mut w,mut s,.Keys(.Direction),gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert w.a11y.node(languages.child("he")) is .None
+            assert std.text.contains(w.a11y.speak(root.child("keys")),"SHORTCUTS")
+        }
+    }
+}

@@ -4,9 +4,12 @@
 set -euo pipefail
 [[ ${PLASMA_PRIVATE_XVFB:-} == 1 && ${PLASMA_PRIVATE_ATSPI:-} == 1 && -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]
 libexec=${ATSPI_LIBEXEC:-/usr/libexec}
+reader= dispatcher= registry=
 "$libexec/at-spi-bus-launcher" --launch-immediately &
 launcher=$!
 cleanup() {
+    if [[ -n ${reader:-} ]]; then kill "$reader" 2>/dev/null || true; wait "$reader" || true; fi
+    if [[ -n ${dispatcher:-} ]]; then kill "$dispatcher" 2>/dev/null || true; fi
     if [[ -n ${registry:-} ]]; then kill "$registry" 2>/dev/null || true; fi
     kill "$launcher" 2>/dev/null || true
     wait || true
@@ -16,7 +19,23 @@ gdbus wait --session --timeout 5 org.a11y.Bus
 address=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
     --method org.a11y.Bus.GetAddress | cut -d"'" -f2)
 [[ -n $address && $address != "$DBUS_SESSION_BUS_ADDRESS" ]]
-AT_SPI_BUS_ADDRESS="$address" "$libexec/at-spi2-registryd" &
+export AT_SPI_BUS_ADDRESS="$address"
+"$libexec/at-spi2-registryd" &
 registry=$!
 gdbus wait --address "$address" --timeout 5 org.a11y.atspi.Registry
-timeout 120s python3 -u scripts/native/atspi/client.py
+if [[ ${1:-} == --theme ]]; then
+    shift
+    if [[ ${1:-} == --toggle-speech || ${1:-} == --stack-speech || ${1:-} == --popup-speech || ${1:-} == --popover-speech || ${1:-} == --dialog-speech || ${1:-} == --alert-speech ]]; then
+        export PLASMA_ORCA=1
+        source scripts/native/atspi/reader
+    fi
+    timeout 180s python3 -Bu scripts/native/theme/check.py "$@"
+elif [[ ${1:-} == --updates ]]; then
+    timeout 25s build/native/updates
+elif [[ ${1:-} == --idle ]]; then
+    shift
+    python3 -Bu scripts/native/idle/check.py "$@"
+else
+    if [[ ${PLASMA_ORCA:-} == 1 ]]; then source scripts/native/atspi/reader; fi
+    timeout 120s python3 -Bu scripts/native/atspi/client.py
+fi

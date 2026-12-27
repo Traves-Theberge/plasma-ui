@@ -1,0 +1,152 @@
+namespace activation
+
+@derive(Copy)
+struct State { focused: bool = false, submits: u64 = 0 }
+
+priv fn draw(s: State, mut v: ui.View<u64>) {
+    v.rect("surface",ui.Box { w: .Fill, h: .Fill })
+}
+
+priv fn on(mut s: State, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    move cmds
+}
+
+priv fn pump(mut window: ui.Window, mut scene: ui.Scene<u64>, mut state: State, wait: u64 = 10) -> bool needs { ui.WindowHost } {
+    let kind = scene.step_host_with(state,mut window,draw)
+    if !(kind is .Idle) || window.has_pending_submit() {
+        state.submits += 1
+        let _ = window.present(mut scene,kind,scene.wants_frame())
+    }
+    let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+    let n = window.poll_window(wait,mut events,mut scene,ui.OutlineText {})
+    for i in 0..n {
+        if events[i].kind == ui.engine.EV_FOCUS { state.focused = true }
+        if events[i].kind == ui.engine.EV_BLUR { state.focused = false }
+        if !window.route_event_with(events[i],mut scene,mut state,draw,on) { return false }
+    }
+    true
+}
+
+// The issuer and destination use different Wayland connections. Establish
+// that the destination was unfocused immediately before requesting activation.
+priv fn handoff(mut src: ui.Window, mut a: ui.Scene<u64>, mut first: State,
+                mut dst: ui.Window, mut b: ui.Scene<u64>, mut second: State) -> u8
+    needs { ui.WindowHost, ui.WaylandHost, ui.ActivationProbe } {
+    if !first.focused || second.focused { return 11 }
+    if !dst.can_activate_wayland() { return 12 }
+    let data = [0u8;4095]
+    let n = ui.ActivationProbe.issue(src.host_handle(),mut data)
+    if n == 0 || n > data.len { return 13 }
+    let calls = std.perf.heap_allocs()
+    if !(dst.request_wayland_activation(mut data[0..n]) is .Queued) { return 14 }
+    if std.perf.heap_allocs() != calls { return 15 }
+    for i in 0..n { if data[i] != 0 { return 16 } }
+    if !(dst.request_wayland_activation(mut data[0..n]) is .Invalid) { return 17 }
+    for i in 0..150u64 {
+        if !pump(mut src,mut a,mut first) || !pump(mut dst,mut b,mut second) { return 18 }
+        if !first.focused && second.focused { return 0 }
+    }
+    19
+}
+
+// Mirror the exclusive, edge-anchored panel used by Sound Map. A layer
+// may already receive focus on map. This case checks compatibility only.
+priv fn new_panel(mut source: ui.Window, mut parent: ui.Scene<u64>, mut state: State) -> u8
+    needs { ui.WindowHost, ui.WaylandHost, ui.ActivationProbe } {
+    let data = [0u8;4095]
+    let n = ui.ActivationProbe.issue(source.host_handle(),mut data)
+    if n == 0 || n > data.len { return 30 }
+    let panel = ui.Window.open_layer(840.0,548.0,"utility",.Dark,.FloatingPanel { focus: .Activating },
+        ui.WaylandOptions { layer: .Some(.Overlay),keyboard: .Exclusive,exclusive_zone: -1,
+            left: .Some(0),right: .Some(0),top: .Some(0),bottom: .Some(0) })
+    if !panel.is_open() { return 31 }
+    defer panel.close()
+    if !panel.uses_layer_shell() || !panel.can_activate_wayland() { return 32 }
+    let overlay = ui.Scene.new<u64>(840.0,548.0)
+    let other = State {}
+    overlay.invalidate()
+    if !pump(mut panel,mut overlay,mut other) { return 33 }
+    if !(panel.request_wayland_activation(mut data[0..n]) is .Queued) { return 34 }
+    for i in 0..30u64 {
+        if !pump(mut source,mut parent,mut state) || !pump(mut panel,mut overlay,mut other) { return 35 }
+    }
+    if state.focused || !other.focused || !panel.can_activate_wayland() { return 36 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, ui.WaylandHost, ui.ActivationProbe, std.sys.Host } {
+        if (std.sys.Env.var("PLASMA_PRIVATE_ACTIVATION") ?? "") != "1" { return 1 }
+        let target = ui.Window.open(360.0,220.0,"Plasma destination",.Dark,.Standard {})
+        if !target.is_open() { return 2 }
+        defer { if target.is_open() { target.close() } }
+        if std.sys.Env.var("PLASMA_EXPECT_X11") is .Some(_) {
+            let unsupported = [97u8]
+            if target.can_activate_wayland() { return 41 }
+            if !(target.request_wayland_activation(mut unsupported) is .Unavailable) || unsupported[0] != 0 { return 42 }
+            std.sys.Stdio.eprintln("X11 fallback passed.")
+            return 0
+        }
+        let a = ui.Scene.new<u64>(360.0,220.0)
+        let first = State {}
+        a.invalidate()
+        for i in 0..40u64 { if !pump(mut target,mut a,mut first) { return 3 } }
+        if !first.focused { return 4 }
+        let launcher = ui.Window.open(320.0,200.0,"Plasma launcher",.Dark,.Standard {})
+        if !launcher.is_open() { return 5 }
+        defer launcher.close()
+        let b = ui.Scene.new<u64>(320.0,200.0)
+        let second = State {}
+        b.invalidate()
+        for i in 0..30u64 {
+            if !pump(mut target,mut a,mut first) || !pump(mut launcher,mut b,mut second) { return 6 }
+        }
+        std.sys.Stdio.eprintln("Separate windows ready. Requesting focus for the background window.")
+        let forward = handoff(mut launcher,mut b,mut second,mut target,mut a,mut first)
+        if forward != 0 { return forward }
+        std.sys.Stdio.eprintln("Destination focused. Returning focus with a fresh token.")
+        let back = handoff(mut target,mut a,mut first,mut launcher,mut b,mut second)
+        if back != 0 { return back }
+        std.sys.Stdio.eprintln("Both directions passed. Each request used zero Blood heap allocations.")
+        let layer = new_panel(mut launcher,mut b,mut second)
+        if layer != 0 { return layer }
+        for i in 0..40u64 { if !pump(mut launcher,mut b,mut second) { return 37 } }
+        if !second.focused { return 38 }
+        std.sys.Stdio.eprintln("Exclusive panel focused and closed. Focus returned to its owner.")
+        target.set_visible(false)
+        let token = [97u8]
+        if target.can_activate_wayland() || !(target.request_wayland_activation(mut token) is .Unavailable) { return 20 }
+        if token[0] != 0 { return 21 }
+        let fresh = [0u8;4095]
+        let size = ui.ActivationProbe.issue(launcher.host_handle(),mut fresh)
+        if size == 0 || size > fresh.len { return 25 }
+        target.set_visible(true)
+        a.invalidate()
+        if !pump(mut target,mut a,mut first) { return 22 }
+        if !(target.request_wayland_activation(mut fresh[0..size]) is .Queued) { return 26 }
+        for i in 0..30u64 {
+            if !pump(mut target,mut a,mut first) || !pump(mut launcher,mut b,mut second) { return 27 }
+        }
+        if !first.focused || second.focused { return 28 }
+        if !target.can_activate_wayland() { return 23 }
+        let before = first.submits + second.submits
+        let calls = std.perf.heap_allocs()
+        let start = std.perf.now_ns()
+        while std.perf.now_ns()-start < 2_000_000_000 {
+            if !pump(mut target,mut a,mut first,250) || !pump(mut launcher,mut b,mut second,250) { return 43 }
+        }
+        if first.submits + second.submits != before { return 44 }
+        if std.perf.heap_allocs() != calls { return 45 }
+        std.sys.Stdio.eprintln("Two seconds settled with no present calls or Blood heap allocations.")
+        target.close()
+        if target.can_activate_wayland() { return 24 }
+        let hud = ui.Window.open(200.0,100.0,"noninteractive",.Dark,.OverlayHud {})
+        if !hud.is_open() { return 46 }
+        defer hud.close()
+        if hud.can_activate_wayland() { return 47 }
+        let refused = [97u8]
+        if !(hud.request_wayland_activation(mut refused) is .Unavailable) || refused[0] != 0 { return 48 }
+        std.sys.Stdio.eprintln("Hidden, restored, closed and non-key destinations passed.")
+    }
+    0
+}

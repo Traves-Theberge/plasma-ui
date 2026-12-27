@@ -1,0 +1,49 @@
+namespace accessible
+
+// Alternate help/error on the gallery's real field. No GPU, reader process,
+// speech or display polling in the timed loop. ATK uses its own native heap.
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, plasma.atspi.Host } {
+        let window = ui.Window.open(820.0,486.0,"Plasma UI",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let bridge = plasma.atspi.Bridge.open(window,"Plasma UI","Plasma UI")
+        defer bridge.close()
+        let scene = ui.Scene.new<gallery.Msg>(820.0,486.0)
+        let state = gallery.State { page: 5 }
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(state,mut shell,ui.OutlineText {},gallery.draw)
+        let end = std.perf.now_ns()+8_000_000_000
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        loop {
+            bridge.pump()
+            bridge.publish(window,scene,false)
+            if plasma.atspi.Host.frame(window.host_handle()) == 1 { break }
+            if std.perf.now_ns() >= end { return 3 }
+            let _ = window.poll_window(bridge.wait_ms(1000),mut events,mut scene,ui.OutlineText {})
+        }
+        for publish in [false,true,true,false] {
+            let calls = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            for i in 0..1020 {
+                if i == 20 {
+                    calls = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                let msg = gallery.Msg.Edit(if i%2 == 0 { "" } else { "demo" })
+                ui.dispatch_with(mut scene,mut state,move msg,gallery.draw,gallery.on)
+                let kind = scene.step_with(state,mut shell,ui.OutlineText {},gallery.draw)
+                if kind is .Idle || scene.a11y.update.is_empty() { return 4 }
+                if publish { bridge.publish(window,scene,true) }
+            }
+            let ns = (std.perf.now_ns()-start)/1000
+            let allocs = std.perf.heap_allocs()-calls
+            let size = std.perf.heap_bytes()-bytes
+            std.sys.Stdio.eprintln("publish=${publish} edits=1000 allocs=${allocs} bytes=${size} ns/edit=${ns}")
+            if allocs != 0 || size != 0 { return 5 }
+        }
+    }
+    0
+}

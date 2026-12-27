@@ -13,11 +13,11 @@ priv fn example_code(mut v: ui.View<Msg>, page: u64, mono: ui.StyleId) {
             "    plasma.ButtonSpec { disabled: s.clicks == 0 }, p, .Clear)"
         ],mono)
         2 => lines(mut v,[
-            "let spec = plasma.CheckboxSpec { state: s.files() }",
-            "plasma.checkbox_with(mut v, \"all\", \"Select all\",",
-            "    spec, p, .CheckAll)",
-            "plasma.checkbox(mut v, \"hidden\", \"Hidden files\",",
-            "    s.checked, p, .Check)"
+            "let spec = plasma.CheckboxSpec {",
+            "    state: s.files()",
+            "}",
+            "plasma.checkbox_with(mut v, \"all\",",
+            "    \"Select all\", spec, p, .CheckAll)"
         ],mono)
         3 => lines(mut v,[
             "plasma.segments(mut v, \"layout\", [\"5.0.6\", \"5.1.0\", \"5.1.1–5.1.3\"],",
@@ -40,16 +40,20 @@ priv fn example_code(mut v: ui.View<Msg>, page: u64, mono: ui.StyleId) {
             "let event = live.observe(.Status, label)"
         ],mono)
         7 => lines(mut v,[
-            "plasma.search_select_editor(mut v, \"keyboard\", \"Keyboard\", devices,",
-            "    s.device, s.choosing, s.search, s.editor, p, { e => .Select(e) },",
-            "    { move change => .Filter(move change) })"
+            "plasma.search_select_editor(",
+            "    mut v, \"keyboard\", \"Keyboard\",",
+            "    devices, s.device, s.choosing,",
+            "    s.search, s.editor, p,",
+            "    { e => .Select(e) },",
+            "    { move c => .Filter(move c) })"
         ],mono)
         8 => lines(mut v,[
-            "plasma.confirmation(mut v, \"review\", plasma.Confirmation {",
-            "    title: \"Start a test session?\", action: \"Start test\",",
-            "    detail: \"Use simulated input only. No devices are opened.\",",
-            "    button: plasma.ButtonSpec { kind: .Warning }",
-            "}, p, .Cancel, .Accept)"
+            "let dialog = plasma.AlertDialog {",
+            "    title: \"Clear sample history?\",",
+            "    description: \"You can’t undo this.\",",
+            "    action: \"Clear history\",",
+            "    destructive: true",
+            "}"
         ],mono)
         _ => lines(mut v,[
             "plasma.activity(mut v, \"history\", \"Input activity\", \"evt/s\", samples, p)"
@@ -85,16 +89,35 @@ priv fn history(offset: u64, keyboard: bool, mouse: bool = true) -> [u64;40] {
     samples
 }
 
-fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
-    let label = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
-    let note = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
-    let mono = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.text)
-    let code = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: 6.0, pad: ui.Insets.all(12.0) })
+// Leave 280 points for names alongside a 156 point secondary selector.
+const PICKER_ROW: f32 = 280.0+156.0
+const DEVICE_ROW: f32 = 420.0
+
+fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
+    let space = plasma.Container.new(inner)
+    let flow = plasma.Adaptive { row_min: PICKER_ROW+p.tokens.space.block,
+        row_gap: p.tokens.space.block, column_gap: p.tokens.space.inline_gap }
+    let label = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let note = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.text)
+    let code = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: p.tokens.corners.code, pad: ui.Insets.all(p.tokens.space.block) })
     v.row("preview",ui.Box { h: .Fixed(42.0), align: .Center }) { mut v =>
-        v.text("heading","Preview",label)
+        v.text("heading",if s.motion.active { "Loop preview" } else if s.language.active { "Localization" } else if s.typography.open { "Text metrics" } else { "Preview" },label)
         v.describe_heading()
         v.space()
-        v.text("value",current(s),note)
+        if (s.page == 5 && !s.typography.open) || (s.page == 7 && !s.language.active && space.fits(flow.row_min)) {
+            v.text("value",current(s),note)
+            v.spacer("gap",.Fixed(p.metrics().gap),.Fixed(1.0))
+        }
+        if s.motion.active {
+            v.text("value",if s.motion.outro { "Outro selected" } else { "Intro selected" },note)
+        } else if s.page == 5 {
+            plasma.toggle(mut v,"type","Typography",plasma.ToggleSpec { pressed: s.typography.open },p,.Typography)
+        } else if s.page == 7 {
+            plasma.toggle(mut v,"languages","Languages",plasma.ToggleSpec { pressed: s.language.active },p,.Languages)
+        } else if s.page == 8 {
+            plasma.button(mut v,"clear","Clear history…",.Normal,p,.ClearHistory)
+        } else { v.text("value",current(s),note) }
     }
     plasma.rule(mut v,"preview-line",p)
     let h = match s.page {
@@ -105,10 +128,10 @@ fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
         _ => if s.compact { 68.0f32 } else { 86.0f32 }
     }
     let picker = s.page == 7
-    v.col("sample",ui.Box { min_h: if picker { 0.0 } else { h }, gap: if s.page == 2 { 2.0 } else { 8.0 }, justify: .Center,
+    v.col("sample",ui.Box { min_h: if picker { 0.0 } else { h }, gap: if s.page == 2 { p.tokens.space.mini } else { p.metrics().gap }, justify: .Center,
         pad: ui.Insets.xy(0.0,if picker && s.compact { 6.0 } else if picker { 10.0 } else { 0.0 }) }) { mut v =>
         match s.page {
-            1 => v.row("buttons",ui.Box { gap: 8.0 }) { mut v =>
+            1 => v.row("buttons",ui.Box { gap: p.metrics().gap }) { mut v =>
                 plasma.button(mut v,"add","Add item",.Primary,p,.Click)
                 plasma.button_with(mut v,"clear","Clear",plasma.ButtonSpec { disabled: s.clicks == 0 },p,.Clear)
                 v.space()
@@ -118,48 +141,49 @@ fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                 plasma.checkbox_with(mut v,"all","Select all",plasma.CheckboxSpec { state: s.files() },p,.CheckAll)
                 plasma.rule(mut v,"divider",p)
                 plasma.checkbox(mut v,"hidden","Hidden files",s.checked,p,.Check)
-                plasma.checkbox(mut v,"ignored","Ignored files",s.ignored,p,.CheckIgnored)
+                plasma.checkbox(mut v,"ignored","Ignored files in nested folders and linked workspaces",s.ignored,p,.CheckIgnored)
                 plasma.checkbox_with(mut v,"protected","Protected files",plasma.CheckboxSpec { disabled: true },p,.Check)
             }
             3 => {
                 v.text("label","Plugin version",label)
                 plasma.segments(mut v,"layout",["5.0.6","5.1.0","5.1.1–5.1.3"],s.profile,p,{ i => .Pick(i) })
             }
-            4 => {
+            4 => if s.motion.active { motion_example(s.motion,mut v,p,inner) } else {
                 let detail = if s.locked { "Locked during a session." } else { "Include game controls." }
                 plasma.setting_row(mut v,"save","Keyboard",detail,s.enabled,0.0,p,.Flip,
                     if s.locked { .Disabled } else { .Enabled })
                 plasma.setting_row(mut v,"session","Session active","Lock the keyboard setting.",s.locked,0.0,p,.Lock)
             }
-            5 => plasma.field(mut v,"name","Source name",s.value,
+            5 => if s.typography.open { typography_example(s.typography,mut v,p) } else { plasma.field(mut v,"name","Source name",s.value,
                 if s.value.trim().len == 0 { .Error(REQUIRED_NAME) } else { .Help("Use the same name in OBS.") },
-                p,{ move text => .Edit(move text) })
+                p,{ move text => .Edit(move text) }) }
             6 => v.row("statuses",ui.Box { align: .Center }) { mut v =>
                 let color = match s.phase { 0 => p.success, 1 => p.warning, _ => p.muted }
-                plasma.status(mut v,"state",s.connection(),color)
+                plasma.status(mut v,"state",s.connection(),color,p)
                 v.space()
                 plasma.button(mut v,"cycle","Next state",.Normal,p,.Cycle)
             }
-            7 => {
-                let narrow = v.width() < NARROW
-                let choices = if narrow { v.open_col("choices",ui.Box { gap: 8.0 }) }
-                    else { v.open_row("choices",ui.Box { gap: 12.0 }) }
-                defer v.end(move choices)
-                v.col("primary",ui.Box { gap: 5.0 }) { mut v =>
-                    v.text("label","Keyboard",label)
-                    plasma.search_select_editor(mut v,"keyboard","Keyboard",s.devices.view_of(),s.device,s.choosing,
-                        s.search,s.editor,p,{ e => .Select(e) },{ move change => .Filter(move change) })
-                }
-                if !narrow || !s.choosing {
-                    v.col("secondary",ui.Box { w: if narrow { .Fill } else { .Fixed(156.0) }, gap: 5.0 }) { mut v =>
-                        v.text("label","Mouse",label)
-                        plasma.select(mut v,"empty","Mouse",[],0,false,p,{ event => .Select(event) })
+            7 => if s.language.active { language_example(s,mut v,p) } else {
+                space.adaptive(mut v,"choices",flow) { mut v,axis =>
+                    let narrow = axis is .Vertical
+                    v.col("primary",ui.Box { gap: p.tokens.space.row }) { mut v =>
+                        v.text("label","Keyboard",label)
+                        plasma.search_select_editor(mut v,"keyboard","Keyboard",s.devices.view_of(),s.device,s.choosing,
+                            s.search,s.editor,p,{ e => .Select(e) },{ move change => .Filter(move change) })
+                    }
+                    if !narrow || !s.choosing {
+                        v.col("secondary",ui.Box { w: if narrow { .Fill } else { .Fixed(156.0) }, gap: p.tokens.space.row }) { mut v =>
+                            v.text("label","Mouse",label)
+                            plasma.select(mut v,"empty","Mouse",[],0,false,p,{ event => .Select(event) })
+                        }
                     }
                 }
             }
             8 => {
-                if s.decision == 0 { plasma.notice(mut v,"warning","Review connection","Confirm before starting a simulated session.",.Warning,p) }
+                if s.decision == 0 { plasma.notice(mut v,"warning","Alert dialog","Try a test session or clear history. The first clear simulates a failure.",.Info,p) }
                 else if s.decision == 1 { plasma.notice(mut v,"cancelled","Test cancelled","No data was sent.",.Info,p) }
+                else if s.decision == 3 { plasma.notice(mut v,"kept","History kept","No entries were removed.",.Info,p) }
+                else if s.decision == 4 { plasma.notice(mut v,"cleared","Sample history cleared","The simulation finished.",.Success,p) }
                 else { plasma.notice(mut v,"done","Test confirmed","Simulation complete. No data was sent.",.Success,p) }
                 plasma.button(mut v,"open","Review test…",.Normal,p,.Review)
             }
@@ -176,16 +200,45 @@ fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
         v.text("title","Usage",label)
         v.describe_heading()
         v.space()
-        v.text("language","Blood",note)
+        if picker && !s.language.active {
+            v.text("layout",if space.fits(flow.row_min) { "Two columns" } else { "Stacked" },note)
+            v.spacer("gap",.Fixed(p.tokens.space.inline_gap),.Fixed(1.0))
+            plasma.segments(mut v,"code",["Picker","Layout"],s.picker_code,p,{ i => .PickerCode(i) })
+        } else { v.text("language","Blood",note) }
     }
-    v.col("snippet",ui.Box { style: code, gap: 4.0 }) { mut v =>
-        example_code(mut v,s.page,mono)
+    v.col("snippet",ui.Box { style: code, gap: p.tokens.space.stack }) { mut v =>
+        if s.motion.active {
+            lines(mut v,[
+                "let slide = plasma.Transition.rest(false)",
+                "slide.advance(outro, .Panel, pref, now)",
+                "let offset = slide.value() * travel",
+                "let wake = slide.wakeup()"
+            ],mono)
+        } else if s.typography.open {
+            v.text_box("prepare","label.prepare(mut scratch, mut window, text, spec)",.Fill,.Hug,mono)
+            v.text_box("draw","label.draw(mut v, \"title\")",.Fill,.Hug,mono)
+        } else if s.language.active {
+            v.text_box("locale","let words = locale.labels()",.Fill,.Hug,mono)
+            v.text_box("filter","words.filter = \"Search apps\"",.Fill,.Hug,mono)
+            v.text_box("picker","words.search_select_editor(…)",.Fill,.Hug,mono)
+        } else if picker && s.picker_code == 1 {
+            lines(mut v,[
+                "let pane = plasma.Container.new(width)",
+                "let flow = plasma.Adaptive {",
+                "    row_min: 448.0, row_gap: 12.0,",
+                "    column_gap: 8.0",
+                "}",
+                "pane.adaptive(mut v, \"pair\", flow) {",
+                "    mut v, axis => pair(mut v, axis)",
+                "}"
+            ],mono)
+        } else { example_code(mut v,s.page,mono) }
     }
 }
 
 priv fn source_form(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
-    let heading = plasma.type_style(mut v,16.0,ui.FACE_SEMIBOLD,p.text)
-    let label = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
+    let heading = plasma.type_style(mut v,p.tokens.type_scale.display,ui.FACE_SEMIBOLD,p.text)
+    let label = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
     let issue = s.draft.issue()
     v.key(.Escape,ui.Mods {},.DiscardSource)
     v.text("title","Edit source",heading)
@@ -201,12 +254,14 @@ priv fn source_form(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
 }
 
 fn overlay_preview(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
-    let narrow = v.width() < NARROW
+    let space = plasma.Container.new(inner)
+    let flow = plasma.Adaptive { row_min: DEVICE_ROW, row_gap: 26.0, column_gap: p.tokens.space.mini }
+    let narrow = !space.fits(flow.row_min)
     let gap = if s.compact || narrow { 8.0f32 } else { 14.0f32 }
     v.col("demo",ui.Box { pad: ui.Insets.xy(0.0,gap), gap }) { mut v =>
         if s.configuring { source_form(s,mut v,p); return }
-        let heading = plasma.type_style(mut v,15.0,ui.FACE_SEMIBOLD,p.text)
-        let note = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+        let heading = plasma.type_style(mut v,p.tokens.type_scale.heading,ui.FACE_SEMIBOLD,p.text)
+        let note = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
         let missing = !s.keyboard && !s.mouse
         let samples = history(s.ticks,s.keyboard,s.mouse)
         v.row("summary",ui.Box { align: .Center }) { mut v =>
@@ -214,24 +269,23 @@ fn overlay_preview(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32)
             v.describe_heading()
             v.space()
             plasma.status(mut v,"state",if s.running { "Simulating" } else if missing { "No inputs" } else { "Ready" },
-                if s.running { p.success } else if missing { p.warning } else { p.muted })
+                if s.running { p.success } else if missing { p.warning } else { p.muted },p)
         }
         v.col("panel",ui.Box { gap }) { mut v =>
             plasma.activity(mut v,"chart","Input activity","evt/s",samples,p,inner)
             plasma.rule(mut v,"divider",p)
-            let group = if narrow { v.open_col("devices",ui.Box { gap: 2.0 }) }
-                else { v.open_row("devices",ui.Box { gap: 26.0 }) }
-            defer v.end(move group)
-            let t = (39+s.ticks)%79
-            let keys = if !s.keyboard { "Disabled" } else if s.running { "${key_rate(t)} evt/s" } else { "Game controls" }
-            let pointer = if !s.mouse { "Disabled" } else if s.running { "${pointer_rate(t)} evt/s" } else { "Movement and buttons" }
-            plasma.switch_row(mut v,"keyboard","Keyboard",keys,
-                plasma.SwitchSpec { checked: s.keyboard, disabled: s.running },p,.DemoInput)
-            plasma.switch_row(mut v,"mouse","Mouse",pointer,
-                plasma.SwitchSpec { checked: s.mouse, disabled: s.running },p,.DemoMouse)
+            space.adaptive(mut v,"devices",flow) { mut v,_ =>
+                let t = (39+s.ticks)%79
+                let keys = if !s.keyboard { "Disabled" } else if s.running { "${key_rate(t)} evt/s" } else { "Game controls" }
+                let pointer = if !s.mouse { "Disabled" } else if s.running { "${pointer_rate(t)} evt/s" } else { "Movement and buttons" }
+                plasma.switch_row(mut v,"keyboard","Keyboard",keys,
+                    plasma.SwitchSpec { checked: s.keyboard, disabled: s.running },p,.DemoInput)
+                plasma.switch_row(mut v,"mouse","Mouse",pointer,
+                    plasma.SwitchSpec { checked: s.mouse, disabled: s.running },p,.DemoMouse)
+            }
         }
         plasma.rule(mut v,"divider",p)
-        v.row("source",ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        v.row("source",ui.Box { align: .Center, gap: p.tokens.space.inline_gap }) { mut v =>
             let version = match s.source.version { 0 => "Plugin 5.0.6", 1 => "Plugin 5.1.0", _ => "Plugin 5.1.1–5.1.3" }
             copy(mut v,p,s.source.name,version)
             plasma.button_with(mut v,"edit","Edit source",plasma.ButtonSpec { disabled: s.running },p,.Configure)
@@ -239,7 +293,7 @@ fn overlay_preview(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32)
         plasma.button_with(mut v,"toggle",if s.running { "Stop demo" } else { "Start demo" },
             plasma.ButtonSpec { kind: if s.running { .Danger } else { .Primary }, disabled: missing, width: .Fill, height: 32.0 },p,.ToggleDemo)
         if missing {
-            let warning = plasma.type_style(mut v,12.0,ui.FACE_MEDIUM,p.warning)
+            let warning = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.warning)
             v.text("issue","Enable a keyboard or mouse to start.",warning)
         } else { v.text("privacy","Simulated input only. No capture or network traffic.",note) }
     }

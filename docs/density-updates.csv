@@ -1,0 +1,161 @@
+build,page,run,changes,allocs,bytes,ns_per_change
+old,Appearance,1,1000,0,0,67714
+old,Appearance,2,1000,0,0,69532
+old,Appearance,3,1000,0,0,66829
+old,Appearance,4,1000,0,0,66592
+old,Appearance,5,1000,0,0,66790
+old,Appearance,6,1000,0,0,67658
+old,Appearance,7,1000,0,0,68234
+old,Appearance,8,1000,0,0,67069
+old,Appearance,9,1000,0,0,67252
+old,Appearance,10,1000,0,0,66413
+old,Checkbox,1,1000,0,0,45708
+old,Checkbox,2,1000,0,0,46811
+old,Checkbox,3,1000,0,0,44945
+old,Checkbox,4,1000,0,0,46486
+old,Checkbox,5,1000,0,0,45679
+old,Checkbox,6,1000,0,0,47986
+old,Checkbox,7,1000,0,0,49084
+old,Checkbox,8,1000,0,0,43468
+old,Checkbox,9,1000,0,0,44241
+old,Checkbox,10,1000,0,0,48467
+old,Switch,1,1000,0,0,43616
+old,Switch,2,1000,0,0,42868
+old,Switch,3,1000,0,0,41806
+old,Switch,4,1000,0,0,44745
+old,Switch,5,1000,0,0,41519
+old,Switch,6,1000,0,0,41241
+old,Switch,7,1000,0,0,43278
+old,Switch,8,1000,0,0,42577
+old,Switch,9,1000,0,0,41342
+old,Switch,10,1000,0,0,42391
+old,Text field,1,1000,0,0,40750
+old,Text field,2,1000,0,0,39107
+old,Text field,3,1000,0,0,38276
+old,Text field,4,1000,0,0,37849
+old,Text field,5,1000,0,0,37986
+old,Text field,6,1000,0,0,38091
+old,Text field,7,1000,0,0,39164
+old,Text field,8,1000,0,0,38145
+old,Text field,9,1000,0,0,38043
+old,Text field,10,1000,0,0,39233
+new,Appearance,1,1000,0,0,69177
+new,Appearance,2,1000,0,0,67027
+new,Appearance,3,1000,0,0,66485
+new,Appearance,4,1000,0,0,66585
+new,Appearance,5,1000,0,0,68875
+new,Appearance,6,1000,0,0,70165
+new,Appearance,7,1000,0,0,68536
+new,Appearance,8,1000,0,0,68569
+new,Appearance,9,1000,0,0,66793
+new,Appearance,10,1000,0,0,66375
+new,Checkbox,1,1000,0,0,48422
+new,Checkbox,2,1000,0,0,49033
+new,Checkbox,3,1000,0,0,48510
+new,Checkbox,4,1000,0,0,50492
+new,Checkbox,5,1000,0,0,51272
+new,Checkbox,6,1000,0,0,49884
+new,Checkbox,7,1000,0,0,49784
+new,Checkbox,8,1000,0,0,50517
+new,Checkbox,9,1000,0,0,47725
+new,Checkbox,10,1000,0,0,47395
+new,Switch,1,1000,0,0,44107
+new,Switch,2,1000,0,0,46761
+new,Switch,3,1000,0,0,44369
+new,Switch,4,1000,0,0,45052
+new,Switch,5,1000,0,0,46047
+new,Switch,6,1000,0,0,46697
+new,Switch,7,1000,0,0,46385
+new,Switch,8,1000,0,0,46226
+new,Switch,9,1000,0,0,43900
+new,Switch,10,1000,0,0,43777
+new,Text field,1,1000,0,0,40398
+new,Text field,2,1000,0,0,42158
+new,Text field,3,1000,0,0,41036
+new,Text field,4,1000,0,0,42620
+new,Text field,5,1000,0,0,42068
+new,Text field,6,1000,0,0,42436
+new,Text field,7,1000,0,0,42370
+new,Text field,8,1000,0,0,42757
+new,Text field,9,1000,0,0,39593
+new,Text field,10,1000,0,0,41359
+omitted,Appearance,1,1000,0,0,66653
+omitted,Appearance,2,1000,0,0,66941
+omitted,Appearance,3,1000,0,0,67798
+omitted,Appearance,4,1000,0,0,66422
+omitted,Appearance,5,1000,0,0,66841
+omitted,Appearance,6,1000,0,0,66602
+omitted,Appearance,7,1000,0,0,68007
+omitted,Appearance,8,1000,0,0,67185
+omitted,Appearance,9,1000,0,0,67072
+omitted,Appearance,10,1000,0,0,67489
+omitted,Checkbox,1,1000,0,0,46250
+omitted,Checkbox,2,1000,0,0,46690
+omitted,Checkbox,3,1000,0,0,46675
+omitted,Checkbox,4,1000,0,0,45667
+omitted,Checkbox,5,1000,0,0,45464
+omitted,Checkbox,6,1000,0,0,45303
+omitted,Checkbox,7,1000,0,0,45251
+omitted,Checkbox,8,1000,0,0,47361
+omitted,Checkbox,9,1000,0,0,46234
+omitted,Checkbox,10,1000,0,0,46518
+omitted,Switch,1,1000,0,0,43238
+omitted,Switch,2,1000,0,0,42595
+omitted,Switch,3,1000,0,0,42832
+omitted,Switch,4,1000,0,0,42015
+omitted,Switch,5,1000,0,0,42537
+omitted,Switch,6,1000,0,0,42481
+omitted,Switch,7,1000,0,0,42230
+omitted,Switch,8,1000,0,0,43084
+omitted,Switch,9,1000,0,0,42108
+omitted,Switch,10,1000,0,0,43029
+omitted,Text field,1,1000,0,0,39094
+omitted,Text field,2,1000,0,0,39283
+omitted,Text field,3,1000,0,0,38961
+omitted,Text field,4,1000,0,0,38664
+omitted,Text field,5,1000,0,0,38959
+omitted,Text field,6,1000,0,0,38935
+omitted,Text field,7,1000,0,0,41507
+omitted,Text field,8,1000,0,0,39708
+omitted,Text field,9,1000,0,0,39647
+omitted,Text field,10,1000,0,0,39085
+toggle,Appearance,1,1000,0,0,67420
+toggle,Appearance,2,1000,0,0,67065
+toggle,Appearance,3,1000,0,0,66077
+toggle,Appearance,4,1000,0,0,67597
+toggle,Appearance,5,1000,0,0,66925
+toggle,Appearance,6,1000,0,0,66790
+toggle,Appearance,7,1000,0,0,65983
+toggle,Appearance,8,1000,0,0,66451
+toggle,Appearance,9,1000,0,0,69336
+toggle,Appearance,10,1000,0,0,67332
+toggle,Checkbox,1,1000,0,0,49784
+toggle,Checkbox,2,1000,0,0,49247
+toggle,Checkbox,3,1000,0,0,48471
+toggle,Checkbox,4,1000,0,0,48839
+toggle,Checkbox,5,1000,0,0,48039
+toggle,Checkbox,6,1000,0,0,48529
+toggle,Checkbox,7,1000,0,0,48535
+toggle,Checkbox,8,1000,0,0,48525
+toggle,Checkbox,9,1000,0,0,53284
+toggle,Checkbox,10,1000,0,0,50645
+toggle,Switch,1,1000,0,0,45191
+toggle,Switch,2,1000,0,0,45389
+toggle,Switch,3,1000,0,0,44558
+toggle,Switch,4,1000,0,0,44818
+toggle,Switch,5,1000,0,0,43942
+toggle,Switch,6,1000,0,0,44733
+toggle,Switch,7,1000,0,0,43688
+toggle,Switch,8,1000,0,0,44844
+toggle,Switch,9,1000,0,0,43786
+toggle,Switch,10,1000,0,0,43879
+toggle,Text field,1,1000,0,0,41195
+toggle,Text field,2,1000,0,0,41678
+toggle,Text field,3,1000,0,0,41125
+toggle,Text field,4,1000,0,0,41531
+toggle,Text field,5,1000,0,0,39819
+toggle,Text field,6,1000,0,0,41143
+toggle,Text field,7,1000,0,0,40603
+toggle,Text field,8,1000,0,0,41126
+toggle,Text field,9,1000,0,0,41100
+toggle,Text field,10,1000,0,0,44538

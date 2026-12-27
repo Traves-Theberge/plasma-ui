@@ -1,0 +1,76 @@
+namespace gallery
+
+const CLEARING: str = "Clearing sample history…"
+const FAILED: str = "History is busy. Nothing was cleared."
+const WAIT_NS: u64 = 2_000_000_000
+
+fn alert_spec(danger: bool) -> plasma.AlertDialog {
+    if danger {
+        plasma.AlertDialog { title: "Clear sample history?", action: "Clear history", destructive: true,
+            description: "This clears all demo entries. You can’t undo it.",
+            pending: CLEARING, failure: FAILED }
+    } else {
+        plasma.AlertDialog { title: "Start a test session?", action: "Start test",
+            description: "Use simulated input only. No devices are opened." }
+    }
+}
+
+fn show_alert(s: State, owner: plasma.FocusScope, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let portal = plasma.Portal { host: ui.key("shell"),origin: alert_opener(s.clearing),owner }
+    let _ = alert_spec(s.clearing).render(s.alert,mut v,s.root,portal,"review",p,plasma.Labels {},
+        { request => .Alert(request) })
+}
+
+fn alert_opener(clear: bool) -> ui.Id {
+    if clear { body_id(8).child("preview").child("clear") } else { sample_id(8).child("open") }
+}
+
+fn alert_event(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let order = [plasma.FocusTarget { id: alert_opener(true) },plasma.FocusTarget { id: alert_opener(false) }]
+    if (msg is .Review || msg is .ClearHistory) && s.root.depth() == 0 {
+        let danger = msg is .ClearHistory
+        let parent = s.root.current()
+        if alert_spec(danger).open(mut s.alert,mut s.root,mut cmds,parent,ui.key("shell").child("review"),
+            alert_opener(danger),order) {
+            s.clearing = danger
+            s.retrying = false
+        }
+    } else if msg is .Alert(req) {
+        let retry = s.alert.phase() is .Failed
+        match alert_spec(s.clearing).handle(mut s.alert,mut s.root,mut cmds,req,order) {
+            .Ignore => ()
+            .Cancelled | .Stop(_) => s.decision = if s.clearing { 3 } else { 1 }
+            .Start(ticket) => {
+                if s.clearing { s.retrying = retry }
+                else if s.alert.finish(mut s.root,mut cmds,ticket,true,order) { s.decision = 2 }
+            }
+        }
+    } else if msg is .ClearResult(ticket,ok) && s.clearing {
+        if s.alert.finish(mut s.root,mut cmds,ticket,ok,order) && ok { s.decision = 4 }
+    }
+}
+
+// The simulated service fails once, then succeeds. One deadline per
+// attempt, no recurring tick, and a cancelled request cannot settle later.
+@derive(Copy)
+pub struct AlertClock {
+    ticket: Option<plasma.AlertTicket> = .None
+    due: u64 = 0
+}
+
+pub fn AlertClock.wakeup(clock: AlertClock) -> ui.Wakeup {
+    if clock.ticket is .None { .Idle } else { .At { deadline_ns: clock.due } }
+}
+
+pub fn AlertClock.advance(mut clock: AlertClock, mut s: State, mut scene: ui.Scene<Msg>, now: u64) {
+    let job = s.alert.pending()
+    if job != clock.ticket {
+        clock.ticket = job
+        clock.due = now.saturating_add(WAIT_NS)
+    }
+    if job is .Some(t) && now >= clock.due {
+        clock.ticket = .None
+        let success = s.retrying
+        ui.dispatch_with(mut scene,mut s,.ClearResult(t,success),draw,on)
+    }
+}

@@ -1,8 +1,71 @@
 # Plasma 0.2.0 API
 
-This guide targets [Plasma 0.2.0 on Blood 0.0.24](consumer.md#verified-git-dependency). Input Overlay uses an [earlier local snapshot](consumer.md#next-pin-for-input-overlay) of 0.2.0. Check the file hashes before relying on this workspace's newer APIs. Its last Git pin was 0.1.0. The library lives in [controls.blood](../plasma/controls.blood), [selection.blood](../plasma/selection.blood), [forms.blood](../plasma/forms.blood), [focus.blood](../plasma/focus.blood), [scopes.blood](../plasma/scopes.blood), [keyboard.blood](../plasma/keyboard.blood), [announcements.blood](../plasma/announcements.blood) and [activity.blood](../plasma/activity.blood). It has no entry point, declares `caps: []` and exports no native callbacks.
+This guide targets [Plasma 0.2.0 on Blood 0.0.24](consumer.md#verified-git-dependency). Input Overlay uses an [earlier local snapshot](consumer.md#next-pin-for-input-overlay) of 0.2.0. Check the file hashes before relying on this workspace's newer APIs. Its last Git pin was 0.1.0. The library lives in [controls.blood](../plasma/controls.blood), [selection.blood](../plasma/selection.blood), [forms.blood](../plasma/forms.blood), [focus.blood](../plasma/focus.blood), [scopes.blood](../plasma/scopes.blood), [keyboard.blood](../plasma/keyboard.blood), [announcements.blood](../plasma/announcements.blood) and [activity.blood](../plasma/activity.blood). The local workspace adds [Slider](../plasma/slider.blood), [Toggle](../plasma/toggle.blood), [level indicators](../plasma/level.blood) and [drag sessions](../plasma/drag.blood) after that Git pin. The package has no entry point, declares `caps: []` and exports no native callbacks.
+
+## Optional Wayland host
+
+The [activation adapter](activation.md) adds `Window.can_activate_wayland()` and `Window.request_wayland_activation(mut bytes)` to a staged Blood 0.0.24 Linux host. Applications can forward a one-use launcher token to an existing or newly mapped window. The standard Plasma package and gallery use the unmodified SDK.
 
 ## Theme and size
+
+The local workspace adds [`plasma.Theme`](../plasma/theme.blood) for applications that change appearance at runtime. It resolves to the same `Palette` accepted by existing controls. A subtree can inherit the parent, override one property, or select System inside a fixed theme.
+
+```blood
+let saved = plasma.Theme { mode: .System, accent: .Mint, density: .Compact }
+let system = plasma.SystemAppearance { scheme: .Light }
+let page = saved.palette(system)
+let preview = saved.scoped(plasma.ThemeOverride { mode: .Some(.Dark) })
+let local = preview.palette(system)
+```
+
+Here the page is light, the preview is dark, and both use Mint and Compact. Pass the appropriate palette to each control. No global theme stack or teardown is needed. `ThemeOverride` accepts optional `mode`, `accent` and `density`. Recompute the scoped value from the current parent when drawing. The [gallery example](../examples/gallery/view.blood) uses this for its Local preview row.
+
+| Setting | Values |
+| --- | --- |
+| `ThemeMode` | Dark, Light, HighContrast, System |
+| `Accent` | Lilac, Blue, Mint, Amber, Rose |
+| `Density` | Regular, Compact |
+| `SystemAppearance` | `scheme` is Unspecified, Dark or Light. `high_contrast` takes precedence in System mode. |
+
+For persisted choices use `t.encode()` and `plasma.Theme.decode(code) ?? plasma.Theme {}`. The version-one unsigned decimal code is four digits in order of format version, mode index, accent index and density index. Indices start at zero in the order above. `1300` means System, Lilac and Regular. Unavailable desktop information resolves to dark. Explicit modes ignore the desktop. `SystemAppearance.from_portal(scheme,contrast)` accepts the two unsigned desktop values. Save only the requested preferences. The [Linux example](theme.md#linux-gallery) owns change notifications and persistence. Existing Git consumers need a later revision for these APIs.
+
+### Theme tokens
+
+In the working tree, `Palette.tokens` holds a [shared scale](tokens.md#inventory) for type, spacing, corners, elevation and interaction. Pass the palette to controls as usual. To style a subtree, start with the current values so outer overrides survive.
+
+```blood
+let t = p.tokens.clone()
+t.corners.control = 9.0
+t.space.inline_gap = 10.0
+let local = p.with_tokens(t)
+plasma.actions(mut v,"publish","Save",plasma.ButtonSpec { kind: .Primary },local,.Cancel,.Save)
+```
+
+| Token group | Public values |
+| --- | --- |
+| `type_scale` · `TypeScale` | `caption`, `body`, `label`, `title`, `heading`, `display` |
+| `space` · `Spacing` | `seam`, `mini`, `tight`, `stack`, `row`, `related`, `icon`, `inline_gap`, `inset`, `group`, `block`, `panel` |
+| `corners` · `Corners` | `mark`, `stripe`, `row`, `control`, `panel`, `code`, `dialog` |
+| `elevation` · `Elevation` | `card` and `dialog` each take a `Shadow` with `blur`, `dy` and `alpha`. Use `shadow.apply(style)` for custom surfaces. `scrim` sets the modal backdrop opacity. |
+| `interaction` · `Interaction` | `stroke`, `hover_mix`, `selected_mix`, `notice_mix`, optional `disabled_text` |
+
+`p.disabled_ink()` falls back to `p.muted`. `p.selected_fill()`, `p.notice_fill(color)` and `p.filled_hover(fill,fg)` blend the current palette into Blood colors. Neutral hover and keyboard focus still use `p.hover` and `p.focus`. Supplying tokens to a control preserves its ID, input behavior and enabled state. [Appearance → Tokens](tokens.md#interactive-comparison) exercises inheritance, isolated overrides and reset. Height, line wrapping and fixed geometry still constrain custom type sizes. Check your layout at the smallest supported window.
+
+### Density
+
+In the working tree, use `p.metrics()` to align your own rows with Plasma. Resolve it from the same palette as the controls. The [density guide](density.md#shared-measurements) lists the fields and the defaults for each mode.
+
+```blood
+let m = p.metrics()
+v.row("tools",ui.Box { gap: m.gap, align: .Center }) { mut v =>
+    plasma.button(mut v,"add","Add",.Primary,p,.Add)
+    plasma.toggle(mut v,"pin","Pin",plasma.ToggleSpec { pressed: s.pinned },p,.Pin)
+}
+```
+
+Standard control height is 28 points in Regular and 24 in Compact. `plasma.MIN_TARGET` is 24 points. Wrapped labels can grow the row. Keep explicit widths wide enough for short button and segment labels. Sliders retain their end inset and travel. When memoizing a layout, include density or the derived dimensions in its revision. Density can change with keyboard focus in place.
+
+### Palette fields
 
 Start with `plasma.Palette {}`, `plasma.Palette.light()` or `plasma.Palette.contrast()`. The last is a high-contrast dark theme. Set `p.density = .Compact` for shorter controls, or use the default `.Regular`. Set fields on a palette before drawing and pass it by borrow. For an independent copy, use `p.clone()`. Colors are opaque `u32` values in `0xRRGGBB` form.
 
@@ -21,6 +84,371 @@ Start with `plasma.Palette {}`, `plasma.Palette.light()` or `plasma.Palette.cont
 
 Switches and checkboxes use an inset outline on the full keyboard target. The same `pressed_border` appears during a press. Keep `focus` legible on all surrounding surfaces, including hovered rows. The gallery uses a contrasting inner border on colored swatches.
 
+## Adaptive layout
+
+The local [container API](../plasma/layout.blood) uses the width a parent can give the group, in logical points. Blood's `v.width()` is the viewport width even inside a sidebar, card or scroll view. Subtract fixed siblings, dividers and parent padding before passing the offer to a child.
+
+```blood
+let pane = plasma.Container.new(offered,ui.Insets.xy(12.0,4.0))
+let flow = plasma.Adaptive {
+    row_min: 448.0, row_gap: 12.0, column_gap: 8.0
+}
+pane.adaptive(mut v,"devices",flow) { mut v,axis =>
+    let stacked = axis is .Vertical
+    v.col("primary",ui.Box {}) { mut v =>
+        plasma.setting(mut v,"keyboard","Keyboard",s.keyboard,p,.DemoInput)
+    }
+    let side: ui.Sizing = if stacked { .Fill } else { .Fixed(156.0) }
+    v.col("secondary",ui.Box { w: side }) { mut v =>
+        plasma.setting(mut v,"mouse","Mouse",s.mouse,p,.DemoMouse)
+    }
+}
+```
+
+The same control keys and declaration order keep the Tab sequence and accessible identity stable. The example reserves 280 points for the first column, 156 for the second and 12 for their gap. With 12 points of padding on each side the row first fits at an outer offer of 472. Give interactive children enough room for the [minimum target](#density). The container cannot shrink an oversized fixed child or decide which children to hide.
+
+- `Container.new(offered, padding)` accepts optional `ui.Insets`, defaulting to zero. Invalid, negative and non-finite lengths contribute zero. The left inset is capped to the offer and the right to the remainder.
+- `width()` returns the inner width. `padding()` returns the resolved insets for a custom box. `adaptive` already applies that padding. When nesting, start the next container with that child's actual share and its own padding.
+- `fits(minimum)` tests the unrounded inner width, inclusively. A nonpositive or non-finite minimum stacks. `adaptive` opens one full-width group with the same key and calls its body once with `.Horizontal` or `.Vertical`.
+- `edge(offset, scale, origin)` aligns an interior offset in points to the nearest device pixel. The optional origin is the absolute content start in logical points, defaulting to zero. Reuse the result on both sides of a seam. Endpoints stay exact and outside offsets clamp. An invalid scale or origin disables alignment. The host supplies the effective scale.
+
+[Device picker and session preview](../examples/gallery/examples.blood) use different thresholds. [Resize tests and measurements](layout.md) cover target bounds, the keyboard, the external reader and application scaling. This API is in the working tree only.
+
+## Testing a control
+
+The [component test guide](profiling.md#add-a-component) documents the reusable native input and profiling helpers. The comparison replays the same interaction with and without the Linux accessibility bridge. Test dependencies stay outside the Plasma library.
+
+## Slot
+
+Use [`plasma.slot`](../plasma/slot.blood) to give a single control an accessible value and extra behavior. It renders the child once in the original scope. It adds no node, style or Tab stop. Search the gallery for **Slot** to try the [workspace actions](../examples/gallery/management.blood).
+
+```blood
+let trigger = plasma.slot(mut v,names[i],disabled) { mut v =>
+    plasma.button_with(mut v,"manage","Manage",plasma.ButtonSpec { disabled },p,.Manage(owner,.Open(i)))
+}
+let _ = trigger.on_key(mut v,.Delete,ui.Mods {},.Manage(owner,.Delete(i)))
+```
+
+- Supply one leaf or one balanced container. A row with descendants is one child. The returned `SlotRef.state` is `.Attached`, `.Empty` or `.Multiple`. Invalid counts leave all emitted nodes alone, return a missing ID and reject bindings.
+- Keep `trigger.id` for focus, anchor geometry or restoration. It belongs to the child itself. Register events on the returned reference immediately, in the same draw and scope, before adding another node. Only the ID is a persistent reference.
+- The second argument is a fallback accessible value. Pass `""` to omit it. A child value takes precedence. A field always keeps its editor value, including an empty string. Either side can disable the child. Pass the same disabled state into the child's visual style. Slot leaves the palette, density and role with the control.
+- `on_click(mut v,move msg)` supplies a missing press action. Use this on a passive, visibly named target. An existing press wins. A text field or scroll surface cannot accept the fallback.
+- `map_click(mut v) { child => ... }` reads the existing press message and constructs one replacement application message. Nested mappings run from inside to outside. Construct messages during drawing and apply effects in the application's update handler. For a cancellable action, let that handler evaluate the child decision before doing the parent work.
+- `on_key(mut v,key,mods,move msg)` adds a focus-owned shortcut. The child's exact chord wins. Slot reserves Tab and Shift+Tab for traversal and unmodified Enter and Space for buttons. On fields, only function keys and hotkeys are eligible. All three methods return whether they registered a binding.
+
+The [tests and measurements](slot.md) cover input delivery, nested references, rejected bindings, disabled states and scene cost. Slot is local until a revision containing it is approved.
+
+## Portal
+
+A [Portal](../plasma/portal.blood) declares content once, as a sibling of the scrolling workspace in the window's root stack. The caller controls visibility, focus changes and cleanup. Search the gallery for **Portal** to try [Show tip and Open shortcuts](../examples/gallery/focus.blood).
+
+```blood
+let portal = plasma.Portal { host: ui.key("shell"), origin, owner: root.current() }
+let layout = plasma.PortalLayout { align: .End, justify: .Start, pad: ui.Insets.all(12.0) }
+let shown = portal.render(mut v,root,"help",layout) { mut v =>
+    plasma.button(mut v,"dismiss","Dismiss",.Normal,p,.Dismiss)
+}
+```
+
+- Pass the root stack's ID as `host`. The `origin` must be an existing ID in that window's base content. Use a stable ID per logical source and a fresh ID if the source is replaced. The detached destination is `portal.id("help")`. Its Dismiss button has the ID `portal.id("help").child("dismiss")`. The source and destination share no scroll clip.
+- Supply the `FocusScope` for the surface being drawn. Capture the original token in actions and check it with `root.owns` before applying late work. A window lifetime needs its own Root View. An app that queues multiple nonmodal requests in the same scope must also check its own request ID.
+- For nonmodal surfaces, call `render` last in the Content plane, after declaring the workspace. The full-window column passes through input. Give its panel bounds, style and actions. Default placement centers the children. `align`, `justify` and `pad` position them inside the window. Nonmodal controls follow the workspace in reader and Tab order. The caller can request focus on open and restore it on close.
+- For a modal, first use `root.enter` with `portal.id(key)` as the requested layer ID. In the Layer plane use `portal.trap(mut v,root,key,title,p,move dismiss)` with the active owner. This reuses [Focus Trap](#focus-trap) and its Close action. A nested surface keeps the stable base origin, while the focus stack remembers the particular button to return to in the parent. Handle dismissal with `root.leave`.
+- Both methods return false without invoking the body for a missing origin, wrong host or owner, duplicate key or wrong layer. If the app retires a source, clear its request and unmount dependent focus scopes in the same model update. Rendering never changes application state.
+
+[Tests and measurements](portal.md) cover the boundary. Use [Dismissable Layer](#dismissable-layer) for outside gestures. Use the [window stack](#overlay-and-dialog-stack) for priority among independent overlays. Use [Placement](#placement-and-collision) for trigger-relative geometry. Portal stays within one native window.
+
+## Placement and collision
+
+Try **Focus trap → Placement**. Activate **Anchor**. Use the arrow keys or **Move** to visit each corner. Change the preferred edge, alignment or reading direction. Escape on the card returns to Anchor. Press it again there to return to Placement.
+
+```blood
+let policy = plasma.Placement {
+    edge: .Below, align: .Start, direction: direction, scale: scale,
+    gap: 6.0, inset: ui.Insets.all(12.0)
+}
+let result = policy.at(scene,trigger,ui.Size { w: 216.0,h: 132.0 })
+```
+
+Read the [committed trigger](placement.md#coordinate-contract) after the scene steps. On a missing result, hide the panel and retire its interaction state. Pass the resolved direction of the trigger and the current pixels per point. Use logical point dimensions. When declaring the next frame, use `out.layout()` on the left-to-right root [Portal](#portal) and give its body `.Fixed(out.rect.w)` and `.Fixed(out.rect.h)`. Recompute when the trigger or viewport changes. Supply physical insets to exclude chrome and clipped regions.
+
+When the parent already knows its next layout, call `policy.place(anchor,viewport,size)` directly. The [gallery](../examples/gallery/placement.blood) uses the same local coordinate space for its controlled trigger and card, so both move in one frame. A trigger owned by a different subtree can use the [committed portal path](../examples/gallery/placement_tests.blood).
+
+- `.Above` and `.Below` use logical horizontal alignment. The inline edges `.Start` and `.End` mirror in RTL and align vertically. All four accept `.Start`, `.Center` and `.End` alignment.
+- `Placed.edge` reports the resolved logical side. `flipped` means the preferred side lacked room and the opposite had more. `shifted` means the cross-axis origin needed correction. `shrunk` means the caller must reflow, scroll or decline the smaller offer.
+- Geometry is independent of open state and focus. The gallery delegates both to [Popup](#popup). See [interaction and performance evidence](placement.md).
+
+## Popup
+
+Open **Focus trap → Placement → Anchor**. The [interactive example](../examples/gallery/placement.blood) uses one [Popup](../plasma/popup.blood) in the board's own coordinate space. Choose the window stack as the host to put the same control outside a scrolling container.
+
+```blood
+let popup = plasma.Popup.new(host,trigger,"tools")
+let panel = popup.panel()
+let actions = [plasma.FocusTarget { id: panel.child("close") }]
+let order = [plasma.FocusTarget { id: trigger }]
+let request = popup.request(root)
+```
+
+Emit the open request from the closed trigger. Handle it in the update callback with current enabled targets and the available [placement](#placement-and-collision). Pass `.None` when the content cannot use the available dimensions. Mark the trigger `ui.EXPANDED` while the popup is visible. A trigger toggle while open should send the current layer's `.Close` request.
+
+```blood
+let opened = popup.open(mut root,mut cmds,request,offer,order,actions)
+```
+
+The initial child defaults to the first enabled target. Pass an explicit initial ID and an optional `plasma.OverlayPolicy` after the children to override it. Generate a fresh request when another peer opens. The root generation rejects delayed requests and a request issued while already open. Invalid requests send no focus command. Construct the same descriptor each draw, using the same host, trigger and destination key. The stack stores the lifetime. No second open flag or retained layout is needed.
+
+```blood
+let box = ui.Box { pad: ui.Insets.all(8.0) }
+let shown = popup.render(mut v,root,"tools",offer,box) { mut v,move layer,move _placed =>
+    plasma.button(mut v,"close","Close",.Normal,p,.Dismiss(layer.request(.Close)))
+    v.on_key(.Escape,ui.Mods {},.Dismiss(layer.request(.Escape)))
+}
+```
+
+- Draw after the trigger in the chosen stack. The positioned column passes input through. The panel owns the hit rectangle and takes its size from the current offer. Set padding, gap and appearance on the supplied box. Content can adapt to the resolved side and available size. Keep IDs stable across a flip, shift or resize.
+- `popup.layer(root)` gives the visible peer, including when another nonmodal peer is above it. `popup.registered(root)` also finds a peer suspended behind a dialog. For delayed actions check the captured lifetime before applying effects.
+- For native outside dismissal, call `popup.host(mut gesture,root,scene,event,branches)` before normal routing for the top peer. It exempts the trigger and supplied branch rectangles. Forward Pass, stop Consume and dispatch Request to the model. This optional filter also handles plain Escape. Keep it installed on the restored trigger to suppress key repeats until a fresh Escape. For an editor that needs Escape first, call [DismissGesture.host](#dismissable-layer) with the trigger among its branches and bind Escape at the controls.
+- Accept a request with `popup.dismiss(mut root,mut cmds,request,order)`. Close, Escape and Outside return to the surviving opener or a fallback. To opt into dismissal on focus departure, enable the policy flag and use `layer.focus(root,scene,branches)` after a committed focus change. Include the trigger in those branches. FocusOutside preserves the new target.
+- Before losing an anchor, call `popup.unmount(mut root,mut cmds,layer,scene,surviving)` with the last committed scene. Only the top peer with focus inside restores it. Use `root.forget_overlay(layer)` instead when navigation already supplies a target. Cancel the window's in-progress outside gesture when retiring its owner. A missing trigger or offer suppresses drawing without mutating the model.
+
+See the [contract and checks](popup.md). Popup is nonmodal. Use the [window stack](#overlay-and-dialog-stack) for a modal owner.
+
+## Popover
+
+Open **Focus trap → Popover → View options**. [Popover](../plasma/popover.blood) adds a named interactive dialog, optional description and localized Close button to an anchored panel. The [gallery](../examples/gallery/popover.blood) uses the same two column toggles with ordinary traversal and with a modal barrier.
+
+```blood
+let pop = plasma.Popover.new(host,trigger,"columns","Visible columns",
+    .Nonmodal,"Choose details for recent files.")
+let first = plasma.toggle_id(pop.panel().child("dates"))
+let children = [plasma.FocusTarget { id: first }]
+let order = [plasma.FocusTarget { id: trigger,disabled: locked }]
+```
+
+- Use a stable trigger in the content plane. Declare it with `pop.trigger(mut v,root,"options","View options",spec,p,{ ev => .Columns(ev) })`. The button path must equal `trigger`. The helper handles disabled and expanded states. Give the panel a nonempty title. The description defaults to empty.
+- On `PopoverEvent.Show(token)`, accept with `pop.open(mut root,mut cmds,token,offer,order,children,first)`. Supply a current [placement](#placement-and-collision) in logical window coordinates. The requested initial ID must be enabled. Omit it to start on Close. Missing or disabled initial actions also fall back to `pop.close_id()`. Disable a trigger in both the spec and the focus order.
+- Render after content in the same window stack. Use the Content plane for `.Nonmodal` and the active Layer plane for `.Modal`. Recompute the offer when geometry changes. Include space for the header, description, padding and action rows. Return a usable size or retire the panel before losing the offer. Use the resolved dimensions to adapt the body.
+
+```blood
+let drawn = pop.render(mut v,root,"columns",offer,p,words,
+    { ev => .Columns(ev) }) { mut v,move layer,move _placed =>
+    plasma.toggle(mut v,"dates","Dates",plasma.ToggleSpec { pressed: dates },
+        p,.ToggleDates(layer))
+}
+```
+
+- Pass the captured layer with delayed actions. Compare it to the current top before applying edits. Accept `PopoverEvent.Dismiss(request)` with `pop.dismiss(mut root,mut cmds,request,order)`. Hosts can decline requests. Keep the same mode, key and opener until the registration is retired.
+- Feed `pop.host(mut gesture,root,scene,event)` before ordinary window dispatch. Stop on Consume or Request and send requests to the same dismissal handler. Forward Pass. After routing input, use `pop.departure(root,scene)` to detect genuine nonmodal focus departures. A successful departure keeps the destination. Clear the gesture when closing. See [both hooks](../examples/gallery/popover.blood).
+- Check `pop.registered(root)` before removing an opener. Call `pop.unmount(mut root,mut cmds,layer,scene,surviving)` with its lifetime and the last committed scene. A modal owner retires its descendants. A covered peer leaves the active dialog alone.
+
+The Linux bridge exposes the title as the dialog name and the optional explanatory label through a DescribedBy relation. See [behavior and evidence](popover.md).
+
+## Dialog
+
+Search for **Dialog** in the gallery and open **Focus trap → Open shortcuts**. Try **Navigation** for a short dialog. In **Workspace**, Shift+Tab from Close reaches the last action. Page Down or the wheel scrolls the list under the fixed header. Workspace ignores an outside click. Escape or Close returns to the group list.
+
+Use [Dialog](../plasma/dialog.blood) inside the current window's Layer plane. Keep the trigger in the base scene. Enter with `RootView.enter`, the [portal](#portal) destination as the entry key, and a snapshot of the live parent and child focus orders. Put `plasma.focus_close_id(entry.key)` first for a safe fallback. Set `entry.initial` to choose another enabled action.
+
+```blood
+let spec = plasma.Dialog { title: "Workspace", description: "Keyboard shortcuts",
+    width: 424.0, max_height: 334.0, outside: false }
+let portal = plasma.Portal { host: ui.key("shell"), origin: open, owner: root.current() }
+let shown = spec.render(mut v,root,portal,"detail",p,words,
+    { request => .Dismiss(request) }) { mut v =>
+    plasma.button(mut v,"pin","Pin group",.Normal,p,.Pin)
+}
+```
+
+- Use a short, nonempty title. The heading and localized Close button stay above the body. A short, optional description stays visible with the header. Put longer explanation in the scrolling body. The Linux accessibility bridge exposes its relationship through DescribedBy. Keep the title short enough for the smallest intended host.
+- The preferred width defaults to 368 logical points. A zero height limit uses the available viewport. Short content fits naturally. The size limits leave the theme's outer gap. The viewport wins over the preferred minimum of 216 × 144 points. Provide room for a readable heading and at least one action.
+- Bind actions relative to `plasma.dialog_body(entry.key)`. If the body can overflow, call `plasma.dialog_tab(mut scene,root,owner,order,reverse)` before native Tab routing. Include Close, every body action in reading order and current disabled flags. Dispatch the returned ID to `cmds.focus` in the same event. Recheck the owner before accepting a delayed message. Use `dialog_page(mut scene,root,owner,up)` for page keys the body can claim. The return value tells you whether the offset changed.
+- After a resize or custom initial focus, call `plasma.dialog_reveal(mut scene,root,owner)` once against the updated layout. Calling it on every redraw would fight wheel scrolling. These helpers handle one scroll body. Nested scroll areas and virtualized children need their own navigation.
+- Intercept [outside gestures](#dismissable-layer) against the top layer. Pass requests to `spec.dismiss(mut root,mut cmds,request,parent)` with the current policy. Both `outside` and `escape` default to true. Setting either to false vetoes that reason. Explicit Close stays available. Unmount a disappearing owner with `root.unmount` and the surviving parent order.
+
+See the [working gallery](../examples/gallery/focus.blood), [checks](dialog.md) and [captures](screenshots/README.md#dialog).
+
+## Alert Dialog
+
+Use [Alert Dialog](../plasma/alert.blood) for a decision that needs an explicit answer. In the [gallery](../examples/gallery/alert.blood), open **Confirmation → Review test** for an immediate result. **Clear history** runs a cancellable simulation. The first attempt fails and Retry succeeds.
+
+```blood
+let spec = plasma.AlertDialog {
+    title: "Clear sample history?",
+    description: "This clears all demo entries. You can’t undo it.",
+    action: "Clear history",
+    destructive: true,
+    pending: "Clearing sample history…",
+    failure: "History is busy. Nothing was cleared."
+}
+let portal = plasma.Portal { host: ui.key("shell"), origin: opener, owner: root.current() }
+let shown = spec.render(state,mut v,root,portal,"review",p,words,
+    { request => .Alert(request) })
+```
+
+1. Keep one `plasma.AlertState.new()` per decision. Call `spec.open(mut state,mut root,mut cmds,owner,key,opener,parent)` with the parent focus owner, the full destination key such as `ui.key("shell").child("review")`, and the current parent focus order. Keep the opener mounted. A successful open focuses Cancel. The title, description, action, pending, failure and retry labels must contain text.
+2. Render in the active Layer plane. Keep the question and actions short. The explanation can scroll. Pass a localized `Labels` catalog for Cancel and translate the other strings in the spec. Set `disabled` to block acceptance. The current spec is rechecked on delivery. Keep the target of a decision fixed for its lifetime. Retire it and open a fresh instance if the target changes.
+3. Before normal window routing, call `state.host(mut gesture,root,mut scene,event)`. Consume a true result. The host protects focus during outside clicks, handles page keys and filters held activation keys. Also apply `plasma.alert_repeat(event)` while the trigger has focus. Tab and Shift+Tab wrap between the available actions. Enter or Space activates the focused button. Escape cancels.
+4. Dispatch the captured request once through `spec.handle(mut state,mut root,mut cmds,request,parent)`. Ignore `.Ignore`. A `.Start(ticket)` result authorizes one attempt. A `.Cancelled` result closes the decision. On `.Stop(ticket)` cancel the matching in-flight work. The library cannot undo an external operation. Use the pending flow only for cancellable work. For immediate decisions, call `finish` in the same update.
+5. Pass the original ticket to `state.finish(mut root,mut cmds,ticket,success,parent)`. Success restores the opener or a surviving neighbor. Failure enables Retry and returns focus to Cancel. A false return means the result was rejected. On teardown, stop any `state.pending()` work and use `state.unmount(mut root,mut cmds,owner,parent)` before removing the parent. Drop state with the window.
+6. Use `state.phase()` to announce Busy and Failed after a committed update. The [gallery service](../examples/gallery/alert.blood) supplies the deadline and simulated result. The library owns no timer. The optional Linux adapter exposes Alert, Modal, Busy and DescribedBy. The generic Blood tree exposes Dialog, heading, text and button states. See [verification](alert-dialog.md) and [screenshots](screenshots/README.md#alert-dialog).
+
+## Dismissable Layer
+
+Use [Dismissable Layer](../plasma/layer.blood) for controlled dismissal within one window. Search for **outside** in the gallery and open **Focus trap**. Try an outside click in Navigation, a drag that finishes outside, and the outside-click veto in Workspace. Confirmations that require a deliberate response can keep using `Portal.trap`.
+
+```blood
+let layer = plasma.DismissableLayer.modal(owner)
+let shown = portal.dismissable(mut v,root,"shortcuts","Keyboard shortcuts",p,words,layer,
+    { request => .Dismiss(request) }) { mut v =>
+    groups(owner,mut v,p)
+}
+```
+
+A managed layer uses its current `FocusScope` and `owner.id().child("panel")`. The existing Close button and Escape now send different reasons. The child keeps first refusal on Escape. A policy with `escape: false` vetoes that reason in `accepts`. The explicit Close action stays available. The application may decline a request, for example while an editor has unsaved changes.
+
+```blood
+// In the update handler, rebuild the policy from the live model.
+let current = plasma.DismissableLayer.modal(root.current())
+if current.accepts(root,request) {
+    let _ = root.leave(mut cmds,current.owner,parent_order)
+}
+```
+
+Keep a `plasma.DismissGesture.new()` per window. Feed only the top layer before normal input dispatch. With polled events use `gesture.host(layer,root,scene,event,branches)`. For a custom scene driver, use `gesture.route(layer,root,scene,input,branches)` for primary pointer events in window points, resize and cancellation. Pass an empty list for no extra inside regions. Both return a `DismissRoute`.
+
+- `.Pass` continues normal routing. A press inside belongs to its child even if released outside. Secondary buttons, IME and keys stay with the host. The polled helper consumes auto-repeats of plain Escape so a held key cannot pop a second layer.
+- `.Consume` stops delivery. A consumed press leaves focus in place. Moving over four logical points, entering the panel, leaving the window or setting `outside: false` prevents a request.
+- `.Request(r)` stops delivery and dispatches the application's dismissal message once on primary release. Keep it consumed even when the application declines. Acknowledge real focus, blur and accessibility host events independently.
+
+Use `gesture.cancel()` on teardown, capture loss and replacement. The host helper handles blur, quit and resize. Keep the modal viewport barrier in the scene. The filter adds no hidden hit target and cannot replace that barrier for keyboard and reader isolation.
+
+For a nonmodal card supply `DismissableLayer { owner: root.current(), panel: card_id, instance: serial, focus_outside: true }` with a fresh nonzero instance per open. Pass the IDs of additional inside regions such as a trigger or another panel in `branches`. These must have visible, unclipped rectangular bounds. Call `layer.focus(root,scene,branches)` after a committed focus transition. It checks ancestry, ignores empty focus on blur and can request `.FocusOutside`. When accepting this reason, keep the user's new focus. For an intentionally interactive workspace omit the pointer filter. Bind Escape to the card's own controls and validate the lifetime before restoring its opener. See the [gallery host](../examples/gallery/focus.blood) and [tests](layer.md#scene-tests).
+
+## Overlay and dialog stack
+
+Use the window's existing [RootView](#root-view) as the [stack](../plasma/stack.blood). Search **stack** and open **Focus trap → Show tip → See groups → Navigation → Pin group**. The card yields to the first dialog, which yields to the group and then to the confirmation. Cancel starts focused. Only a deliberate Pin or Unpin changes the summary.
+
+### Nonmodal panels
+
+```blood
+let entry = plasma.FocusEntry { key: card, opener: trigger }
+let peer = root.show_overlay(mut cmds,owner,entry,[
+    plasma.FocusTarget { id: trigger }
+],[
+    plasma.FocusTarget { id: card.child("close") },
+    plasma.FocusTarget { id: card.child("groups") }
+])
+```
+
+Pass the base owner captured during draw. Use the actual panel rectangle ID for the key. The optional final argument is a `plasma.OverlayPolicy`. Its defaults allow outside and Escape requests and leave focus departures alone. A missing or disabled opener, duplicate or invalid key, empty enabled child order, covered base or foreign owner returns `.None` without moving focus. Success returns a fresh `DismissableLayer`. Keep that value for delayed events and owner removal.
+
+In the Content plane draw `0..root.overlay_count()` in order using `root.overlay_at(i)` and [Portal.render](#portal). The last peer draws above its siblings. Give each panel a blocking style inside the pass-through positioning container. A modal suspends the peer list, so rendering this loop also removes covered controls from the reader tree. A nonmodal peer does not change `root.depth()` or trap Tab. Supply a dedicated Escape binding on the card. Leave the backdrop filter off to keep workspace actions available.
+
+### Priority and return
+
+```blood
+// Capture during draw. Guard again in the update handler.
+if root.top_layer() is .Some(layer) {
+    let request = layer.request(.Close)
+    let _ = root.dismiss_layer(mut cmds,request,order)
+}
+```
+
+- `top_layer()` returns the innermost modal with its standard panel policy, then the newest visible peer, then `.None`. Handle gestures against that layer alone. Reject or accept a particular request once. For custom modal policy, veto in the handler or use [Dismissable Layer](#dismissable-layer) and `leave` directly.
+- `dismiss_layer` matches the current token and policy, closes one surface and restores its opener in the supplied surviving order. A nonmodal `.FocusOutside` preserves the user's new focus. Ignore rejected requests. Do not retry them on another layer.
+- Use `enter` for a child and `replace_dialog(mut cmds,owner,key,children,initial)` to switch the active dialog in place. The optional initial target falls back to the first enabled child. Replacement rejects an ancestor key or absent target without changing the stack. It renews the token and retains the opener even for the same key.
+- `forget_overlay(layer)` removes a departing peer without posting focus, including during modal suspension. If a modal's source also vanished, unmount its owner with the surviving order in the same update. `unmount` removes that dialog and its descendants, restoring once. Cancel any armed gesture on transitions. On window teardown call `close()` and use a new lifetime ID on reopen.
+
+See the [gallery handler](../examples/gallery/focus.blood), [scene tests](../examples/gallery/stack_tests.blood) and [verification record](stack.md). All state is local to one window.
+
+## Root View
+
+Create one [RootView](../plasma/root.blood) in application state per mounted window. The host chooses a unique lifetime ID, for example `plasma.RootView.new(ui.key("windows").index(serial))`. Increment the serial on each open, even when reusing a window name. The single-window gallery uses a constant. In the [two-window fixture](../scripts/native/atspi/windows.blood) the hosts supply distinct IDs. The scene key, here `"shell"`, determines the control paths and may be identical in separate windows.
+
+The root accepts the current [theme and appearance](#theme-and-size) as controlled values. Both rendering passes receive the same resolved colors and density. This keeps changes to system preferences, accents and spacing visible without remounting the layer. No host callbacks run during draw.
+
+```blood
+s.root.render(mut v,"shell",s.preferences(),s.system) { mut v,move p,move plane =>
+    if plane is .Content { workspace(s,mut v,p) }
+    if plane is .Layer(owner) {
+        plasma.confirmation(mut v,"review",plasma.Confirmation {
+            title: "Start a test session?", detail: "Use simulated input only.",
+            action: "Start test", button: plasma.ButtonSpec { kind: .Warning }
+        },p,.Cancel(owner),.Accept(owner))
+    }
+}
+```
+
+The example has a single managed confirmation. For several surfaces, route the layer by `owner.id()` or by the current page as in [the gallery](../examples/gallery/view.blood). The active layer supplies its own barrier, keyboard handling and accessibility semantics. Content stays mounted under it. Parent layers keep their return addresses but only the top layer draws. A custom layer without a barrier does not automatically block input.
+
+- `current()` returns the active focus scope. Capture it in action messages. Check `owns(owner)` before changing model data. Compare the complete token, since reopening a layer can reuse the same render path.
+- `enter(mut cmds,owner,entry,parent,children)` moves focus to the initial live child. `leave(mut cmds,owner,parent)` closes just the current layer. `unmount(mut cmds,ancestor,parent)` removes a subtree. `repair(mut cmds,owner,focused,before,after)` handles reordered, disabled or removed controls. These use the [existing focus contracts](management.md) and return whether the request took effect. `depth()` counts managed layers, excluding content.
+- After committing a frame, call `notify(owner,priority,message)`. Only the active owner can update the live region. Forward a Polite or Assertive result once through the application's host. Silent needs no transport. A successful layer transition resets the single region. This service delivers accessibility announcements. Visual toast queues have their own roadmap entry.
+- `close()` is idempotent and releases focus history and announcement text. An unattached root, including one created with `ui.Id.none()`, is inert. Use `attached()` to stop routing input. Invalidate the scene if the window remains open after detachment. The host still owns native window shutdown, descriptor watches and scheduling.
+
+See [the root checks](root.md) for interaction, lifecycle and cost measurements. This API is local to the working tree.
+
+## Window scheduling
+
+Keep a [schedule](../plasma/schedule.blood) per window. A new visible window starts dirty. Call `invalidate(changed)` for each external update. True values accumulate until the next visible `begin`. Pass the actual scene step result, any pending submission and the requested display-link state to `take_present` once per step. The host still pumps input and services even when no frame is due.
+
+```blood
+let schedule = plasma.WindowSchedule.new()
+let samples = plasma.Interval.new()
+samples.start(std.perf.now_ns(),450_000_000)
+// Inside each host turn, sample only when visible and due.
+let now = std.perf.now_ns()
+if schedule.visible() && samples.poll(now) {
+    schedule.invalidate(update_samples(mut state))
+}
+if schedule.begin(mut scene) {
+    let kind = scene.step_host_with(state,mut window,draw)
+    let active = scene.wants_frame()
+    let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active }
+    if schedule.take_present(frame) {
+        let _ = window.present(mut scene,kind,active)
+    }
+}
+let wake = schedule.wakeup(samples.wakeup(),service_deadline)
+let wait = wake.wait_ms(std.perf.now_ns(),2000)
+```
+
+`Interval.start` replaces the old periodic deadline. A zero period or an unrepresentable first deadline cancels it. `poll` consumes at most one tick and skips missed periods without shifting the cadence. `cancel()` immediately returns the interval to idle. Use the same monotonic nanosecond clock throughout.
+
+Call `schedule.set_visible(false)` when the application hides its window and mirror the change on restore. Construct an initially hidden schedule with `WindowSchedule.new(false)`. A hidden schedule keeps service wakeups, suppresses visual deadlines and requests one fresh rebuild on restore. A repeating visual interval can be cancelled while hidden or left to coalesce on resume. Use `ui.Wakeup.join` for independent windows and convert to milliseconds once, after the last join. Recompute the wakeup each turn. The embedding host still owns input multiplexing and one-shot descriptor rearming. Mirroring an explicit hide is separate from detecting compositor occlusion.
+
+The [plain gallery](../examples/gallery/main.blood) combines the Input Overlay sample clock and Switch animation with appearance events. The [reader gallery](../examples/accessible/main.blood) also services AT-SPI. See [the scheduling checks](scheduling.md) for hidden updates, cancellation and measurements.
+
+## Motion
+
+The local [`plasma.Transition`](../plasma/transition.blood) moves a decorative element between two endpoints. Keep one track per visual element in window state. Initialize it once with `plasma.Transition.rest(open)`. The logical state belongs to the application. Use it immediately for input, focus, selection, checked state and accessible labels.
+
+```blood
+// Before stepping the scene, after applying messages.
+if slide.advance(open, .Panel, pref, now_ns) {
+    scene.invalidate()
+}
+
+// During draw, scale the normalized value to the available travel.
+let offset = slide.value() * travel
+
+// Before polling, include the track even when advance returned false.
+let wait = slide.wakeup().wait_ms(std.perf.now_ns(), other_wait_ms)
+```
+
+Supply monotonic nanoseconds and the same `ui.MotionPref` you pass to `scene.prefer` when preferences change. Handle logical changes through the normal scene update path. The first call that starts a slide can arm a wakeup without moving a pixel. Wait on the earliest outstanding deadline across tracks and other work. Do not add a repeating timer. Sampling after a missed deadline skips ahead.
+
+| Input | Geometry behavior |
+| --- | --- |
+| Full | Control travels in 125 ms, Panel in 250 ms. Reversing retraces the eased path from the current position. Changing timing preserves the current position. |
+| Reduced | Finish geometry immediately, including in-flight slides. Blood can still animate its fade, scroll and reveal channels. |
+| Instant | Finish immediately and disable Blood scene motion when the host applies the same preference. |
+| `slide.cancel(open)` | Settle at the supplied endpoint and disarm. Invalidate if the returned flag indicates a change. |
+| `slide.wakeup()` | Idle at rest, otherwise At with a deadline capped at the end of the trip. |
+
+The [gallery](../examples/gallery/motion.blood) uses an explicit, temporary preference. Blood 0.0.24 on Linux does not advertise desktop reduced-motion reporting. Hosts must supply that preference. See the [timing contract and verification](motion.md).
+
 ## Accessibility baseline
 
 **Historical baseline before the [semantics pass](semantics.md), measured on 2026-12-26.** On Blood 0.0.24 at `41b020de0f8213cccfbd1d538d937ca0eb4b9c1a`, a fresh `./run.sh --test` passed all 49 gallery tests. The [stock host probe](../scripts/native/check-a11y) returned `CAP_A11Y=0` with D-Bus headers present. The isolated adapter emitted an announcement with signature `sii` on a private session bus. Neither that signal nor Blood’s scene descriptions verify desktop speech.
@@ -32,7 +460,7 @@ Switches and checkboxes use an inset outline on the full keyboard target. The sa
 | Dialogs | [Focus tests](../examples/gallery/focus_tests.blood) check the dialog name, heading and isolation of background controls. | Audit role and description relationships across controls. |
 | Status messages | [Inline notices](../plasma/forms.blood) display a heading and text. Blood’s `Window.a11y_announce` checks the host capability. | Test announcement priority, duplicate suppression and the unavailable-host path. |
 
-Blood's `pkg/ui/a11y.blood` exposes a parent ID, name, value and flags on each semantic node. It has no dedicated field for an error target or a mixed-state flag. The Linux adapter checks for the literal value `mixed` on an unchecked switch in `pkg/ui/linux/a11y_linux.c`. The [private client](semantics.md#external-client) now verifies that convention on a staged host. The [private AT-SPI experiment](filtering.md#linux-screen-reader-boundary) runs only in a diagnostic build. Keep status and errors visible in the application.
+Blood's `pkg/ui/a11y.blood` exposes a parent ID, name, value and flags. It has no dedicated field for an error target or a mixed-state flag. The Linux package interprets the literal value `mixed` on an unchecked switch as indeterminate. It links a verified Plasma field note to the editor and keeps the field name stable. Ordinary scene readers still see the combined name. Keep errors and status visible regardless of host capabilities.
 
 ## Accessible fields and checks
 
@@ -48,13 +476,13 @@ let spec = plasma.CheckboxSpec { state: .Mixed, disabled: false }
 plasma.checkbox_with(mut v,"all","Select all",spec,p,.CheckAll)
 ```
 
-`CheckboxSpec.state` accepts `.Unchecked` (default), `.Checked` and `.Mixed`. The indicator uses an empty box, a tick or a horizontal dash. The owner resolves activation. In the [gallery](../examples/gallery/model.blood), both mixed and empty select all enabled files. A second activation clears them. Disabled controls retain state, skip Tab and reject activation. Space, Enter and pointer release can activate an enabled row.
+`CheckboxSpec.state` accepts `.Unchecked` (default), `.Checked` and `.Mixed`. The indicator uses an empty box, a tick or a horizontal dash. In the working tree the label wraps inside a single clickable and accessible row. The owner resolves activation. In the [gallery](../examples/gallery/model.blood), both mixed and empty select all enabled files. A second activation clears them. Disabled controls retain state, skip Tab and reject activation. Space, Enter and pointer release can activate an enabled row.
 
 Blood 0.0.24 has no separate checkbox role, mixed flag or described-by link. The checkbox uses a switch with the checked bit or the text `unchecked` or `mixed`. Field notes share the field name’s byte range in Blood’s declaration buffer. Recheck that layout on SDK upgrades. See [scene contracts and limitations](semantics.md#scene-contracts).
 
 ## Live announcements
 
-Keep one `plasma.Announcements.new()` per independent live region. Call it after a committed change, outside draw and event probes, with the same text the interface displays. The [gallery loop](../examples/gallery/main.blood) has one visible example at a time.
+A [Root View](#root-view) provides one live region through `root.notify`. For standalone regions, keep one `plasma.Announcements.new()` per region. Call it after a committed change, outside draw and event probes, with the same text the interface displays. The [gallery loop](../examples/gallery/main.blood) has one visible example at a time.
 
 ```blood
 // Create once with the window.
@@ -72,6 +500,22 @@ if !(event is .Silent) {
 
 For another host, immediately handle `.Polite`, `.Assertive` or `.Silent`. Call `observe` once per change because it consumes the event. This helper keeps only the last message. A new long string may allocate when retained. The stock Linux host disables accessibility delivery. See the [independent client evidence](semantics.md#external-client).
 
+## Optional Linux screen-reader bridge
+
+The local [`plasma.atspi` package](../linux/atspi/package.blood) uses the public Blood 0.0.24 host ABI. It owns ATK registration for a standalone Linux application. Use one UI thread and a single application name across all windows. A process that already owns ATK or runs another GLib main loop needs separate integration. Plasma controls remain platform independent.
+
+Add the package as a workspace member and grant `Dep { name: "plasma.atspi", allow_ffi: true }` to the Linux entry package alongside its normal UI grant. The [example manifest](../examples/accessible/package.blood) and [complete loop](../examples/accessible/main.blood) show the grants and calls. Include the matching SDK's `pkg/ui` headers, ATK 2.50 or newer, ATK Bridge and GIO when compiling C. The [compiler wrapper](../scripts/native/atspi/cc) sets the include flags for this checkout. The new package is absent from the existing Git pin.
+
+1. Provide `ui.WindowHost` and `plasma.atspi.Host`. Open one `plasma.atspi.Bridge.open(window,app,title)` per open window. Close the bridge before closing its window, including early exits.
+2. Call `bridge.pump()` on the UI thread before stepping the scene. Forward each event to `bridge.observe(event)` and route it normally. Use `window.poll_window` so the application can observe focus, blur and resize.
+3. Call `bridge.publish(window,scene,!(kind is .Idle))` after each committed step and presentation decision. Include idle turns so a new bus can receive a full snapshot. Never publish speculative input layouts. Each window owns its tree even if windows share control IDs.
+4. After a committed change, call `live.observe` once. For an eligible event, use `bridge.announce(window,message,event is .Polite)`. Failed announcements stay consumed to avoid stale speech after reconnect.
+5. Pass `bridge.wait_ms(application_deadline_ms)` to `window.poll_window`. This rearms the one-shot watcher and limits the wait to the nearest GLib deadline. Keep all application timers independent.
+
+For a Plasma dialog, Blood stores the title in the value. When the packed dialog has an empty name and the same bytes appear in its heading, the bridge moves the value to the accessible name. It recognizes the header/title and direct title paths used by the Focus Trap and Confirmation examples. It leaves existing names, mismatches and other roles untouched. Only the optional adapter's packed copy changes.
+
+If a host advertises `CAP_A11Y`, it owns native delivery and the bridge delegates announcements to it. On Linux without a configured bus, the app retains its visible feedback and keyboard operation. The adapter reads committed single-line text and selection. Editing through AT-SPI and a native slider role remain separate gaps. See [platform evidence and limits](semantics.md#linux-package-verification).
+
 ## Controls and styles
 
 Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` before the arguments shown. Use a stable string key unique in the parent scope. Labels, details and values are strings. Dimensions are `f32` logical pixels. Style IDs belong to the current view. The app updates its model when it receives a message and supplies current state on the next draw.
@@ -83,16 +527,19 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `rule(key, p)` | Thin horizontal divider. |
 | `button(key, label, kind, p, move msg)` | Label-width action. `Action` accepts `.Primary`, `.Normal`, `.Quiet`, `.Danger` and `.Warning`. |
 | `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. |
+| `toggle(key, label, spec, p, move msg, name)` | [Controlled two-state button](#controlled-toggle). The final argument is optional. |
+| `level(key, value, spec, p, label, formatted)` | [Read-only normalized level](#level-indicators). Label and formatted value are optional. |
+| `slider(key, label, value, formatted, spec, p, change)` | [Controlled horizontal or vertical slider](#controlled-slider). The callback constructs a proposal from an `f32`. |
 | `checkbox(key, label, checked, p, move msg)` | Binary convenience wrapper for `checkbox_with`. |
 | `checkbox_with(key, label, spec, p, move msg)` | [Controlled checkbox](#accessible-fields-and-checks) with a mixed state and independent disabled flag. |
 | `choice(key, labels, second, p, pick)` | Two labels and a boolean callback. Retained for 0.1 clients. |
 | `segments(key, labels, selected, p, pick)` | One zero-based `u64` selection from a slice of labels. Each option has its own focus stop and position. Left and Right pick adjacent options with wraparound. Empty lists render nothing. Out-of-range selections highlight nothing. Labels should fit one row. |
-| `setting(key, label, checked, p, move msg)` | Compact 42-point switch row. |
+| `setting(key, label, checked, p, move msg)` | Single-line row following density in the working tree. Pass 42 explicitly to `setting_row` to preserve the former height. |
 | `setting_row(key, label, detail, checked, height, p, move msg, availability = .Enabled)` | The height is a minimum. Zero follows density. Labels and descriptions wrap alongside the switch. Pass `.Disabled` as the optional `Availability` argument to lock the whole row, including its label and switch. It preserves the checked value and help text, skips focus and suppresses activation. |
 | `switch_row(key, label, detail, spec, p, move msg)` | `SwitchSpec` takes `checked`, `disabled` and `height`. Zero height follows density. The switch exposes its detail and state even when disabled. |
 | `field_style(p)` | Style for direct use with `v.field`. Use this when an existing editor must keep its own key. Pass the visible label to the editor as its accessible name. |
 | `field(key, label, value, note, p, send)` | Named text editor. The editor ID is the field ID followed by `.child("input")`. `FieldNote` is `.None`, `.Help(str)` or `.Error(str)`. The callback takes ownership of a new string. Validation and storing edits belong to the app. |
-| `status(key, label, color)` | Passive colored dot and text. |
+| `status(key, label, color, p)` | Passive colored dot and text. The optional final palette supplies type and spacing in the working tree. Omitting it keeps the original defaults. |
 | `notice(key, title, detail, tone, p)` | Inline heading and optional body. Use [live announcements](#live-announcements) for changes. |
 | `actions(key, label, spec, p, move cancel, move confirm)` | Cancel followed by a confirmation button using `ButtonSpec`. The app provides the surrounding review screen, input gating and focus policy. |
 | `confirmation(key, spec, p, move cancel, move accept)` | Modal panel and scrim for a viewport stack. `Confirmation` has a title, detail, action label and optional `button` spec. Requires cloneable messages. |
@@ -103,6 +550,70 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `activity(key, label, unit, samples, p, plot_width = 0.0)` | Responsive bar chart of the most recent 40 unsigned 64-bit samples. Text exposes the latest and peak values. An empty list shows “No samples”. |
 
 Message factories such as `pick` run when the view is built. Keep them free of side effects. Activation delivers a prepared message. Always recheck application permissions and device availability before starting a session.
+
+## Level indicators
+
+```blood
+let meter = plasma.LevelSpec {
+    vertical: true, length: 128.0, thickness: 3.0,
+    warning: 0.75, danger: 0.92, peak: .Some(peak), hold: .Some(held)
+}
+plasma.level(mut v,"left",left,meter,p)
+plasma.level(mut v,"out",mix,plasma.LevelSpec {},p,"Output level",display)
+```
+
+Use normalized `f32` values. Horizontal bars grow to the right and vertical bars grow from the bottom. Defaults are horizontal, 100 × 4 points, warning at 0.75, danger at 0.92 and no markers. Levels and thresholds clamp to the unit interval. Danger cannot start below warning. A peak is a two-point line in the text color. A hold is a one-point accent line. Nonfinite markers are omitted. The palette supplies the success, warning, error and track colors.
+
+Supply a label and formatted value for a read-only graphic with a range mark. Leave them out for decorative channels that share an accessible summary. Neither form requests focus, handles input or announces samples as a live region. The application owns sample timing, normalization, smoothing, peak decay and redraws. See [the local meter trial](slider.md#level-indicators). A read-only measurement has no indeterminate loading state.
+
+## Controlled Toggle
+
+The [local Toggle trial](slider.md#mute-toggle) shares the Slider gallery page. The application owns a boolean and decides how to update it. Changing the label to describe the opposite action would change the accessible name. Keep it stable, using the optional name to distinguish repeated buttons.
+
+```blood
+let button = plasma.ToggleSpec { pressed: muted, disabled: locked, width: .Fixed(58.0) }
+plasma.toggle(mut v,"mute","Mute",button,p,.Mute(i),"Mute voice")
+```
+
+`ToggleSpec` defaults to released, enabled and `.Hug`. Tab focuses `plasma.toggle_id(root)`. Click, Space, Enter and accessible activation dispatch the supplied message. The state only changes on redraw with a new value. A pressed button has an underline and tinted fill. Disabled buttons retain the current state and are skipped by Tab. Heights are 28 and 24 points in Regular and Compact. Blood exposes a button with checked state and a separate disabled flag. The matching optional [Linux bridge](toggle.md) publishes a toggle button with the pressed state. Use a stable control ID and name in both states. Generic Blood has no separate pressed bit.
+
+## Controlled Slider
+
+This API is in the local working tree. The published Git revision documented for the earlier 0.2.0 workspace predates it. See the [mixer example](../examples/gallery/slider.blood) and [test evidence](slider.md).
+
+```blood
+let spec = plasma.SliderSpec {
+    vertical: true, min: -60.0, max: 0.0, step: 1.0, length: 144.0, disabled: locked
+}
+plasma.slider(mut v,"gain",name,value,display,spec,p,{ n => .Gain(i,n) })
+```
+
+Pass a stable key, accessible name and current `f32` value. Supply the formatted value separately, including any unit or special label at the minimum. The message constructor must be pure. Blood can call it during draw and event probes. Apply proposals in the application's update function. The next draw reflects the value the application accepts. Ignore unchanged proposals before doing I/O, including activation at the upper stop.
+
+- The default is horizontal, left to right in LTR and mirrored in RTL. Vertical values increase upward. `length` defaults to 160 points with a 32-point minimum. Thickness is 28 points in Regular and 24 in Compact.
+- Center an adjacent meter on the slider’s long axis and give it `length: plasma.slider_travel(spec.length)`. This returns the distance between the thumb’s two end positions after applying the same length default and minimum as the Slider. For scale ticks, use `plasma.SLIDER_END_INSET + plasma.slider_travel(spec.length) * t`, where `t` runs from 0 to 1 measured from the top or left. The inset is 8 logical points at each end in both densities. See the [alignment tests](slider.md#slider-alignment).
+- Bounds default to 0 and 1. A positive step snaps pointer input to stops measured from the minimum, including a final shorter interval when necessary. Nonpositive or nonfinite steps give continuous pointer movement and one-percent keyboard increments. Reversed, equal or nonfinite bounds disable the control. The displayed thumb clamps out-of-range values. Supply matching formatted text.
+- Click or drag anywhere on the track. Pointer capture continues outside, release sets the final position and cancellation keeps the last accepted value. A vertical wheel event moves one step. Horizontal wheel movement follows the horizontal layout direction.
+- Focus `plasma.slider_id(root)` or use Tab. Arrows move one step, Page Up and Page Down move ten, Home and End reach the bounds. Enter, Space and accessible activation propose a single increment. Disabled controls skip Tab and reject input.
+- The control emits `describe_range` and the supplied text. Blood 0.0.24 exposes the button role in the generic desktop tree. See the [desktop accessibility boundary](slider.md#desktop-accessibility).
+
+## In-window drag and drop
+
+The [working-tree trial](gestures.md) uses a controlled `plasma.DragSession {}`. In a stable `View.on_input` handler, call `plasma.drag_input(move event,session.active)`. Return `.Send` with the resulting `DragInput` for a handled event or `.Pass` when it returns `.None`. Blood captures a consumed down. Keep application updates out of the input closure.
+
+In the application update, hit-test `input.point` in logical window coordinates, then call `session.route(input,revision,source,target)`. Revision is a `u64` inventory generation. Source and target are `Option<u64>` with stable IDs. `.None` denotes empty space. Use the latest inventory and geometry on release. Changing revision during a gesture cancels it. Call `session.cancel()` on owner removal or capture loss, and clear the application snapshot.
+
+| DragAction | Application response |
+|---|---|
+| `.Grab(id,extend)` | Apply selection, then snapshot the grabbed IDs. Control, primary command and Shift set `extend`. |
+| `.Background` | Start a box selection. Read `session.bounds()` for the normalized preview. |
+| `.None` | Read `active`, `moved`, `origin`, `at`, `source` and `hover` for feedback. Movement beyond four logical points latches. |
+| `.Drop(id,destination)` | Validate the snapshot and apply the one requested move. The session is already cleared. |
+| `.Box(rect)`, `.BackgroundClick` | Select centers within the rectangle or handle a short empty click. A box never dismisses on release. |
+| `.Wheel(id,dy)`, `.Middle(id)` | Handle independent source actions. Blood supports one pointer capture, so a second button can cancel a held gesture. |
+| `.Cancel` | Clear any pending move without applying it. |
+
+See the [board](../examples/drag/board.blood) for circular and rectangular hit tests, group selection and hover. Keyboard routing, assistive actions and OS transfers remain separate work.
 
 ## Focus trap
 
@@ -149,18 +660,18 @@ Enter the group with `demo.inline.enter(mut cmds,opener,first)`. Route `.Wrap(id
 
 [FocusScopes](../plasma/scopes.blood) manages keyboard destinations across changing controls and nested surfaces. Use it with a [focus trap](#focus-trap) for modal containment or directly with ordinary controls. Blood owns the actual keyboard focus, focus ring, field editing and native tab order. Plasma keeps explicit scope lifetimes and computes the destination for `ui.Cmds.focus` during a state change. It has no background work.
 
-Create one `plasma.FocusScopes.new(root)` per window, with a stable, distinct root ID. Retain it across renders and resets. Do not reuse a root across independent managers that exchange events. Capture `scopes.current()` when declaring each action and send that `plasma.FocusScope` token in the message. `scope.id()` is the surface key. Reopening a key creates a fresh token. Depth excludes the root.
+A [Root View](#root-view) already owns these scopes. For standalone use, create one `plasma.FocusScopes.new(root)` per window, with a stable, distinct root ID. Retain it across renders and resets. Do not reuse a root across independent managers that exchange events. Capture `scopes.current()` when declaring each action and send that `plasma.FocusScope` token in the message. `scope.id()` is the surface key. Reopening a key creates a fresh token. Depth excludes the root.
 
 Supply short ordered slices of `plasma.FocusTarget { id, disabled }` using the same IDs, order and enabled states as the corresponding controls. Use unique IDs in each list. Omit absent controls or leave an empty ID in a stable slot. A hidden target must never be reported as enabled. The manager stores the opener ID and slot without retaining the slices. For a dynamic list use the model order that will render after the event.
 
 ```blood
 // In draw, bind the token to the rendered action.
-let owner = demo.scopes.current()
+let owner = root.current()
 plasma.button(mut v,"manage","Manage",.Normal,p,.Manage(owner,.Open(i)))
 
 // In the handler, use the event's owner.
 let entry = plasma.FocusEntry { key: modal, opener: view_id(i) }
-if demo.scopes.enter(mut cmds,owner,entry,root_order(demo),actions_order()) {
+if root.enter(mut cmds,owner,entry,root_order(demo),actions_order()) {
     demo.index = i
 }
 ```
@@ -173,6 +684,94 @@ if demo.scopes.enter(mut cmds,owner,entry,root_order(demo),actions_order()) {
 If the opener became disabled, search forward from its current position. If it disappeared, search from its former slot. If there is no successor, search backward. If there are no enabled destinations, clear focus. Include a persistent action such as Restore all in the parent order to keep the empty state reachable. Each operation returns true only when it queues a focus command. Supply the child or parent view in the same update so Blood can resolve it.
 
 The [example](../examples/gallery/management.blood) shows modal return, removing a branch of the scope stack, direct deletion and recovery. [Tests and measurements](management.md) document what is covered. Applications still own rendering, key bindings, data mutations and which surface is on top.
+
+## Reading direction
+
+The [local API](../plasma/direction.blood) uses Blood's `ui.Direction`. Set the root style for a whole window, or apply it to one subtree. The choices are `.Inherit`, `.LeftToRight` and `.RightToLeft`. Root inheritance starts left to right. An explicit child takes precedence. The optional third argument to `direction_style` is a base `ui.Style` whose other fields are retained.
+
+```blood
+let dir = ui.Direction.RightToLeft
+let style = plasma.direction_style(mut v,dir)
+v.row("toolbar",ui.Box { style }) { mut v =>
+    plasma.segments(mut v,"mode",["One","Two","Three"],selected,p,pick)
+}
+```
+
+Declare controls once in logical order. In an RTL row the first control is rightmost. Left moves forward, Right moves backward and the segment group wraps. Outside arrow handling, send focus to `plasma.segment_id` after each pick. Horizontal sliders follow direction automatically. Vertical sliders retain the minimum at the bottom. The application owns labels, locale and text content.
+
+Inside a box use `plasma.reading_direction(v)` to resolve inheritance. Pass this explicit value or the same explicit direction from your model to `group.directed(dir)` for roving navigation. Use the resulting group when handling messages too. For manually placed content, `plasma.inline_x(dir,anchor,width,align)` returns a physical x coordinate. Use `.Start`, `.Center` or `.End`. For a detached surface save the **trigger's** resolved direction and pass it to `plasma.align_popup(dir,anchor,popup,bounds,align)`. All three rectangles share window coordinates. The function returns a horizontally constrained rectangle, preserving y and height. Alignment defaults to Start. The popup's provisional x is ignored. The caller supplies finite rectangles, vertical placement, layer and lifecycle.
+
+The [Keyboard navigation example](../examples/gallery/keyboard.blood) keeps the code and settings in LTR scopes. Its bilingual heading uses separate text runs. See [host limitations](direction.md#mixed-text-on-linux) before using arbitrary mixed-script strings.
+
+## Localization
+
+The [working tree](../plasma/localization.blood) supports US English, German for Germany and Polish for Poland. Keep the language in the host model. Control keys, callbacks, selection and editor state stay independent of the language. The free functions use English. For a custom search prompt, use the catalog as the receiver.
+
+```blood
+let words = plasma.Labels { filter: "Search apps" }
+words.search_select_editor(mut v, "apps", "Application", names, selected, open,
+    s.search, s.editor, p, { e => .Select(e) }, { move change => .Filter(move change) })
+```
+
+Both search controls use `filter` as the visible placeholder and accessible name. An empty string restores the profile's device prompt. To keep a translation when overriding individual words, start with the full catalog.
+
+```blood
+let locale = plasma.Locale.from_tag("pl-PL") ?? plasma.Locale.EnUS
+let words = locale.labels()
+words.filter = "Szukaj aplikacji"
+let apps = plasma.Plurals { one: "aplikacja", few: "aplikacje", other: "aplikacji" }
+let result = locale.quantity(22,apps)  // 22 aplikacje
+let amount = locale.number(-125,2)   // -1,25
+```
+
+`Locale.from_tag` trims outer whitespace and ignores case. It accepts `en` or `en-US` for `.EnUS`, `de` or `de-DE` for `.DeDE`, and `pl` or `pl-PL` for `.PlPL`. Any other tag returns `.None`. Use `locale.tag()` for the regional tag, including with Blood's `describe_locale`. The caller supplies translated titles, names, validation details, actions and units. It also chooses the [reading direction](#reading-direction).
+
+| Catalog methods with the same arguments as the free functions | Copy supplied by the catalog |
+| --- | --- |
+| `search_select_editor`, `search_select`, `select`, `picker` | Filter, empty and unavailable messages, trigger prompt, previous and next, position separator |
+| `choice`, `segments`, `toggle`, `checkbox`, `checkbox_with` | Position separator and unchecked descriptions. The mixed marker stays available to the Linux bridge. |
+| `field`, `actions`, `confirmation`, `focus_trap` | Validation prefix including spacing, cancel and close text |
+| `activity` | No samples, plural sample count, peak and grouped readings. The English default now uses “1 sample” and groups large readings. |
+
+| Formatter | Domain and behavior |
+| --- | --- |
+| `locale.cardinal(count)` | Unsigned integer. Returns `.One`, `.Few`, `.Many` or `.Other`. Polish distinguishes 2–4 from 12–14 and repeats that distinction for the last two digits. |
+| `locale.quantity(count, forms)` | Grouped count, a space and a noun. Supply `one` and `other`. Omitted or empty `few` and `many` use `other`. |
+| `locale.integer(count)` | Full `u64`. Thousands use comma, period or a nonbreaking space respectively. Polish grouping begins at 10,000. |
+| `locale.number(value, places)` | Signed `i64` scaled by 10 to the power of `places`. Precision is 0 through 18, default 0. Retains zeros and uses a decimal point in English or a comma in German and Polish. |
+| `locale.date(day)` | A civil `std.time.Date` in years 1 through 9999. Returns `.Some` with MM/DD/YYYY in English or DD.MM.YYYY in German and Polish. Invalid days and out-of-range years return `.None`. |
+
+See the [live gallery example](../examples/gallery/localization.blood), [format verification](localization.md#format-boundaries) and [desktop checks](localization.md#gallery-and-native-checks). The catalogs cover control copy. Translation of an application's content, language detection, currencies, fractional plurals and time-zone conversion remain outside this API.
+
+## Prepared Linux text
+
+The optional [`plasma.typeset` package](../linux/typeset) draws **static labels** in a native Blood window. Use it where fallback fonts, bidirectional text or a fixed line limit matter. It runs Pango and Cairo on the UI thread when content or style changes. The core `plasma` package remains independent. This API is local to the working tree.
+
+For a local workspace, include `linux/typeset` as a member and add `Dep { name: "plasma.typeset", allow_ffi: true }` to the app. Provide `plasma.typeset.Host` and `ui.WindowHost` at the app boundary. The C compiler needs `pkg-config --cflags pangocairo`. See the [gallery setup](../README.md#linux-prerequisites) and the [example](../examples/gallery/typography.blood).
+
+Keep a `plasma.typeset.Label.new()` per label and window. A single `plasma.typeset.Scratch.new()` can serve every label serially. Pass the current available width in points and the backing pixels per point. Change `size` to enlarge the type. Keep `scale` for the host pixel ratio.
+
+```blood
+let spec = plasma.typeset.Spec {
+    width: available, size: 20.0, lines: 2, scale: backing, color: p.text
+}
+let result = label.prepare(mut scratch,mut window,text,spec)
+if result is .Updated { scene.invalidate() }
+```
+
+Prepare before the scene step, outside the draw callback. Handle errors before displaying a previous value. Once prepared, the draw callback only needs `let _ = label.draw(mut v,"title")`. This returns false if the label has never been prepared or was closed. Use a stable key. A prepared label keeps its full name on one Text node and adds no tab stop. Describe a heading immediately after drawing when appropriate. Call `let _ = label.close(mut window)` on removal and before closing the window. Never share a texture across windows.
+
+| Status | Host action |
+| --- | --- |
+| `.Updated` | A new layout was uploaded. Invalidate the scene once. |
+| `.Unchanged` | The exact text and spec are cached. No work is due. |
+| `.Invalid`, `.TooNarrow`, `.Limit` | Supply valid text or dimensions, allow room for an ellipsis or show an alternate label. The previous successful label remains cached. |
+| `.WrongWindow` | Close on the original window and prepare a fresh instance for the new owner. |
+| `.Failed` | The host, rendering or image upload was unavailable. Use a fallback. |
+
+`label.metrics()` returns the cached `Option<Metrics>`. For measurement alone, `plasma.typeset.measure(text,spec)` returns the same layout without uploading. It shapes the text on every call. Width, height and first baseline are logical points. `lines` counts displayed lines across paragraphs. `end` is the exclusive original UTF-8 byte offset retained before the ellipsis. `truncated` reports omitted text. `missing` counts unknown glyphs in the displayed layout. Install fonts that cover the intended scripts.
+
+The limits are 1–8,192 UTF-8 bytes without embedded NUL, 6–128 pt type, 0.5–4 backing scale, 1–32 lines and a positive available width up to 4,096 backing pixels. The raster is limited to 2,048 pixels high and 4,194,304 pixels total. A changed label incurs CPU shaping, memory and texture upload costs. Prefer ordinary text for rapidly changing counters. The API resolves direction from content and uses the system sans-serif family. It leaves editable fields, IME, selection and the SDK's native glyph paths unchanged. See the [reproduction](text.md#reproduction) and [measurements](text.md#performance).
 
 ## Keyboard navigation
 
@@ -205,7 +804,7 @@ plasma.nav_button(mut v,"move",plasma.NavButton {
 | Home and End | Go to the first or last enabled member in logical order. |
 | Enter and Space | Activate the focused member. Pointer and accessibility actions use the same route. |
 
-Use `group.logical_index(slot,count)` when rendering physical slots from left to right or top to bottom. Horizontal RTL mirrors both placement and arrows. `wrap` defaults to true. Setting it to false stops movement at either edge. Manual activation keeps the selected tool when arrows move focus. `activate_on_focus` also returns the focused ID on group entry and successful moves. Use that mode for selection that is safe to apply immediately.
+Use `group.logical_index(slot,count)` only for manually positioned physical slots. Calling it inside a [directed Blood row](#reading-direction) would mirror twice. `wrap` defaults to true. Setting it to false stops movement at either edge. Manual activation keeps the selected tool when arrows move focus. `activate_on_focus` also returns the focused ID on group entry and successful moves. Use that mode for selection that is safe to apply immediately.
 
 Blood 0.0.24 adds each projected button to its native tab list in `pkg/ui/routing/routes.blood`. There is no per-button tab index in the public view API. Plasma binds the group's entry and exit directions through `View.on_key`. This keeps all enabled members available to the pointer and access tree. The single-stop traversal contract requires correctly wired neighbors. A direct programmatic focus or accessibility request can still target an individual member.
 
@@ -237,7 +836,7 @@ Use `select` for direct access to a short list. Use `picker` to cycle through on
 
 ### Searchable device lists
 
-Initialize a separate search state with `plasma.Search.new()` for each picker in the application model. Keep names and stable device identities in the same order. The [gallery model](../examples/gallery/model.blood) creates its synthetic inventory on the first visit. It also keeps an `editor: ui.TextField = ui.TextField {}` in the model and a `Filter(ui.FieldChange)` variant in its message type.
+For a different visible and accessible prompt, use a [label catalog](#localization). Initialize a separate search state with `plasma.Search.new()` for each picker in the application model. Keep names and stable device identities in the same order. The [gallery model](../examples/gallery/model.blood) creates its synthetic inventory on the first visit. It also keeps an `editor: ui.TextField = ui.TextField {}` in the model and a `Filter(ui.FieldChange)` variant in its message type.
 
 ```blood
 plasma.search_select_editor(mut v, "devices", "Keyboard", names, selected, open,
@@ -261,7 +860,7 @@ plasma.search_select(mut v, "devices", "Keyboard", names, selected, open,
 
 ### Confirmation
 
-For a modal review, draw `confirmation` last inside a window-sized `v.stack`. On open, call `cmds.focus(plasma.confirmation_cancel_id(id))` with the dialog's scoped ID. Blood confines Tab to the panel and the scrim blocks background clicks. Escape sends cancel. Remove the dialog and restore the opener's focus on either outcome. Guard background actions in the model, and act only on a valid explicit acceptance. The gallery's [view](../examples/gallery/view.blood) and [model](../examples/gallery/model.blood) show both parts.
+For a modal review, draw `confirmation` last inside a window-sized `v.stack`. On open, call `cmds.focus(plasma.confirmation_cancel_id(id))` with the dialog's scoped ID. Blood confines Tab to the panel and the scrim blocks background clicks. Escape sends cancel. Remove the dialog and restore the opener's focus on either outcome. Guard background actions in the model, and act only on a valid explicit acceptance. The [management example](../examples/gallery/management.blood) uses this helper. For cancellable work, failure and Retry, see [Alert Dialog](#alert-dialog).
 
 ## Overlay examples
 
@@ -303,4 +902,4 @@ plasma.confirmation(mut v, "review", plasma.Confirmation {
 
 ## Migrating from 0.1.0
 
-The original helper signatures remain available. The larger palette is borrowed and no longer derives `Copy`. Use `.clone()` when taking a second owned copy. Exhaustive matches on `Action` need the new Warning arm. Regular buttons default to 27 points and compact buttons to 24. The unit of distribution is the complete `plasma` folder with its manifest.
+The original helper signatures remain available. The larger palette is borrowed and no longer derives `Copy`. Use `.clone()` when taking a second owned copy. Exhaustive matches on `Action` need the new Warning arm. The original regular button height was 27 points. The local [density pass](density.md) uses 28 points for Regular and retains 24 for Compact. The unit of distribution is the complete `plasma` folder with its manifest.

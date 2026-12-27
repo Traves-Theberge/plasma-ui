@@ -1,0 +1,89 @@
+namespace gallery
+
+test "periodic work coalesces late ticks, preserves phase and cancels without a stale wake" {
+    let beat = plasma.Interval.new()
+    assert beat.wakeup() is .Idle && !beat.poll(0)
+    beat.start(0,10)
+    assert !beat.poll(9) && beat.poll(10) && !beat.poll(10)
+    assert beat.poll(107) && !beat.poll(108)
+    assert beat.wakeup() == ui.Wakeup.At { deadline_ns: 110 }
+    beat.start(108,50)
+    assert !beat.poll(110) && !beat.poll(157) && beat.poll(158)
+    beat.cancel()
+    assert !beat.poll(1000) && beat.wakeup() is .Idle
+}
+
+test "zero, saturated and final host times cannot spin or wrap the clock" {
+    let beat = plasma.Interval.new()
+    beat.start(2,30)
+    beat.start(6,0)
+    assert beat.wakeup() is .Idle
+    beat.start(std.u64.MAX-1,2)
+    assert beat.wakeup() is .Idle
+    beat.start(0,1)
+    assert beat.poll(std.u64.MAX-1)
+    assert beat.wakeup().wait_ms(std.u64.MAX-1,10) == 1
+    assert beat.poll(std.u64.MAX) && !beat.poll(std.u64.MAX)
+    assert beat.wakeup() is .Idle
+}
+
+test "window wakeups merge service, paint and independent deadlines with a single ceiling" {
+    let a = plasma.WindowSchedule.new()
+    let b = plasma.WindowSchedule.new()
+    let wa = ui.Scene.new<Msg>(480.0,470.0)
+    let wb = ui.Scene.new<Msg>(480.0,470.0)
+    assert a.wakeup() is .Now && b.wakeup() is .Now
+    assert a.begin(mut wa) && b.begin(mut wb)
+    let visual = ui.Wakeup.At { deadline_ns: 9_000_001 }
+    let service = ui.Wakeup.At { deadline_ns: 12_000_000 }
+    let other = ui.Wakeup.At { deadline_ns: 8_000_001 }
+    let wake = a.wakeup(visual,service).join(b.wakeup(other))
+    assert wake == other && wake.wait_ms(1,2000) == 8 && wake.wait_ms(0,2000) == 9
+    assert a.wakeup(visual,service) == visual && a.wakeup(service,visual) == visual
+    assert a.wakeup(visual).wait_ms(0,3) == 3
+    a.set_visible(false)
+    a.invalidate()
+    assert !a.begin(mut wa) && a.wakeup(.Now,service) == service
+    assert a.wakeup(visual,.Now) is .Now && a.wakeup(visual) is .Idle
+    assert b.wakeup() is .Idle
+    a.set_visible(true)
+    assert a.wakeup() is .Now && a.begin(mut wa)
+    a.set_visible(true)
+    assert a.wakeup() is .Idle
+}
+
+test "pending submits and changes of display-link state survive idle and hidden turns" {
+    let s = plasma.WindowSchedule.new()
+    assert s.take_present(plasma.FrameRequest { kind: .Paint })
+    assert !s.take_present(plasma.FrameRequest {})
+    assert s.take_present(plasma.FrameRequest { pending: true })
+    assert s.take_present(plasma.FrameRequest { active: true })
+    assert !s.take_present(plasma.FrameRequest { active: true })
+    s.set_visible(false)
+    assert !s.take_present(plasma.FrameRequest { kind: .Relayout, pending: true })
+    s.set_visible(true)
+    assert s.take_present(plasma.FrameRequest {})
+    assert !s.take_present(plasma.FrameRequest {})
+}
+
+test "a hidden gallery coalesces external updates and redraws exactly once on restore" {
+    let s = State {}
+    let schedule = plasma.WindowSchedule.new()
+    let scene = ui.Scene.new<Msg>(820.0,486.0)
+    let shell = ui.FakeShell {}
+    assert schedule.begin(mut scene)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)
+    schedule.set_visible(false)
+    for n in 0..120u64 {
+        schedule.invalidate(n == 0)
+        assert !schedule.begin(mut scene) && schedule.wakeup(.Now) is .Idle
+    }
+    assert scene.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle
+    schedule.set_visible(true)
+    schedule.invalidate()
+    schedule.invalidate(false)
+    assert schedule.begin(mut scene)
+    assert !(scene.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle)
+    assert schedule.begin(mut scene)
+    assert scene.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle
+}

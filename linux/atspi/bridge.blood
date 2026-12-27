@@ -1,0 +1,220 @@
+namespace plasma.atspi
+
+pub extern service Host {
+    fn open(host: u64, app: [u8], title: [u8]) -> i32 = "plasma_atspi_open"
+    fn close(host: u64) = "plasma_atspi_close"
+    fn pump() = "plasma_atspi_pump"
+    fn wait() -> i32 = "plasma_atspi_wait"
+    fn frame(host: u64) -> u32 = "plasma_atspi_frame"
+    fn active(host: u64, active: u32) = "plasma_atspi_active"
+    fn viewport(host: u64, x: f32, y: f32, w: f32, h: f32, scale: f32, known: u32) = "plasma_atspi_viewport"
+    fn update(host: u64, nodes: [ui.engine.A11yNode], removed: [u64], bytes: [u8],
+        notes: [u64], focus: u64, changed: u32) = "plasma_atspi_update"
+    fn selection(host: u64, id: u64, anchor: u32, caret: u32) = "plasma_atspi_selection"
+    fn announce(host: u64, bytes: [u8], polite: u32) -> u32 = "plasma_atspi_announce"
+}
+
+@derive(Copy, Eq)
+struct EntrySelection {
+    id: u64 = 0
+    value: u64 = 0
+    anchor: u32 = 0
+    caret: u32 = 0
+}
+
+pub struct Bridge {
+    priv host: u64 = 0
+    priv watch: Option<ui.FdWake> = .None
+    priv geometry_dirty: bool = true
+    priv focused: bool = false
+    priv selection: EntrySelection = EntrySelection {}
+    priv nodes: Vec<ui.engine.A11yNode> = Vec.new<ui.engine.A11yNode>()
+    priv removed: Vec<u64> = Vec.new<u64>()
+    priv bytes: Vec<u8> = Vec.new<u8>()
+    priv notes: Vec<u64> = Vec.new<u64>()
+}
+
+/// Open once per window on the UI thread. A host with native support wins.
+pub fn Bridge.open(window: ui.Window, app: str, title: str) -> Bridge needs { Host, ui.WindowHost } {
+    if window.has_cap(ui.CAP_A11Y) { return Bridge {} }
+    let host = window.host_handle()
+    let fd = Host.open(host,std.bytes.of_str(app),std.bytes.of_str(title))
+    if fd < 0 { return Bridge {} }
+    let watch = window.watch_fd(fd)
+    if watch is .None { Host.close(host); return Bridge {} }
+    Bridge { host, watch: move watch }
+}
+
+pub fn Bridge.close(mut b: Bridge) needs { Host, ui.WindowHost } {
+    if b.host == 0 { return }
+    let watch = std.mem.replace(mut b.watch,.None)
+    if move watch is .Some(w) { w.close() }
+    Host.close(b.host)
+    b.host = 0
+}
+
+pub fn Bridge.pump(b: Bridge) needs { Host } {
+    if b.host != 0 { Host.pump() }
+}
+
+pub fn Bridge.observe(mut b: Bridge, event: ui.engine.HostEvent) {
+    if event.kind == ui.engine.EV_RESIZE { b.geometry_dirty = true }
+    if event.kind == ui.engine.EV_FOCUS { b.focused = true }
+    if event.kind == ui.engine.EV_BLUR { b.focused = false }
+}
+
+pub fn Bridge.wait_ms(mut b: Bridge, max_ms: u64) -> u64 needs { Host, ui.WindowHost } {
+    if b.host == 0 { return max_ms }
+    let ms = Host.wait()
+    let armed = if b.watch is .Some(w) { w.rearm() } else { false }
+    if !armed || ms == -2 { b.close(); return max_ms }
+    if ms >= 0 && ms.to_u64() < max_ms { ms.to_u64() } else { max_ms }
+}
+
+// Private discriminant sent only to our own ATK adapter in the packed copy.
+// The SDK scene, flags and debug speech keep their ordinary button semantics.
+priv const TOGGLE_ROLE: u8 = 254u8
+priv const ALERT_ROLE: u8 = 253u8
+priv const BUSY_LABEL: u8 = 252u8
+
+// Blood emits the full tree and changed subsequences in declaration order.
+// Walk them together instead of searching the full scene for each button.
+priv fn identify_toggle(d: ui.engine.Decl, mut node: ui.engine.A11yNode, mut cursor: u64) {
+    if node.role != ui.engine.Role.Button.raw() { return }
+    let id = ui.Id { bits: node.id }
+    while cursor < d.len() && d.id[cursor] != id { cursor += 1 }
+    if cursor >= d.len() { return }
+    let i = cursor
+    cursor += 1
+    let parent = d.parent[i]
+    if parent == ui.NO_NODE || cursor >= d.len() || d.parent[cursor] != parent { return }
+    let scope = d.id[parent.to_u64()]
+    if id == scope.child("control") && d.id[cursor] == scope.child("plasma-toggle-face") {
+        node.role = TOGGLE_ROLE
+        node.value_len = 0u32
+    }
+}
+
+// Focus Trap and Confirmation put the title in the dialog value. An
+// unnamed ATK dialog would otherwise expose it as a description only.
+// Promote the value in our packed copy only if the heading agrees.
+@budget(max_heap_allocs: 0)
+priv fn name_dialog<Msg>(scene: ui.Scene<Msg>, mut node: ui.engine.A11yNode, bytes: [u8]) {
+    if node.role != ui.engine.Role.Dialog.raw() || node.label_len != 0 || node.value_len == 0 { return }
+    let panel = ui.Id { bits: node.id }
+    let title = if scene.a11y.node(panel.child("header").child("title")) is .Some(h) { h }
+        else { let .Some(t) = scene.a11y.node(panel.child("title")) else { return }; t }
+    if !(title.role is .Heading) || title.label_len != node.value_len { return }
+    let names = scene.a11y.curr.name_bytes()
+    for j in 0..title.label_len.to_u64() {
+        if bytes[node.value_at.to_u64()+j] != names[title.label_at.to_u64()+j] { return }
+    }
+    node.label_at = node.value_at
+    node.label_len = node.value_len
+    node.value_len = 0u32
+}
+
+// Recognize only a Plasma field whose complete name matches both sibling
+// strings. Arbitrary Blood editors (including names with commas) pass through.
+fn split_note<Msg>(scene: ui.Scene<Msg>, mut node: ui.engine.A11yNode, bytes: [u8]) -> u64 {
+    // A named popover or dialog supplies a separate, visible explanatory label.
+    // Keep its content out of the title and resolve it by live ID in ATK.
+    if node.role == ui.engine.Role.Dialog.raw() && node.label_len != 0 {
+        let panel = ui.Id { bits: node.id }
+        if scene.a11y.node(panel.child("body").child("alert-description")) is .Some(alert) &&
+            alert.role is .Label && alert.label_len != 0 &&
+            scene.a11y.node(panel.child("actions").child("cancel")) is .Some(cancel) && cancel.role is .Button {
+            node.role = ALERT_ROLE
+            return alert.id.bits
+        }
+        if scene.a11y.node(panel.child("popover-description")) is .Some(note) && note.label_len != 0 {
+            return note.id.bits
+        }
+        if scene.a11y.node(panel.child("dialog-description")) is .Some(label) && label.label_len != 0 {
+            return label.id.bits
+        }
+    }
+    if node.role == ui.engine.Role.Label.raw() {
+        let parent = ui.Id { bits: node.parent }
+        if parent.child("alert-busy").bits == node.id { node.role = BUSY_LABEL }
+        return 0
+    }
+    if node.role != ui.engine.Role.TextField.raw() { return 0 }
+    let id = ui.Id { bits: node.id }
+    let .Some(k) = scene.slab.v.decl.find(id) else { return 0 }
+    let parent = scene.slab.v.decl.parent[k.to_u64()]
+    if parent == ui.NO_NODE { return 0 }
+    let scope = scene.slab.v.decl.id[parent.to_u64()]
+    if scope.child("input") != id { return 0 }
+    let .Some(label) = scene.a11y.node(scope.child("label")) else { return 0 }
+    let note = if scene.a11y.node(scope.child("error")) is .Some(e) { e }
+        else { let .Some(help) = scene.a11y.node(scope.child("help")) else { return 0 }; help }
+    let n = label.label_len.to_u64()
+    let at = node.label_at.to_u64()
+    if n == 0 || n+2+note.label_len.to_u64() != node.label_len.to_u64() ||
+        bytes[at+n] != 44 || bytes[at+n+1] != 32 { return 0 }
+    let names = scene.a11y.curr.name_bytes()
+    for j in 0..n {
+        if bytes[at+j] != names[label.label_at.to_u64()+j] { return 0 }
+    }
+    for j in 0..note.label_len.to_u64() {
+        if bytes[at+n+2+j] != names[note.label_at.to_u64()+j] { return 0 }
+    }
+    node.label_len = label.label_len
+    note.id.bits
+}
+
+// Selection changes can be paint-only frames with no semantic diff.
+fn Bridge.publish_selection<Msg>(mut b: Bridge, scene: ui.Scene<Msg>) needs { Host } {
+    let id = scene.eph.focus
+    let current = EntrySelection {}
+    if scene.eph.caret is .Some(c) && c.field == id &&
+        scene.a11y.node(id) is .Some(node) && node.role is .TextField {
+        current = EntrySelection { id: id.bits, value: node.value, anchor: c.at, caret: c.at }
+        if scene.eph.selection is .Some(s) && s.field == id { current.anchor = s.anchor }
+    }
+    if b.selection == current { return }
+    if current.id != 0 { Host.selection(b.host,current.id,current.anchor,current.caret) }
+    b.selection = current
+}
+
+/// Call after each committed step, including idle so a new reader bus gets a full tree.
+pub fn Bridge.publish<Msg>(mut b: Bridge, window: ui.Window, scene: ui.Scene<Msg>, changed: bool)
+    needs { Host, ui.WindowHost } {
+    if b.host == 0 || b.host != window.host_handle() { return }
+    let frame = Host.frame(b.host)
+    if frame == 0 { return }
+    if frame == 2 || b.geometry_dirty {
+        b.geometry_dirty = false
+        let size = scene.vp()
+        let backing = if window.window_display() is .Some(d) && d.scale > 0.0 { d.scale } else { 1.0 }
+        if window.panel_origin() is .Some((x,y)) {
+            Host.viewport(b.host,x*backing,y*backing,size.w,size.h,backing*window.ui_scale(),1)
+        } else { Host.viewport(b.host,0.0,0.0,size.w,size.h,backing*window.ui_scale(),0) }
+    }
+    Host.active(b.host,if b.focused { 1 } else { 0 })
+    if frame == 2 { b.selection = EntrySelection {} }
+    else if !changed { return }
+    if frame == 2 || !scene.a11y.update.is_empty() {
+        let focus = if frame == 2 { scene.a11y.pack_full(mut b.nodes,mut b.removed,mut b.bytes) }
+            else { scene.a11y.pack_update(mut b.nodes,mut b.removed,mut b.bytes) }
+        b.notes.clear()
+        let cursor = 0u64
+        for i in 0..b.nodes.len() {
+            identify_toggle(scene.slab.v.decl,mut b.nodes[i],mut cursor)
+            name_dialog(scene,mut b.nodes[i],b.bytes.view_of())
+            let note = split_note(scene,mut b.nodes[i],b.bytes.view_of())
+            b.notes.push(note)
+        }
+        let id = if focus is .Some(f) { f.bits } else { 0u64 }
+        Host.update(b.host,b.nodes.view_of(),b.removed.view_of(),b.bytes.view_of(),b.notes.view_of(),
+            id,if focus is .None { 0 } else { 1 })
+    }
+    b.publish_selection(scene)
+}
+
+pub fn Bridge.announce(b: Bridge, window: ui.Window, text: str, polite: bool) -> bool needs { Host, ui.WindowHost } {
+    if window.has_cap(ui.CAP_A11Y) { return window.a11y_announce_bytes(std.bytes.of_str(text),polite) }
+    b.host != 0 && b.host == window.host_handle() &&
+        Host.announce(b.host,std.bytes.of_str(text),if polite { 1 } else { 0 }) == 1
+}

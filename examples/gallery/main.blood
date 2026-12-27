@@ -1,41 +1,60 @@
 namespace gallery
 
-priv fn body_id(page: u64) -> ui.Id {
+fn body_id(page: u64) -> ui.Id {
     ui.key("shell").child("root").child("workspace").child("pane").child("body${page}")
 }
 
 pub fn sample_id(page: u64) -> ui.Id { body_id(page).child("sample") }
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if !s.root.attached() { return move cmds }
     if msg is .Manage(owner,event) {
-        if s.page == MANAGEMENT { s.management.handle(owner,event,mut cmds) }
+        if s.page == MANAGEMENT { s.management.handle(mut s.root,owner,event,mut cmds) }
         return move cmds
     }
-    if s.management.scopes.depth() > 0 { return move cmds }
     if msg is .Trap(event) {
-        if s.page == FOCUS { s.focus.handle(event,mut cmds) }
+        if s.page == FOCUS { s.focus.handle(mut s.root,event,mut cmds) }
         return move cmds
     }
-    if s.focus.modal.active() { return move cmds }
+    if s.page == 8 { alert_event(mut s,msg,mut cmds) }
+    if s.root.depth() > 0 { return move cmds }
     if msg is .Keys(event) {
         if s.page == KEYBOARD { s.keys.handle(event,mut cmds) }
         return move cmds
     }
     if msg is .Pick(i) { cmds.focus(plasma.segment_id(sample_id(3).child("layout"),i)) }
-    if msg is .Theme(i) { cmds.focus(plasma.segment_id(body_id(0).child("theme").child("mode"),i)) }
-    if msg is .Compact(on) {
+    if msg is .Theme(i) && i < 4 {
+        cmds.focus(plasma.segment_id(body_id(0).child("theme").child("mode"),(i+1)%4))
+    }
+    if msg is .Preset(i) && s.tokens.open && i < 3 {
+        cmds.focus(plasma.segment_id(body_id(0).child("tokens").child("style").child("preset"),i))
+    }
+    if msg is .Preview(i) && i < 3 {
+        cmds.focus(plasma.segment_id(body_id(0).child("local").child("scope"),i))
+    }
+    if msg is .Compact(on) && s.page == 0 && !s.tokens.open {
         cmds.focus(plasma.segment_id(body_id(0).child("density").child("spacing"),if on { 1 } else { 0 }))
     }
+    if msg is .PickerCode(i) && s.page == 7 && !s.language.active && !s.choosing && i < 2 {
+        cmds.focus(plasma.segment_id(body_id(7).child("source").child("code"),i))
+    }
+    if msg is .MotionMode(i) && s.motion.active && i < 3 {
+        cmds.focus(plasma.segment_id(sample_id(4).child("tools").child("pref"),i))
+    }
+    if msg is .TextSize(i) && s.typography.open && i < 3 {
+        cmds.focus(plasma.segment_id(sample_id(5).child("type").child("tools").child("size"),i))
+    }
+    if msg is .Language(i) && s.language.active && i < 3 {
+        cmds.focus(plasma.segment_id(sample_id(7).child("tools").child("locale"),i))
+    }
     if msg is .Select(event) {
-        let id = sample_id(7).child("choices").child("primary").child("keyboard")
+        let id = s.picker_id()
         match event {
             .Open => cmds.focus(plasma.select_filter_id(id))
             .Focus(i) => cmds.focus(plasma.select_item_id(id,i))
             .Pick(_) | .Close => cmds.focus(plasma.select_trigger_id(id))
         }
     }
-    if msg is .Review { cmds.focus(plasma.confirmation_cancel_id(ui.key("shell").child("review"))) }
-    if msg is .Cancel || msg is .Accept { cmds.focus(sample_id(8).child("open")) }
     if s.page == OVERLAY {
         let demo = body_id(OVERLAY).child("demo")
         if msg is .Configure && !s.running { cmds.focus(demo.child("name").child("input")) }
@@ -53,74 +72,99 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
 const SAMPLE_NS: u64 = 450_000_000
 const IDLE_MS: u64 = 2000
 
-@derive(Copy)
-struct DemoClock {
-    due: u64 = 0
+pub struct DemoClock {
+    alert: AlertClock = AlertClock {}
+    interval: plasma.Interval = plasma.Interval.new()
     generation: u64 = 0
 }
 
-fn DemoClock.advance(mut timer: DemoClock, mut s: State, now: u64) -> bool {
+pub fn DemoClock.advance(mut timer: DemoClock, mut s: State, now: u64) -> bool {
     if !s.running || s.page != OVERLAY {
-        timer.due = 0
+        timer.interval.cancel()
         return false
     }
-    if timer.due == 0 || timer.generation != s.generation {
+    if timer.interval.wakeup() is .Idle || timer.generation != s.generation {
         timer.generation = s.generation
-        timer.due = now + SAMPLE_NS
+        timer.interval.start(now,SAMPLE_NS)
         return false
     }
-    if now < timer.due { return false }
-    // Coalesce missed periods. A late frame should not cause a burst.
-    timer.due += ((now - timer.due) / SAMPLE_NS + 1) * SAMPLE_NS
+    if !timer.interval.poll(now) { return false }
     let before = s.ticks
     s.update(.DemoTick(timer.generation))
     s.ticks != before
 }
 
-fn DemoClock.wait_ms(timer: DemoClock, now: u64) -> u64 {
-    if timer.due == 0 { return IDLE_MS }
-    let wake = ui.Wakeup.At { deadline_ns: timer.due }
-    wake.wait_ms(now, IDLE_MS)
+/// Keep all service callbacks outside the paint gate. A single wake may
+/// update appearance, text and the demo clock together.
+pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>,
+    mut appearance: Appearance, mut timer: DemoClock, mut schedule: plasma.WindowSchedule, now: u64) -> bool
+    needs { AppearanceHost, ui.WindowHost, plasma.typeset.Host } {
+    schedule.invalidate(appearance.sync(mut state,mut window))
+    if !schedule.visible() { return false }
+    timer.alert.advance(mut state,mut scene,now)
+    state.motion.advance(mut scene,now)
+    schedule.invalidate(timer.advance(mut state,now))
+    schedule.invalidate(state.prepare_direction(mut window))
+    schedule.invalidate(state.prepare_text(mut window,scene))
+    schedule.begin(mut scene)
+}
+
+pub fn poll_delay(state: State, appearance: Appearance, timer: DemoClock,
+    schedule: plasma.WindowSchedule, now: u64) -> u64 {
+    let visual = state.motion.slide.wakeup().join(timer.interval.wakeup()).join(timer.alert.wakeup())
+    appearance.wait_ms(schedule.wakeup(visual).wait_ms(now,IDLE_MS))
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost } {
-        let window = ui.Window.open(820.0,486.0,"Plasma UI",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+    provide { plasma.typeset.Host, AppearanceHost, ui.WindowHost } {
+        let state = State {}
+        let appearance = Appearance.load(mut state)
+        let window = ui.Window.open(820.0,486.0,"Plasma UI",state.chrome(),ui.SurfaceMode.Standard {})
         if !window.is_open() { return 2 }
         defer window.close()
+        state.ui_scale = window.ui_scale()
+        defer state.typography.close(mut window)
+        defer appearance.close()
         let _ = window.set_min_size(480.0,470.0)
         let scene = ui.Scene.new<Msg>(820.0,486.0)
-        let state = State {}
-        let live = plasma.Announcements.new()
+        defer state.root.close()
         let timer = DemoClock {}
         let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
-        let active = false
-        scene.invalidate()
+        let schedule = plasma.WindowSchedule.new()
         loop {
-            if timer.advance(mut state,std.perf.now_ns()) { scene.invalidate() }
-            let kind = scene.step_host_with(state,mut window,draw)
-            let next = scene.wants_frame()
-            if !(kind is .Idle) || window.has_pending_submit() || active != next {
-                let _ = window.present(mut scene,kind,next)
+            if prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
+                let kind = scene.step_host_with(state,mut window,draw)
+                let next = scene.wants_frame()
+                let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active: next }
+                if schedule.take_present(frame) {
+                    let _ = window.present(mut scene,kind,next)
+                }
+                // Draw also runs during input probes. Only announce committed state.
+                if !(kind is .Idle) {
+                    let (priority,message) = state.feedback()
+                    let _ = announce(mut state.root,window,priority,message)
+                }
             }
-            // Draw also runs during input probes. Only announce committed state.
-            if !(kind is .Idle) {
-                let (priority,message) = state.feedback()
-                let _ = announce(mut live,window,priority,message)
-            }
-            active = next
-            let wait = timer.wait_ms(std.perf.now_ns())
-            if !window.poll_inputs_with(wait,mut events,mut scene,mut state,ui.OutlineText {},draw,on) { break }
+            let after = std.perf.now_ns()
+            let wait = poll_delay(state,appearance,timer,schedule,after)
+            if state.page == 8 || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
+                let count = window.poll_window(wait,mut events,mut scene,ui.OutlineText {})
+                for i in 0..count {
+                    if filter_layer(mut state,mut scene,events[i]) { continue }
+                    if !window.route_event_with(events[i],mut scene,mut state,draw,on) { return 0 }
+                    settle_focus(mut state,mut scene)
+                }
+            } else if !window.poll_inputs_with(wait,mut events,mut scene,mut state,ui.OutlineText {},draw,on) { break }
         }
     }
     0
 }
 
-// The application owns the host grant. Plasma only decides which change
-// should be posted, so an external Plasma dependency needs no native grant.
-fn announce(mut live: plasma.Announcements, window: ui.Window, kind: plasma.AnnouncementKind,
+// The application retains the host grant. Only the active owner can post.
+fn announce(mut root: plasma.RootView, window: ui.Window, kind: plasma.AnnouncementKind,
     message: str) -> bool needs { ui.WindowHost } {
-    let event = live.observe(kind,message)
+    let owner = root.current()
+    let event = root.notify(owner,kind,message)
     if event is .Silent { return false }
     window.a11y_announce_bytes(std.bytes.of_str(message),event is .Polite)
 }

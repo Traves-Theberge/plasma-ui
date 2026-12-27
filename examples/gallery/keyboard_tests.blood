@@ -26,7 +26,7 @@ test "one Tab stop in either direction, disabled skipping, manual selection and 
             let last = w.rect_of(sidebar.child("tab").index(gallery.KEYBOARD).child("target")) ?? ui.Rect.zero()
             assert last.h >= 24.0 && last.bottom() <= 448.0
             let item = w.rect_of(pencil) ?? ui.Rect.zero()
-            assert item.right() <= 480.0 && item.h == (if compact { 25.0f32 } else { 29.0f32 })
+            assert item.right() <= 480.0 && item.h == (if compact { 24.0f32 } else { 28.0f32 })
             let code = root.child("code")
             let horizontal = w.rect_of(code) ?? ui.Rect.zero()
             assert horizontal.h > 0.0 && horizontal.bottom() <= 448.0
@@ -171,7 +171,7 @@ priv fn command_window(s: gallery.State, mut v: ui.View<gallery.Msg>) {
             v.on_key(.Char { ch: 'm' },ui.Mods { opt: true },.Check)
         }
         if s.locked {
-            plasma.focus_trap(mut v,"modal","Preview",p,.Cancel) { mut v =>
+            plasma.focus_trap(mut v,"modal","Preview",p,.Alert(s.alert.request(.Cancel))) { mut v =>
                 plasma.nav_button(mut v,"locked",plasma.NavButton {
                     label: "Unavailable", selected: true, disabled: true
                 },plasma.KeyGroup { before: ui.Id.none(), after: ui.Id.none() },p,{ _ => .Click })

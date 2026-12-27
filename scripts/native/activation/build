@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Call under the shared Blood lock. Only the probe gets the test issuer.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+source scripts/blood-env
+export BLOOD_CC="$PWD/scripts/wgpu-cc"
+sdk=$(plasma_sdk)
+out="$PWD/build/activation"
+mkdir -p "$out"
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+scripts/stage-activation "$sdk" "$stage"
+cp -R "$sdk"/pkg/{abi,color,gpu,motion,verify} "$stage/pkg/"
+mkdir "$stage/activation"
+cp scripts/native/activation/*.blood "$stage/activation/"
+cat >"$stage/workspace.blood" <<'BLOOD'
+Workspace {
+    toolchain: "0.0.24"
+    members: [
+        "activation", "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion",
+        "pkg/verify", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff",
+        "pkg/ui/render_plan", "pkg/ui/tokens"
+    ]
+}
+BLOOD
+host="$stage/pkg/ui/linux"
+clang -std=c23 -Wall -Wextra -Wshadow -Werror -fsyntax-only "$host/shell_linux.c" "$host/wayland_stubs.c"
+cat scripts/native/activation/issuer.inc >>"$host/plasma-activation.inc"
+cat >>"$stage/pkg/ui/window/wayland.blood" <<'BLOOD'
+pub extern service ActivationProbe {
+    fn issue(handle: u64, mut bytes: [u8]) -> u64 = "blood_linux_probe_issue"
+}
+BLOOD
+cd "$stage"
+blood check
+blood lint activation 2>&1 | tee lint.log
+grep -q "ok: 0 lint findings" lint.log
+blood test activation --release --show-output
+blood build activation.main --release -o "$out/probe"

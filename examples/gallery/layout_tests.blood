@@ -1,0 +1,164 @@
+namespace gallery
+
+test "container breakpoints are inclusive and use space after padding only once" {
+    for w in [315.75f32,316.0,316.25] {
+        let c = plasma.Container.new(w,ui.Insets { left: 9.5, right: 6.5, top: 2.0 })
+        assert c.width() == w-16.0 && c.fits(300.0) == (w >= 316.0)
+        assert c.padding().left == 9.5 && c.padding().right == 6.5
+        let child = plasma.Container.new(c.width())
+        assert child.width() == c.width() && child.fits(300.0) == c.fits(300.0)
+    }
+    let tiny = plasma.Container.new(12.0,ui.Insets.all(8.0))
+    assert tiny.width() == 0.0 && tiny.padding().left == 8.0 && tiny.padding().right == 4.0
+}
+
+test "malformed offers and thresholds stack and invalid insets cannot expand the box" {
+    for bad in [0.0f32,-3.0,std.f32.NAN,std.f32.INFINITY] {
+        let empty = plasma.Container.new(bad,ui.Insets.all(12.0))
+        assert empty.width() == 0.0 && !empty.fits(1.0)
+        let c = plasma.Container.new(40.0,ui.Insets.all(bad))
+        assert c.width() == 40.0 && c.padding() == ui.Insets.zero() && !c.fits(bad)
+        assert c.edge(10.25,bad) == 10.25 && c.edge(bad,1.5) == 0.0
+    }
+}
+
+test "physical edge rounding preserves a fractional origin and shared endpoints" {
+    let c = plasma.Container.new(303.25)
+    for scale in [1.0f32,1.25,1.5,1.75,2.0] {
+        for origin in [0.0f32,3.25,-1.75] {
+            let last = 0.0f32
+            let total = 0.0f32
+            for i in 0..8u64 {
+                let edge = c.edge(c.width()*i.to_f32()/7.0,scale,origin)
+                assert edge >= last && edge <= c.width()
+                if i != 0 && i != 7 {
+                    let pixel = (edge+origin)*scale
+                    assert (pixel-std.f32.round(pixel)).abs() < 0.0001
+                }
+                total += edge-last
+                last = edge
+            }
+            assert last == c.width() && (total-c.width()).abs() < 0.0001
+            assert c.edge(-1.0,scale) == 0.0 && c.edge(400.0,scale) == c.width()
+        }
+    }
+}
+
+priv fn pair(_s: State, mut v: ui.View<Msg>) {
+    let c = plasma.Container.new(v.width(),ui.Insets.xy(8.0,2.0))
+    c.adaptive(mut v,"pair",plasma.Adaptive { row_min: 56.0, row_gap: 8.0, column_gap: 4.0 }) { mut v,axis =>
+        let spec = plasma.ButtonSpec { width: .Fill }
+        plasma.button_with(mut v,"one","A",spec,plasma.Palette {},.Click)
+        plasma.button_with(mut v,"two",if axis is .Horizontal { "B" } else { "C" },spec,plasma.Palette {},.Clear)
+    }
+}
+
+test "one adaptive scope retains native target geometry and focus while changing axis" {
+    let s = State {}
+    let w = ui.Scene.new<Msg>(72.0,90.0)
+    let shell = ui.FakeShell {}
+    let first = ui.key("pair").child("one")
+    let second = ui.key("pair").child("two")
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},pair)
+    w.input_with(mut s,.Focus(first),pair,on)
+    for width in [71.75f32,72.0,72.25,40.0,72.0] {
+        w.input_with(mut s,.Resize { width,height: 90.0 },pair,on)
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},pair)
+        let a = w.rect_of(first) ?? ui.Rect.zero()
+        let b = w.rect_of(second) ?? ui.Rect.zero()
+        assert a.x == 8.0 && a.y == 2.0 && a.w >= plasma.MIN_TARGET && b.w >= plasma.MIN_TARGET
+        assert b.right() == width-8.0 && w.focused() == first && w.focus_visible()
+        if width >= 72.0 { assert a.y == b.y && a.right()+8.0 == b.x && w.a11y.speak(second) == "B, button" }
+        else { assert a.x == b.x && a.bottom()+4.0 == b.y && w.a11y.speak(second) == "C, button" }
+    }
+}
+
+test "adding a physical pixel never takes width from the gallery content" {
+    for density in [plasma.Density.Regular,.Compact] {
+        let p = plasma.Palette { density }
+        for scale in [0.75f32,1.0,1.25,1.5,1.75,2.0] {
+            let last = 0.0f32
+            for px in 360..1641u64 {
+                let width = px.to_f32()/scale
+                if width < 480.0 || width > 820.0 { continue }
+                let layout = workspace_layout(width,scale,p)
+                let start = layout.rail+layout.divider+layout.body.padding().left
+                let end = start+layout.body.width()
+                assert layout.divider*scale >= 0.999
+                assert (start*scale-std.f32.round(start*scale)).abs() < 0.001
+                assert (end*scale-std.f32.round(end*scale)).abs() < 0.001
+                assert layout.body.width()+0.001 >= last && end <= width
+                last = layout.body.width()
+            }
+        }
+    }
+}
+
+test "layout code follows the active picker axis with stable segment and filter IDs" {
+    let s = State { query: "adaptive" }
+    assert s.matches(7)
+    s.update(.Page(7))
+    let w = ui.Scene.new<Msg>(820.0,470.0)
+    let sh = ui.FakeShell {}
+    let code = body_id(7).child("source").child("code")
+    let picker = plasma.segment_id(code,0)
+    let layout = plasma.segment_id(code,1)
+    let choices = sample_id(7).child("choices")
+    let first = plasma.select_trigger_id(choices.child("primary").child("keyboard"))
+    let empty = plasma.select_trigger_id(choices.child("secondary").child("empty"))
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+    w.input_with(mut s,.Focus(picker),draw,on)
+    w.input_with(mut s,.Key { key: .Right },draw,on)
+    for width in [660.0f32,480.0,679.0,680.0,620.0,660.0] {
+        w.input_with(mut s,.Resize { width,height: 470.0 },draw,on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+        let a = w.rect_of(first) ?? ui.Rect.zero()
+        let b = w.rect_of(empty) ?? ui.Rect.zero()
+        assert s.picker_code == 1 && w.focused() == layout && w.focus_visible()
+        assert std.text.contains(w.a11y.speak(layout),"selected")
+        assert w.control(empty) is .None && std.text.contains(w.a11y.speak(empty),"dimmed")
+        if width >= 660.0 { assert a.y == b.y && a.w >= 280.0 && a.right()+12.0 == b.x }
+        else { assert a.x == b.x && a.w == b.w && a.bottom() < b.y }
+        assert b.right() <= width && a.w >= plasma.MIN_TARGET
+    }
+    w.input_with(mut s,.Key { key: .Left },draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert s.picker_code == 0 && w.focused() == picker
+    w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },draw,on)
+    assert w.focused() == first
+}
+
+test "the session keeps focus and pointer edges when the device group changes axis" {
+    for theme in 0..3u64 {
+        for compact in [true,false] {
+            let s = State { page: OVERLAY, theme, compact }
+            let w = ui.Scene.new<Msg>(820.0,470.0)
+            let sh = ui.FakeShell {}
+            let pair = body_id(OVERLAY).child("demo").child("panel").child("devices")
+            let keys = pair.child("keyboard").child("control")
+            let mouse = pair.child("mouse").child("control")
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            w.input_with(mut s,.Focus(keys),draw,on)
+            for width in [596.0f32,597.0,679.0,680.0,480.0] {
+                w.input_with(mut s,.Resize { width,height: 470.0 },draw,on)
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+                let a = w.rect_of(keys) ?? ui.Rect.zero()
+                let b = w.rect_of(mouse) ?? ui.Rect.zero()
+                assert w.focused() == keys && w.focus_visible()
+                if width >= 597.0 { assert a.y == b.y && a.right()+26.0 == b.x }
+                else { assert a.x == b.x && a.bottom()+2.0 == b.y }
+                assert a.w >= plasma.MIN_TARGET && b.right() <= width && b.bottom() < 448.0
+                w.input_with(mut s,.Key { key: .Tab },draw,on)
+                assert w.focused() == mouse
+                w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },draw,on)
+                assert w.focused() == keys
+            }
+            let r = w.rect_of(keys) ?? ui.Rect.zero()
+            let x = r.right()-0.5
+            let y = r.bottom()-0.5
+            w.input_with(mut s,.Down { x,y },draw,on)
+            w.input_with(mut s,.Up { x,y },draw,on)
+            assert !s.keyboard && s.mouse
+        }
+    }
+}

@@ -1,0 +1,117 @@
+namespace plasma
+
+/// In-window pointer gestures. Points are in logical window coordinates.
+/// Keep one session on the owning model, never in a draw or input closure.
+@derive(Copy)
+pub enum DragKind { Press, Motion, Release, Cancel, Middle, Wheel(f32) }
+
+@derive(Copy)
+pub struct DragInput {
+    kind: DragKind
+    point: ui.canvas.Pt
+    extend: bool = false
+}
+
+/// Return .Send for accepted inputs to acquire and retain Blood's capture.
+/// A captured pointer can cross the owner's bounds. Leave is not cancellation.
+pub fn drag_input(move e: ui.InputEvent, active: bool) -> Option<DragInput> {
+    let kind = match e.kind {
+        .Down { button: .Left, .. } => DragKind.Press
+        .Down { button: .Middle, .. } => DragKind.Middle
+        .Wheel { dy, .. } => {
+            if dy == 0.0 || !std.f32.is_finite(dy) { return .None }
+            DragKind.Wheel(dy)
+        }
+        .Move => if active { DragKind.Motion } else { return .None }
+        .Up { button: .Left } => if active { DragKind.Release } else { return .None }
+        .Cancel | .Blur | .Key { key: .Escape, .. } => if active { DragKind.Cancel } else { return .None }
+        _ => return .None
+    }
+    // Linux Control is the primary command modifier in Blood's native host.
+    .Some(DragInput { kind, point: ui.canvas.Pt.new(e.rect.x+e.x,e.rect.y+e.y),
+        extend: e.mods.cmd || e.mods.ctrl || e.mods.shift })
+}
+
+@derive(Copy)
+pub enum DragAction {
+    None
+    Grab(u64,bool)
+    Background
+    Box(ui.Rect)
+    BackgroundClick
+    Drop(u64,u64)
+    Cancel
+    Middle(u64)
+    Wheel(u64,f32)
+}
+
+@derive(Copy)
+pub struct DragSession {
+    active: bool = false
+    moved: bool = false
+    source: Option<u64> = .None
+    hover: Option<u64> = .None
+    origin: ui.canvas.Pt = ui.canvas.Pt { x: 0.0, y: 0.0 }
+    at: ui.canvas.Pt = ui.canvas.Pt { x: 0.0, y: 0.0 }
+    revision: u64 = 0
+}
+
+/// Call on teardown or loss of capture even when the old node is gone.
+pub fn DragSession.cancel(mut s: DragSession) {
+    s = DragSession {}
+}
+
+/// Normalized box for live feedback and final center hit tests.
+pub fn DragSession.bounds(s: DragSession) -> ui.Rect {
+    ui.Rect.new(std.num.min<f32>(s.origin.x,s.at.x),std.num.min<f32>(s.origin.y,s.at.y),
+        std.f32.abs(s.at.x-s.origin.x),std.f32.abs(s.at.y-s.origin.y))
+}
+
+/// Source and target are fresh hits at the event point, never array indices.
+/// Bump revision when membership or validity changes. Reordering alone is safe.
+/// The caller owns the selection, snapshots its IDs on Grab and acts only on Drop.
+pub fn DragSession.route(mut s: DragSession, input: DragInput, revision: u64,
+    source: Option<u64>, target: Option<u64>) -> DragAction {
+    let p = input.point
+    if input.kind is .Cancel || !std.f32.is_finite(p.x) || !std.f32.is_finite(p.y) {
+        if !s.active { return .None }
+        s.cancel()
+        return .Cancel
+    }
+    if input.kind is .Press {
+        s = DragSession { active: true, source, origin: p, at: p, revision }
+        if source is .Some(id) { return .Grab(id,input.extend) }
+        return .Background
+    }
+    if s.active && revision != s.revision {
+        s.cancel()
+        return .Cancel
+    }
+    if input.kind is .Middle {
+        if source is .Some(id) { return .Middle(id) }
+        return .None
+    }
+    if input.kind is .Wheel(dy) {
+        if source is .Some(id) { return .Wheel(id,dy) }
+        return .None
+    }
+    if !s.active { return .None }
+    s.at = p
+    let dx = p.x-s.origin.x
+    let dy = p.y-s.origin.y
+    s.moved = s.moved || dx*dx+dy*dy > 16.0
+    if s.moved && s.source is .Some(_) { s.hover = target }
+    if !(input.kind is .Release) { return .None }
+
+    // Consume first. Replayed releases and stale hover data cannot commit.
+    let drag = s
+    s.cancel()
+    if drag.source is .Some(id) {
+        if !drag.moved { return .None }
+        if target is .Some(dest) { return .Drop(id,dest) }
+        return .Cancel
+    }
+    if drag.moved { return .Box(drag.bounds()) }
+    if source is .None && target is .None { return .BackgroundClick }
+    .None
+}

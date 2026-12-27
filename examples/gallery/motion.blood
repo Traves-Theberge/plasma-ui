@@ -1,0 +1,72 @@
+namespace gallery
+
+pub struct MotionDemo {
+    active: bool = false
+    outro: bool = false
+    mode: u64 = 0
+    slide: plasma.Transition = plasma.Transition.rest(false)
+}
+
+fn MotionDemo.preference(m: MotionDemo) -> ui.MotionPref {
+    match m.mode { 1 => .Reduced, 2 => .Instant, _ => .Full }
+}
+
+/// Apply the same preference to Blood and the decorative loop region.
+/// Restore the normal scene policy when the demo goes away.
+pub fn MotionDemo.advance(mut m: MotionDemo, mut scene: ui.Scene<Msg>, now: u64) {
+    let pref = m.preference()
+    if scene.motion.pref != pref { scene.prefer(pref) }
+    if m.active && m.slide.advance(m.outro,.Panel,pref,now) { scene.invalidate() }
+}
+
+// The plotted signal is an illustration. No audio, playback clock or live
+// announcements. Only the selected region moves when the switch changes.
+priv fn waveform(mut v: ui.View<Msg>, p: plasma.Palette, width: f32, fraction: f32) {
+    let h = if p.density is .Compact { 68.0f32 } else { 84.0f32 }
+    let mid = h*0.5
+    let start = 1.0+(width-2.0)*0.75*fraction
+    let stop = start+(width-2.0)*0.25
+    let bars = if width < 400.0 { 60u64 } else { 108u64 }
+    let pitch = width/bars.to_f32()
+    v.canvas_static("wave",ui.Size { w: width,h }) { mut c =>
+        c.line(ui.canvas.Pt.new(0.0,mid),ui.canvas.Pt.new(width,mid),
+            ui.canvas.StrokeStyle { width: h, ink: plasma.ink(p.background) })
+        c.line(ui.canvas.Pt.new(start,mid),ui.canvas.Pt.new(stop,mid),
+            ui.canvas.StrokeStyle { width: h, ink: plasma.ink(p.control) })
+        let envelope = [4u64,8,5,9,7,3,2,6,9,5,8,4,2,1,6,7,4,8,5,3,1,4,7,3]
+        for i in 0..bars {
+            let x = pitch*(i.to_f32()+0.5)
+            let gain = envelope[(i*24)/bars].to_f32()
+            let amp = 1.5+(h*0.004)*gain*(3+i*17%9).to_f32()
+            let color = if x >= start && x <= stop { p.accent } else { p.track }
+            c.line(ui.canvas.Pt.new(x,mid-amp),ui.canvas.Pt.new(x,mid+amp),
+                ui.canvas.StrokeStyle { width: pitch*0.62, ink: plasma.ink(color) })
+        }
+        let edge = ui.canvas.StrokeStyle { width: 2.0, ink: plasma.ink(p.accent) }
+        c.line(ui.canvas.Pt.new(start,0.0),ui.canvas.Pt.new(start,h),edge)
+        c.line(ui.canvas.Pt.new(stop,0.0),ui.canvas.Pt.new(stop,h),edge)
+        c.line(ui.canvas.Pt.new(start,1.0),ui.canvas.Pt.new(stop,1.0),edge)
+    }
+    v.decorative()
+}
+
+fn motion_example(m: MotionDemo, mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
+    let note = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let caption = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let selected = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    v.spacer("top",.Fill,.Fixed(p.tokens.space.seam))
+    v.row("tools",ui.Box { align: .Center }) { mut v =>
+        plasma.segments(mut v,"pref",["Full","Reduced","Instant"],m.mode,p,{ i => .MotionMode(i) })
+        v.space()
+        v.text("time",if m.mode == 0 { "250 ms" } else { "0 ms" },note)
+    }
+    plasma.setting_row(mut v,"outro","Loop outro","Switch off to loop the intro.",m.outro,0.0,p,.Outro)
+    waveform(mut v,p,width,m.slide.value())
+    v.row("legend",ui.Box {}) { mut v =>
+        v.decorative()
+        v.text("intro","INTRO",if m.outro { caption } else { selected })
+        v.space()
+        v.text("outro","OUTRO",if m.outro { selected } else { caption })
+    }
+    v.spacer("bottom",.Fill,.Fixed(p.tokens.space.seam))
+}

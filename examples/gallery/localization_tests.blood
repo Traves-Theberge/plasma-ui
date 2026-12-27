@@ -1,0 +1,199 @@
+namespace gallery.tests
+
+priv fn label_of(w: ui.Scene<gallery.Msg>, id: ui.Id) -> str {
+    let .Some(node) = w.a11y.node(id) else { assert false; return "" }
+    let bytes = w.a11y.curr.name_bytes()
+    let at = node.label_at.to_u64()
+    std.text.from_utf8_slice(bytes[at..at+node.label_len.to_u64()]) ?? ""
+}
+
+priv fn localized_picker(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    let words = plasma.Labels { filter: "Search apps" }
+    if s.phase == 1 { words = plasma.Locale.DeDE.labels(); words.filter = "" }
+    if s.phase == 2 { words = plasma.Locale.PlPL.labels() }
+    v.col("root",ui.Box {}) { mut v =>
+        words.search_select_editor(mut v,"apps","Apps",s.devices.view_of(),s.device,true,s.search,s.editor,
+            p,{ e => .Select(e) },{ move e => .Filter(move e) })
+        words.search_select(mut v,"plain","Apps",s.devices.view_of(),s.device,true,s.search,
+            p,{ e => .Select(e) },{ move text => .Query(move text) })
+        plasma.search_select(mut v,"default","Apps",s.devices.view_of(),s.device,true,s.search,
+            p,{ e => .Select(e) },{ move text => .Query(move text) })
+    }
+}
+
+test "changing the picker language keeps the focused editor, query, source IDs and default sibling" {
+    let s = gallery.State {}
+    s.update(.Page(7))
+    s.update(.Select(.Open))
+    let root = ui.key("root")
+    let apps = root.child("apps")
+    let input = plasma.select_filter_id(apps)
+    let w = ui.Scene.new<gallery.Msg>(540.0,1200.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},localized_picker)
+    w.input_with(mut s,.Focus(input),localized_picker,gallery.on)
+    w.input_with(mut s,.Commit { text: "clavier" },localized_picker,gallery.on)
+    let first = plasma.select_item_id(apps,2)
+    for language in ["Search apps","Geräte filtern","Filtruj urządzenia"] {
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},localized_picker)
+        assert w.focused() == input && s.search.query == "clavier" && s.editor.value == "clavier"
+        assert label_of(w,input) == language
+        assert label_of(w,plasma.select_filter_id(root.child("plain"))) == language
+        assert label_of(w,plasma.select_filter_id(root.child("default"))) == "Filter devices"
+        assert label_of(w,first) == s.devices[2]
+        assert w.a11y.node(plasma.select_item_id(apps,0)) is .None
+        s.update(.Cycle)
+    }
+}
+
+priv fn localized_controls(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let words = plasma.Locale.PlPL.labels()
+    let p = s.palette()
+    v.col("root",ui.Box {}) { mut v =>
+        words.field(mut v,"field","Nazwa","",.Error("Wpisz nazwę"),p,{ move text => .Edit(move text) })
+        words.checkbox_with(mut v,"all","Wszystkie",plasma.CheckboxSpec { state: .Mixed },p,.CheckAll)
+        words.checkbox(mut v,"item","Plik",false,p,.Check)
+        words.toggle(mut v,"mute","Mute",plasma.ToggleSpec {},p,.Click)
+        words.actions(mut v,"actions","OK",plasma.ButtonSpec {},p,.Alert(s.alert.request(.Cancel)),.Alert(s.alert.request(.Accept)))
+        words.choice(mut v,"mode",["A","B"],false,p,{ b => .Compact(b) })
+        words.picker(mut v,"cycle","Plik","Test",1,3,p,{ i => .Device(i) })
+        words.select(mut v,"empty","Plik",[],0,false,p,{ e => .Select(e) })
+        words.select(mut v,"choose","Plik",["A"],9,false,p,{ e => .Select(e) })
+    }
+}
+
+test "control labels and UTF-8 validation follow the supplied vocabulary while mixed remains a state" {
+    assert plasma.Locale.from_tag(" PL-pl ") == .Some(.PlPL)
+    assert plasma.Locale.from_tag("de") == .Some(.DeDE)
+    assert plasma.Locale.from_tag("en-US") == .Some(.EnUS)
+    assert plasma.Locale.from_tag("de-AT") is .None && plasma.Locale.from_tag("") is .None
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(520.0,680.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},localized_controls)
+    let root = ui.key("root")
+    let field = root.child("field")
+    assert label_of(w,field.child("error")) == "Błąd: Wpisz nazwę"
+    assert label_of(w,field.child("input")) == "Nazwa, Błąd: Wpisz nazwę"
+    assert std.text.contains(w.a11y.speak(root.child("all").child("control")),"mixed")
+    assert std.text.contains(w.a11y.speak(root.child("item").child("control")),"niezaznaczone")
+    assert std.text.contains(w.a11y.speak(plasma.toggle_id(root.child("mute"))),"niezaznaczone")
+    assert label_of(w,root.child("actions").child("cancel")) == "Anuluj"
+    assert std.text.contains(w.a11y.speak(plasma.segment_id(root.child("mode"),1)),"2 z 2")
+    assert label_of(w,root.child("cycle").child("prev")) == "Wstecz"
+    assert label_of(w,root.child("cycle").child("next")) == "Dalej"
+    assert label_of(w,plasma.select_trigger_id(root.child("empty"))) == "Brak dostępnych"
+    assert label_of(w,plasma.select_trigger_id(root.child("choose"))) == "Wybierz opcję"
+}
+
+test "integer cardinal categories include the Polish teens, tens and missing forms" {
+    let en = plasma.Locale.EnUS
+    let pl = plasma.Locale.PlPL
+    let de = plasma.Locale.DeDE
+    for lang in [en,de,pl] { assert lang.cardinal(1) == .One }
+    for n in [0u64,2,3,4,11,13,21,22,101,1000000,std.u64.MAX] {
+        assert en.cardinal(n) == .Other && de.cardinal(n) == .Other
+    }
+    for n in [2u64,3,4,22,24,102,123,1004] { assert pl.cardinal(n) == .Few }
+    for n in [0u64,5,11,12,13,14,15,21,101,112,113,114,121,std.u64.MAX] { assert pl.cardinal(n) == .Many }
+    let nouns = plasma.Plurals { one: "plik", few: "pliki", many: "plików", other: "?" }
+    assert pl.quantity(1,nouns) == "1 plik"
+    assert pl.quantity(23,nouns) == "23 pliki"
+    assert pl.quantity(112,nouns) == "112 plików"
+    let fallback = plasma.Plurals { one: "x", other: "y" }
+    assert pl.quantity(3,fallback) == "3 y" && pl.quantity(5,fallback) == "5 y"
+}
+
+test "grouped decimal quantities preserve unsigned and signed limits, zeros and separators" {
+    let en = plasma.Locale.EnUS
+    let de = plasma.Locale.DeDE
+    let pl = plasma.Locale.PlPL
+    assert en.integer(std.u64.MAX) == "18,446,744,073,709,551,615"
+    assert en.number(std.i64.MIN) == "-9,223,372,036,854,775,808"
+    assert de.number(std.i64.MAX,18) == "9,223372036854775807"
+    assert en.number(-1,18) == "-0.000000000000000001"
+    assert en.number(-1200,2) == "-12.00" && de.number(-1,2) == "-0,01"
+    assert de.number(100100005,2) == "1.001.000,05"
+    assert pl.integer(9999) == "9999" && pl.integer(10000) == "10 000"
+    assert pl.number(1234567,2) == "12 345,67" && en.number(0,3) == "0.000"
+}
+
+test "numeric dates validate leap centuries and supported years" {
+    let leap = std.time.Date { year: 2000, month: 2, day: 29 }
+    let old = std.time.Date { year: 1, month: 1, day: 2 }
+    let last = std.time.Date { year: 9999, month: 12, day: 31 }
+    let en = plasma.Locale.EnUS
+    assert en.date(leap) == .Some("02/29/2000")
+    assert plasma.Locale.DeDE.date(leap) == .Some("29.02.2000")
+    assert plasma.Locale.PlPL.date(last) == .Some("31.12.9999")
+    assert en.date(old) == .Some("01/02/0001")
+    assert en.date(std.time.Date { year: 1900, ..leap }) is .None
+    assert en.date(std.time.Date { year: 10000, ..last }) is .None
+    assert en.date(std.time.Date { year: 0, ..old }) is .None
+}
+
+test "live language switch and reset keep the app picker independent from the device inventory" {
+    for compact in [false,true] {
+        let s = gallery.State { compact, theme: if compact { 1 } else { 0 } }
+        s.update(.Page(7))
+        s.update(.Select(.Open))
+        s.update(.Select(.Pick(127)))
+        s.update(.Languages)
+        if compact { s.update(.Mirror) }
+        let apps = gallery.sample_id(7).child("local").child("apps")
+        let trigger = plasma.select_trigger_id(apps)
+        let field = plasma.select_filter_id(apps)
+        let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        w.input_with(mut s,.Focus(trigger),gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        w.input_with(mut s,.Commit { text: "pod" },gallery.draw,gallery.on)
+        for word in ["Apps suchen","Szukaj aplikacji","Search apps"] {
+            w.input_with(mut s,.Key { key: .Char { ch: 'l' }, mods: ui.Mods { cmd: true } },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert w.focused() == field && label_of(w,field) == word && s.search.query == "pod"
+            assert s.search.count(8) == 1 && label_of(w,plasma.select_item_id(apps,5)) == "Podcast Studio"
+        }
+        w.input_with(mut s,.Key { key: .Down },gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.language.app == 5 && s.device == 127 && w.focused() == trigger
+        s.update(.Reset)
+        assert s.language.active && !s.language.rtl && s.language.app == 0 && s.device == 127
+        s.update(.Page(0))
+        s.update(.Page(7))
+        s.update(.Select(.Open))
+        s.search.filter("event147")
+        assert !s.language.active && s.search.count(128) == 1 && s.device == 127
+    }
+}
+
+priv fn localized_readings(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let words = plasma.Locale.PlPL.labels()
+    let p = s.palette()
+    v.col("root",ui.Box {}) { mut v =>
+        words.activity(mut v,"idle","A","Hz",[],p)
+        words.activity(mut v,"one","B","Hz",[12345],p)
+        words.activity(mut v,"two","C","Hz",[321,123],p)
+        plasma.activity(mut v,"default","D","Hz",[1],p)
+    }
+}
+
+test "sample summaries use the same regional grouping and plural rules as standalone values" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(520.0,900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},localized_readings)
+    let root = ui.key("root")
+    assert label_of(w,root.child("idle").child("header").child("current")) == "Brak próbek"
+    assert label_of(w,root.child("idle").child("legend").child("count")) == "0 próbek"
+    assert label_of(w,root.child("one").child("header").child("current")) == "12 345 Hz"
+    assert label_of(w,root.child("one").child("legend").child("peak")) == "Szczyt 12 345 Hz"
+    assert label_of(w,root.child("one").child("legend").child("count")) == "1 próbka"
+    assert label_of(w,root.child("two").child("legend").child("count")) == "2 próbki"
+    assert label_of(w,root.child("default").child("legend").child("count")) == "1 sample"
+}

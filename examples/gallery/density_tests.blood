@@ -1,0 +1,195 @@
+namespace gallery.tests
+
+priv fn targets(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    v.col("targets",ui.Box { gap: p.metrics().gap }) { mut v =>
+        plasma.button(mut v,"button","I",.Normal,p,.Click)
+        plasma.toggle(mut v,"toggle","I",plasma.ToggleSpec {},p,.Flip)
+        plasma.segments(mut v,"choices",["1","2","3"],s.profile,p,{ i => .Pick(i) })
+        plasma.checkbox(mut v,"check","Hidden",s.checked,p,.Check)
+        plasma.setting(mut v,"switch","Input",s.enabled,p,.Flip)
+        plasma.setting_row(mut v,"detail","Audio","Input level",s.enabled,0.0,p,.Flip)
+        plasma.button_with(mut v,"fixed","Fixed",plasma.ButtonSpec { height: 32.0, width: .Fixed(120.0) },p,.Click)
+        plasma.button_with(mut v,"short","Short",plasma.ButtonSpec { height: 1.0 },p,.Click)
+        plasma.setting_row(mut v,"custom","Custom","",true,36.0,p,.Flip)
+        plasma.select(mut v,"picker","Output",["Studio","Desk"],0,true,p,{ e => .Select(e) })
+    }
+}
+
+priv fn hit_box(w: ui.Scene<gallery.Msg>, id: ui.Id) -> ui.Rect {
+    let .Some(r) = w.rect_of(id) else { assert false; return ui.Rect.zero() }
+    let .Some(n) = w.a11y.node(id) else { assert false; return ui.Rect.zero() }
+    // Blood exports Sem.bounds relative to its semantic parent. Scene.rect_of
+    // is in window coordinates, including for controls nested in a group.
+    let origin = w.rect_of(n.parent) ?? ui.Rect.zero()
+    assert n.bounds.x+origin.x == r.x && n.bounds.y+origin.y == r.y
+    assert n.bounds.w == r.w && n.bounds.h == r.h
+    assert r.w >= plasma.MIN_TARGET && r.h >= plasma.MIN_TARGET
+    r
+}
+
+test "density shares hit areas and gaps while respecting explicit sizes and short labels" {
+    let root = ui.key("targets")
+    for compact in [true,false] {
+        let s = gallery.State { compact }
+        let m = s.palette().metrics()
+        let w = ui.Scene.new<gallery.Msg>(280.0,640.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},targets)
+        assert m.control == (if compact { 24.0f32 } else { 28.0f32 })
+        assert m.gap == (if compact { 6.0f32 } else { 8.0f32 })
+        let button = hit_box(w,root.child("button"))
+        let toggle = hit_box(w,plasma.toggle_id(root.child("toggle")))
+        assert button.h == m.control && toggle.h == m.control && toggle.y == button.bottom()+m.gap
+        assert hit_box(w,root.child("check").child("control")).h == m.control
+        assert hit_box(w,root.child("switch").child("control")).h == m.control
+        assert hit_box(w,root.child("detail").child("control")).h == m.detail
+        assert hit_box(w,root.child("custom").child("control")).h == 36.0
+        let fixed = hit_box(w,root.child("fixed"))
+        assert fixed.h == 32.0 && fixed.w == 120.0
+        assert hit_box(w,root.child("short")).h == 24.0
+        let picker = root.child("picker")
+        assert hit_box(w,plasma.select_trigger_id(picker)).h >= m.control
+        assert hit_box(w,plasma.select_item_id(picker,1)).h >= m.control
+        for i in [2u64,1,0] {
+            let id = plasma.segment_id(root.child("choices"),i)
+            let r = hit_box(w,id)
+            assert r.h == m.control
+            let x = if i == 1 { r.x+0.5 } else { r.right()-0.5 }
+            let y = if i == 2 { r.y+0.5 } else { r.bottom()-0.5 }
+            w.input_with(mut s,.Down { x,y },targets,gallery.on)
+            w.input_with(mut s,.Up { x,y },targets,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},targets)
+            assert s.profile == i
+        }
+    }
+}
+
+priv fn wrap_form(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    let title = "Include files in nested folders and linked workspaces"
+    let note = "Choose a different name before saving this audio configuration."
+    v.col("form",ui.Box { gap: p.metrics().gap }) { mut v =>
+        plasma.checkbox(mut v,"check",title,s.checked,p,.Check)
+        plasma.checkbox_with(mut v,"disabled",title,plasma.CheckboxSpec { disabled: true, state: .Mixed },p,.Click)
+        plasma.field(mut v,"field","Name for this recording configuration",s.value,
+            if s.checked { .Error(note.clone()) } else { .Help(note.clone()) },p,{ move text => .Edit(move text) })
+        plasma.setting_row(mut v,"locked","Monitor recording input",note,true,0.0,p,.Click,.Disabled)
+        plasma.button(mut v,"next","Next",.Normal,p,.Click)
+    }
+}
+
+test "wrapped checkbox, field help, errors and disabled details stay inside narrow targets" {
+    let root = ui.key("form")
+    let check = root.child("check")
+    let id = check.child("control")
+    let field = root.child("field")
+    let input = field.child("input")
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(190.0,680.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},wrap_form)
+            let a = hit_box(w,id)
+            let copy = check.child("indicator").child("label")
+            let text = w.rect_of(copy) ?? ui.Rect.zero()
+            assert w.a11y.node(copy) is .None && text.h > 28.0
+            assert text.bottom() <= a.bottom() && text.right() <= 190.0
+            let disabled = root.child("disabled").child("control")
+            let b = hit_box(w,disabled)
+            assert a.h == b.h && b.y >= a.bottom() && w.control(disabled) is .None
+            assert w.a11y.speak(id) == "Include files in nested folders and linked workspaces, switch, checked"
+            let name = w.rect_of(field.child("label")) ?? ui.Rect.zero()
+            let editor = hit_box(w,input)
+            assert name.h > 28.0 && name.y >= b.bottom() && name.bottom() <= editor.y
+            assert editor.h == s.palette().metrics().control
+            let locked = hit_box(w,root.child("locked").child("control"))
+            assert w.control(root.child("locked").child("control")) is .None
+            assert hit_box(w,root.child("next")).y >= locked.bottom()
+            for error in [true,false] {
+                let note = w.rect_of(field.child(if error { "error" } else { "help" })) ?? ui.Rect.zero()
+                assert note.h > 28.0 && note.right() <= 190.0 && note.y >= editor.bottom()
+                let row = hit_box(w,root.child("locked").child("control"))
+                assert row.y >= note.bottom()
+                assert std.text.contains(w.a11y.speak(input),"before saving")
+                assert std.text.contains(w.a11y.speak(input),"Error:") == error
+                let x = a.right()-0.5
+                let y = a.bottom()-0.5
+                w.input_with(mut s,.Down { x,y },wrap_form,gallery.on)
+                w.input_with(mut s,.Up { x,y },wrap_form,gallery.on)
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},wrap_form)
+                assert s.checked != error
+            }
+            w.input_with(mut s,.Focus(id),wrap_form,gallery.on)
+            w.input_with(mut s,.Key { key: .Tab },wrap_form,gallery.on)
+            assert w.focused() == input && w.focus_visible()
+            s.update(.Compact(!compact))
+            w.invalidate()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},wrap_form)
+            assert w.focused() == input && hit_box(w,input).h == s.palette().metrics().control
+            w.input_with(mut s,.Key { key: .Tab },wrap_form,gallery.on)
+            assert w.focused() == root.child("next")
+        }
+    }
+}
+
+test "component header keeps keyboard focus, selection and readable bounds in either density" {
+    let workspace = ui.key("shell").child("root").child("workspace")
+    let header = workspace.child("pane").child("header")
+    let toggle = plasma.toggle_id(header.child("compact"))
+    let reset = header.child("reset")
+    for page in 1..(gallery.SLIDER+1) {
+        let s = gallery.State {}
+        s.update(.Page(page))
+        let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+        let shell = ui.FakeShell {}
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+        w.input_with(mut s,.Focus(toggle),gallery.draw,gallery.on)
+        for compact in [true,false] {
+            w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+            assert s.compact == compact && s.page == page && w.focused() == toggle && w.focus_visible()
+            let .Some(node) = w.a11y.node(toggle) else { assert false; return }
+            assert ((node.flags & ui.CHECKED) != 0) == compact
+            let r = hit_box(w,toggle)
+            let title = w.rect_of(header.child("title")) ?? ui.Rect.zero()
+            let next = hit_box(w,reset)
+            assert title.w > 0.0 && title.right() <= r.x && r.right() < next.x && next.right() <= 480.0
+            assert r.h == s.palette().metrics().control && next.h == r.h
+            let tab = workspace.child("sidebar").child("pages").child("tab").index(page).child("target")
+            assert hit_box(w,tab).bottom() <= 448.0
+            assert w.step_with(s,mut shell,ui.OutlineText {},gallery.draw) is .Idle
+        }
+        w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+        assert w.focused() == reset
+    }
+}
+
+test "density option moves focus with selection and the smallest swatch accepts edge clicks" {
+    let body = ui.key("shell").child("root").child("workspace").child("pane").child("body0")
+    let group = body.child("density").child("spacing")
+    for theme in 0..3u64 {
+        let s = gallery.State { theme }
+        let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+        let shell = ui.FakeShell {}
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+        for i in [1u64,0] {
+            w.input_with(mut s,.Focus(plasma.segment_id(group,1-i)),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Right },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+            let id = plasma.segment_id(group,i)
+            assert w.focus_visible() && w.focused() == id && s.compact == (i==1)
+            assert w.a11y.node(id) is .Some(node) && (node.flags & ui.SELECTED) != 0
+            assert hit_box(w,id).h == s.palette().metrics().control
+            let swatch = body.child("accent").child(if i == 1 { "color4" } else { "color0" }).child("pick")
+            let dot = hit_box(w,swatch)
+            let x = dot.x+1.0
+            let y = dot.y+dot.h*0.5
+            w.input_with(mut s,.Down { x,y },gallery.draw,gallery.on)
+            w.input_with(mut s,.Up { x,y },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+            assert s.accent == 4*i && s.theme == theme
+        }
+    }
+}

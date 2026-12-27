@@ -7,7 +7,7 @@ priv fn check_defaults(s: gallery.State) {
     assert s.icons && s.hints && s.footer && s.query == "" && s.value == "linux-gaming"
     assert s.clicks == 0 && s.checked && s.profile == 0 && s.enabled && !s.locked && s.phase == 0
     assert s.devices.len() == 0 && s.search == plasma.Search.new() && s.editor.value == ""
-    assert s.device == 0 && !s.choosing && !s.reviewing && s.decision == 0 && s.sample == 0
+    assert s.device == 0 && !s.choosing && s.root.depth() == 0 && s.decision == 0 && s.sample == 0
     assert !s.running && s.keyboard && s.mouse && s.generation == 0 && s.ticks == 0
     assert !s.configuring && s.source == gallery.SourceSettings {} && s.draft == gallery.SourceSettings {}
 }
@@ -115,8 +115,9 @@ test "new pages filter and reset independently" {
     assert s.matches(7) && !s.matches(8)
     s.update(.Device(2))
     s.update(.Page(8))
-    s.update(.Review)
-    s.update(.Accept)
+    let _ = gallery.on(mut s,.Review,ui.Cmds.new<gallery.Msg>())
+    let confirm = s.alert.request(.Accept)
+    let _ = gallery.on(mut s,.Alert(confirm),ui.Cmds.new<gallery.Msg>())
     s.update(.Advance)
     s.update(.Page(7))
     s.update(.Reset)
@@ -129,8 +130,7 @@ test "new pages filter and reset independently" {
     assert s.sample == 0
 }
 
-priv fn blended(bg: u32, fg: u32, alpha: f32) -> u32 {
-    let c = ui.Color.over_srgb(plasma.ink(bg),plasma.ink(fg),alpha)
+priv fn rgb(c: ui.Color) -> u32 {
     (ui.linear_to_srgb_u8(c.r).to_u32() << 16) | (ui.linear_to_srgb_u8(c.g).to_u32() << 8) | ui.linear_to_srgb_u8(c.b).to_u32()
 }
 
@@ -144,21 +144,27 @@ test "hover, notice, focus and switch colors retain contrast in every palette" {
                 assert ui.tokens.contrast_ratio(p.muted,bg) >= 4.5
                 assert ui.tokens.contrast_ratio(p.text,bg) >= 4.5
             }
-            let selected = blended(p.surface,p.accent,0.12)
+            for preset in 0..3u64 {
+                let local = gallery.TokenDemo { preset }.palette(p)
+                assert ui.tokens.contrast_ratio(local.disabled_ink(),local.background) >= 4.5
+                assert ui.tokens.contrast_ratio(local.focus,rgb(local.selected_fill())) >= 3.0
+                assert ui.tokens.contrast_ratio(local.accent,rgb(local.selected_fill())) >= 4.5
+            }
+            let selected = rgb(p.selected_fill())
             assert ui.tokens.contrast_ratio(p.text,selected) >= 4.5
             assert ui.tokens.contrast_ratio(p.focus,selected) >= 3.0
-            assert ui.tokens.contrast_ratio(p.accent,selected) >= 3.0
+            assert ui.tokens.contrast_ratio(p.accent,selected) >= 4.5
             assert ui.tokens.contrast_ratio(p.track,p.control) >= 3.0
             assert ui.tokens.contrast_ratio(p.track,p.surface) >= 3.0
             assert ui.tokens.contrast_ratio(p.muted,p.active_thumb) >= 3.0
             for tone in [p.accent,p.warning,p.success,p.error] {
-                let tint = blended(p.surface,tone,0.07)
+                let tint = rgb(p.notice_fill(tone))
                 assert ui.tokens.contrast_ratio(tone,tint) >= 4.5
                 assert ui.tokens.contrast_ratio(p.text,tint) >= 4.5
             }
-            assert ui.tokens.contrast_ratio(blended(p.accent,p.active_thumb,0.06),p.active_thumb) >= 4.5
-            assert ui.tokens.contrast_ratio(blended(p.danger_fill,p.danger_text,0.06),p.danger_text) >= 4.5
-            assert ui.tokens.contrast_ratio(blended(p.warning,p.warning_text,0.06),p.warning_text) >= 4.5
+            assert ui.tokens.contrast_ratio(rgb(p.filled_hover(p.accent,p.active_thumb)),p.active_thumb) >= 4.5
+            assert ui.tokens.contrast_ratio(rgb(p.filled_hover(p.danger_fill,p.danger_text)),p.danger_text) >= 4.5
+            assert ui.tokens.contrast_ratio(rgb(p.filled_hover(p.warning,p.warning_text)),p.warning_text) >= 4.5
         }
     }
 }

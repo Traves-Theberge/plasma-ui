@@ -35,7 +35,7 @@ pub fn main() -> u8 {
         for mode in 0..3u64 {
             let s = State { page: KEYBOARD, keys: KeyboardDemo { vertical: mode == 1, automatic: mode == 1 } }
             let timer = DemoClock {}
-            if timer.advance(mut s,1) || timer.wait_ms(1) != IDLE_MS { return 1 }
+            if timer.advance(mut s,1) || timer.interval.wakeup().wait_ms(1,IDLE_MS) != IDLE_MS { return 1 }
             let w = ui.Scene.new<Msg>(820.0,486.0)
             let sh = ui.FakeShell {}
             let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)

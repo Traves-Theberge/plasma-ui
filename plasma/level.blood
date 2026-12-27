@@ -1,0 +1,59 @@
+namespace plasma
+
+/// Normalized samples and thresholds. The caller owns sampling, smoothing,
+/// peak retention and when to redraw. No clock or animation is registered.
+@derive(Copy)
+pub struct LevelSpec {
+    vertical: bool = false
+    length: f32 = 100.0
+    thickness: f32 = 4.0
+    warning: f32 = 0.75
+    danger: f32 = 0.92
+    peak: Option<f32> = .None
+    hold: Option<f32> = .None
+}
+
+priv fn level_segment(mut c: ui.canvas.Ctx, vertical: bool, length: f32, width: f32, a: f32, b: f32, color: u32) {
+    if b <= a { return }
+    let mid = width*0.5
+    let start = if vertical { ui.canvas.Pt.new(mid,length-a) } else { ui.canvas.Pt.new(a,mid) }
+    let end = if vertical { ui.canvas.Pt.new(mid,length-b) } else { ui.canvas.Pt.new(b,mid) }
+    c.line(start,end,ui.canvas.StrokeStyle { width, ink: ink(color) })
+}
+
+priv fn level_marker(mut c: ui.canvas.Ctx, spec: LevelSpec, value: f32, size: f32, color: u32) {
+    if !std.f32.is_finite(value) { return }
+    let at = ui.clamp01(value)*(spec.length-size)
+    level_segment(mut c,spec.vertical,spec.length,spec.thickness,at,at+size,color)
+}
+
+/// A passive bar, decorative by default. Supply a stable label and optional
+/// formatted value for a named read-only graphic. Neither form is a live region.
+pub fn level<Msg>(mut v: ui.View<Msg>, key: str, value: f32, spec: LevelSpec, p: Palette,
+    label: str = "", formatted: str = "") {
+    let s = spec
+    if !std.f32.is_finite(s.length) { s.length = 100.0 }
+    if !std.f32.is_finite(s.thickness) { s.thickness = 4.0 }
+    s.length = std.num.max<f32>(4.0,s.length)
+    s.thickness = std.num.max<f32>(1.0,s.thickness)
+    let amount = ui.clamp01(value)
+    let end = amount*s.length
+    let warning = ui.clamp01(s.warning)*s.length
+    let danger = std.num.max<f32>(warning,ui.clamp01(s.danger)*s.length)
+    let size = if s.vertical { ui.Size { w: s.thickness, h: s.length } }
+        else { ui.Size { w: s.length, h: s.thickness } }
+    v.canvas_static(key,size) { mut c =>
+        level_segment(mut c,s.vertical,s.length,s.thickness,0.0,s.length,p.outline)
+        level_segment(mut c,s.vertical,s.length,s.thickness,0.0,std.num.min<f32>(end,warning),p.success)
+        level_segment(mut c,s.vertical,s.length,s.thickness,warning,std.num.min<f32>(end,danger),p.warning)
+        level_segment(mut c,s.vertical,s.length,s.thickness,danger,end,p.error)
+        if s.peak is .Some(n) { level_marker(mut c,s,n,2.0,p.text) }
+        if s.hold is .Some(n) { level_marker(mut c,s,n,1.0,p.accent) }
+    }
+    if label.len == 0 { v.decorative() }
+    else {
+        v.describe_image(label)
+        v.describe(ui.READ_ONLY,formatted)
+        v.describe_range(amount,0.0,1.0)
+    }
+}

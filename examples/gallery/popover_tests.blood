@@ -1,0 +1,242 @@
+namespace gallery.tests
+
+priv fn ready_offer() -> Option<plasma.Placed> {
+    let spec = plasma.Placement { gap: 5.0 }
+    spec.place(ui.Rect.new(12.0,10.0,98.0,24.0),ui.Rect.new(0.0,0.0,340.0,200.0),ui.Size { w: 230.0,h: 112.0 })
+}
+
+priv fn take_focus(mut cmds: ui.Cmds<u64>, target: ui.Id) {
+    assert cmds.len() == 1 && cmds.pop() is .Some(.Focus(id)) && id == target
+}
+
+test "popover validates trigger, mode, placement, initial target and one-shot requests" {
+    let host = ui.key("host")
+    let a = plasma.FocusTarget { id: host.child("a") }
+    let disabled = plasma.FocusTarget { id: a.id,disabled: true }
+    let b = plasma.FocusTarget { id: host.child("b") }
+    let cmds = ui.Cmds.new<u64>()
+    for mode in [plasma.PopoverMode.Nonmodal,.Modal] {
+        let root = plasma.RootView.new(ui.key("window"))
+        let pop = plasma.Popover.new(host,a.id,"surface","Preferences",mode)
+        let alt = plasma.Popover.new(host,a.id,"surface","Preferences",if mode is .Modal { .Nonmodal } else { .Modal })
+        let empty = plasma.Popover.new(host,a.id,"surface","",mode)
+        let blocked = plasma.FocusTarget { id: pop.panel().child("blocked"),disabled: true }
+        let token = pop.request(root)
+        assert alt.open(mut root,mut cmds,token,ready_offer(),[a],[]) is .None
+        assert empty.open(mut root,mut cmds,token,ready_offer(),[a],[]) is .None
+        assert pop.open(mut root,mut cmds,token,ready_offer(),[disabled],[]) is .None
+        assert pop.open(mut root,mut cmds,token,.None,[a],[]) is .None
+        assert pop.open(mut root,mut cmds,token,ready_offer(),[b],[]) is .None
+        assert cmds.is_empty()
+        let .Some(first) = pop.open(mut root,mut cmds,token,ready_offer(),[a],[blocked],blocked.id) else { assert false; return }
+        take_focus(mut cmds,pop.close_id())
+        let during = pop.request(root)
+        assert !alt.dismiss(mut root,mut cmds,first.request(.Close),[a])
+        assert pop.dismiss(mut root,mut cmds,first.request(.Escape),[disabled,b])
+        take_focus(mut cmds,b.id)
+        assert pop.open(mut root,mut cmds,token,ready_offer(),[a],[]) is .None
+        assert pop.open(mut root,mut cmds,during,ready_offer(),[a],[]) is .None
+        let next = pop.request(root)
+        let .Some(second) = pop.open(mut root,mut cmds,next,ready_offer(),[a],[]) else { assert false; return }
+        take_focus(mut cmds,pop.close_id())
+        assert first != second && !pop.dismiss(mut root,mut cmds,first.request(.Outside),[a])
+        assert pop.dismiss(mut root,mut cmds,second.request(.Close),[a])
+        take_focus(mut cmds,a.id)
+        root.close()
+        assert !pop.dismiss(mut root,mut cmds,second.request(.Escape),[a]) && cmds.is_empty()
+    }
+}
+
+test "retiring a covered popover respects its owner and cannot dismiss a newer descendant" {
+    let host = ui.key("host")
+    let a = plasma.FocusTarget { id: host.child("a") }
+    let b = plasma.FocusTarget { id: host.child("b") }
+    let dialog = plasma.FocusTarget { id: host.child("dialog").child("close") }
+    let cmds = ui.Cmds.new<u64>()
+    let scene = ui.Scene.new<u64>(340.0,200.0)
+    for mode in [plasma.PopoverMode.Nonmodal,.Modal] {
+        let root = plasma.RootView.new(ui.key("window"))
+        let pop = plasma.Popover.new(host,a.id,"surface","Preferences",mode)
+        let token = pop.request(root)
+        let .Some(layer) = pop.open(mut root,mut cmds,token,ready_offer(),[a],[]) else { assert false; return }
+        take_focus(mut cmds,pop.close_id())
+        let parent = root.current()
+        let child = plasma.FocusEntry { key: host.child("dialog"),opener: pop.close_id() }
+        assert root.enter(mut cmds,parent,child,[plasma.FocusTarget { id: pop.close_id() }],[dialog])
+        take_focus(mut cmds,dialog.id)
+        let top = root.current()
+        assert pop.layer(root) is .None
+        assert !pop.dismiss(mut root,mut cmds,layer.request(.Close),[a])
+        assert pop.unmount(mut root,mut cmds,layer,scene,[b])
+        assert !pop.unmount(mut root,mut cmds,layer,scene,[a])
+        if mode is .Modal {
+            assert root.depth() == 0 && !root.leave(mut cmds,top,[a])
+        } else {
+            assert cmds.is_empty() && root.owns(top) && root.leave(mut cmds,top,[b])
+        }
+        take_focus(mut cmds,b.id)
+        assert root.top_layer() is .None
+    }
+}
+
+priv fn view_step(mut w: ui.Scene<gallery.Msg>, s: gallery.State) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+}
+
+priv fn view_key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, code: ui.KeyIn, shift: bool = false) {
+    w.input_with(mut s,.Key { key: code,mods: ui.Mods { shift } },gallery.draw,gallery.on)
+    gallery.settle_focus(mut s,mut w)
+    view_step(mut w,s)
+}
+
+priv fn view_opener() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("header").child("options")
+}
+
+priv fn enter_example(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, modal: bool) {
+    view_step(mut w,s)
+    let entry = gallery.sample_id(gallery.FOCUS).child("code").child("popover")
+    w.input_with(mut s,.Activate { id: entry },gallery.draw,gallery.on)
+    view_step(mut w,s)
+    assert w.focused() == view_opener()
+    if modal {
+        ui.dispatch_with(mut w,mut s,.Trap(.View(.Mode(true))),gallery.draw,gallery.on)
+        view_step(mut w,s)
+        w.input_with(mut s,.Focus(view_opener()),gallery.draw,gallery.on)
+    }
+    view_key(mut w,mut s,.Enter)
+}
+
+test "popover panel follows the live header, names its contents and preserves keyboard focus across resize" {
+    let surface = ui.key("shell").child("columns")
+    let panel = surface.child("panel")
+    let date = plasma.toggle_id(panel.child("fields").child("date"))
+    let size = plasma.toggle_id(panel.child("fields").child("size"))
+    for theme in 0..3u64 {
+        for compact in [true,false] {
+            for modal in [true,false] {
+                let s = gallery.State { page: gallery.FOCUS,theme,compact }
+                let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+                enter_example(mut w,mut s,modal)
+                let .Some(layer) = s.root.top_layer() else { assert false; return }
+                assert w.focused() == date && w.focus_visible() && (s.root.depth() == 1) == modal
+                assert std.text.contains(w.a11y.speak(panel),"Visible columns")
+                assert std.text.contains(w.a11y.speak(panel),"dialog")
+                assert std.text.contains(w.a11y.speak(panel.child("popover-description")),"recent files")
+                assert (w.a11y.node(view_opener()) is .None) == modal
+                for width in [480.0f32,676.0,820.0] {
+                    w.input_with(mut s,.Resize { width,height: 470.0 },gallery.draw,gallery.on)
+                    view_step(mut w,s)
+                    let .Some(a) = w.rect_of(view_opener()) else { assert false; return }
+                    let .Some(r) = w.rect_of(panel) else { assert false; return }
+                    let .Some(hit) = w.rect_of(size) else { assert false; return }
+                    assert r.y == a.bottom()+s.palette().metrics().gap && r.right() == a.right()
+                    assert r.x >= 0.0 && r.right() <= width && hit.bottom() <= r.bottom() && hit.right() <= r.right()
+                    assert w.focused() == date && !w.wants_frame()
+                }
+                view_key(mut w,mut s,.Space)
+                assert !s.focus.view.dates
+                view_key(mut w,mut s,.Tab)
+                assert w.focused() == size
+                view_key(mut w,mut s,.Enter)
+                assert s.focus.view.sizes
+                view_key(mut w,mut s,.Escape)
+                assert w.focused() == view_opener() && w.a11y.node(date) is .None
+                view_key(mut w,mut s,.Space)
+                ui.dispatch_with(mut w,mut s,.Trap(.View(.Toggle(layer,true))),gallery.draw,gallery.on)
+                assert s.focus.view.sizes
+                view_key(mut w,mut s,.Tab,true)
+                assert w.focused() == plasma.focus_close_id(surface)
+                view_key(mut w,mut s,.Enter)
+                assert w.focused() == view_opener() && s.root.top_layer() is .None
+            }
+        }
+    }
+}
+
+test "nonmodal Tab retains the destination, modal Tab wraps and disabled triggers ignore activation" {
+    let surface = ui.key("shell").child("columns")
+    let close = plasma.focus_close_id(surface)
+    let size = plasma.toggle_id(surface.child("panel").child("fields").child("size"))
+    let back = gallery.sample_id(gallery.FOCUS).child("controls").child("back")
+    let search = ui.key("shell").child("root").child("workspace").child("sidebar").child("query")
+    for modal in [true,false] {
+        for reverse in [true,false] {
+            let s = gallery.State { page: gallery.FOCUS }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            enter_example(mut w,mut s,modal)
+            view_key(mut w,mut s,.Tab,reverse)
+            assert w.focused() == (if reverse { close } else { size })
+            view_key(mut w,mut s,.Tab,reverse)
+            if modal {
+                assert w.focused() == (if reverse { size } else { close })
+                assert s.root.depth() == 1
+                view_key(mut w,mut s,.Escape)
+            } else {
+                if reverse { assert w.focused().bits == back.bits }
+                else { assert w.focused().bits == search.bits }
+                assert s.root.top_layer() is .None && w.a11y.node(close) is .None
+            }
+            ui.dispatch_with(mut w,mut s,.Trap(.View(.Lock)),gallery.draw,gallery.on)
+            view_step(mut w,s)
+            assert std.text.contains(w.a11y.speak(view_opener()),"dimmed")
+            w.input_with(mut s,.Activate { id: view_opener() },gallery.draw,gallery.on)
+            view_step(mut w,s)
+            assert s.root.top_layer() is .None
+        }
+    }
+}
+
+struct ColumnFixture {
+    root: plasma.RootView = plasma.RootView.new(ui.key("column-fixture"))
+    mode: plasma.PopoverMode
+    offer: Option<plasma.Placed> = .None
+}
+
+priv fn columns_rtl(s: ColumnFixture, mut v: ui.View<u64>) {
+    let host = ui.key("host")
+    let style = plasma.direction_style(mut v,.RightToLeft)
+    let shell = v.open_stack("host",ui.Box { h: .Fill,style })
+    defer v.end(move shell)
+    let pop = plasma.Popover.new(host,host.child("origin"),"tools","Spalten",s.mode)
+    let palette = plasma.Palette {}
+    pop.trigger(mut v,s.root,"origin","Ansicht",plasma.ButtonSpec {},palette,{ _ => 1u64 })
+    let words = plasma.Labels { close: "Schließen" }
+    let drawn = pop.render(mut v,s.root,"tools",s.offer,palette,words,{ _ => 2u64 }) {
+        mut v,move _layer,move _placed => assert v.rtl()
+    }
+    assert drawn == (s.offer is .Some(_))
+}
+
+test "title-only RTL popover has one localized close action and a physical anchor in either mode" {
+    for mode in [plasma.PopoverMode.Nonmodal,.Modal] {
+        let host = ui.key("host")
+        let trigger = host.child("origin")
+        let pop = plasma.Popover.new(host,trigger,"tools","Spalten",mode)
+        let s = ColumnFixture { mode }
+        let w = ui.Scene.new<u64>(360.0,220.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},columns_rtl)
+        let spec = plasma.Placement { gap: 6.0,direction: .RightToLeft }
+        s.offer = spec.at(w,trigger,ui.Size { w: 238.0,h: 54.0 })
+        let .Some(out) = s.offer else { assert false; return }
+        let cmds = ui.Cmds.new<u64>()
+        let open = pop.request(s.root)
+        let order = [plasma.FocusTarget { id: trigger }]
+        let .Some(active) = pop.open(mut s.root,mut cmds,open,s.offer,order,[]) else { assert false; return }
+        take_focus(mut cmds,pop.close_id())
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},columns_rtl)
+        assert w.rect_of(active.panel) is .Some(r) && r == out.rect
+        // Blood 0.0.24's diagnostic speak() replaces non-ASCII bytes.
+        // Inspect the actual label delivered to the access bridge instead.
+        let .Some(button) = w.a11y.node(pop.close_id()) else { assert false; return }
+        let bytes = w.a11y.curr.name_bytes()
+        let start = button.label_at.to_u64()
+        assert std.text.from_utf8_slice(bytes[start..start+button.label_len.to_u64()])? == "Schließen"
+        assert w.a11y.node(pop.panel().child("popover-description")) is .None
+        assert std.text.contains(w.a11y.speak(pop.panel()),"Spalten")
+        assert (w.a11y.node(trigger) is .None) == (mode is .Modal)
+    }
+}

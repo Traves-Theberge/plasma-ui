@@ -14,7 +14,7 @@ The [scene tests](../examples/gallery/keyboard_tests.blood) cover regular and co
 
 The library binds the real adjacent controls. There are no hidden focus sentinels. Blood 0.0.23 appends projected buttons to the tab table in `pkg/ui/routing/routes.blood` and walks it in `pkg/ui/step.blood`. Its [documented wiring here](api.md#roving-focus) intercepts only the required keys. If neighbors change, update both the policy and the bindings. A raw Tab walker outside this contract can still enumerate all buttons. Testing the scene access tree establishes which controls and states Blood exposes. The [Linux accessibility bridge](filtering.md) has its own host verification gate.
 
-Blood's Linux host resolves physical shortcuts through XKB. The test uses a private X11 layout. It cannot establish how every keyboard layout, desktop reservation, IME or operating system delivers a chord. The RTL setting governs the group's physical order and arrows. Application-wide bidirectional layout remains a separate Direction requirement.
+Blood's Linux host resolves physical shortcuts through XKB. The test uses a private X11 layout. It cannot establish how every keyboard layout, desktop reservation, IME or operating system delivers a chord. The [current direction example](direction.md) supersedes the former hand-reversed strip shown below. It uses a stable logical order, mirrors the sample and keeps settings and code left to right.
 
 ## Native captures
 

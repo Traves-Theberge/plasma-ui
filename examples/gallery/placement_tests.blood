@@ -1,0 +1,209 @@
+namespace gallery.tests
+
+test "placement prefers exact fits, preserves ties and only shrinks on the roomier side" {
+    let space = ui.Rect.new(10.0,20.0,160.0,140.0)
+    let spec = plasma.Placement { inset: ui.Insets.all(10.0),gap: 5.0 }
+    let anchor = ui.Rect.new(60.0,80.0,60.0,20.0)
+    for h in [44.0f32,45.0,46.0] {
+        let .Some(out) = spec.place(anchor,space,ui.Size { w: 60.0,h }) else { assert false; return }
+        assert !out.flipped && !out.shifted && out.shrunk == (h > 45.0)
+        assert out.edge is .Below && out.rect.y == 105.0 && out.rect.bottom() <= 150.0
+    }
+    let .Some(big) = spec.place(anchor.offset(0.0,1.0),space,ui.Size { w: 500.0,h: 400.0 }) else { assert false; return }
+    assert big.edge is .Above && big.flipped && big.shrunk && big.shifted
+    assert big.rect == ui.Rect.new(20.0,30.0,140.0,46.0)
+    assert big.layout().pad == ui.Insets { top: 30.0,left: 20.0 }
+    let .Some(small) = spec.place(anchor.offset(0.0,4.0),space,ui.Size { w: 60.0,h: 41.0 }) else { assert false; return }
+    assert !small.flipped && !small.shrunk && small.rect.bottom() == 150.0
+}
+
+test "logical edges and alignments mirror only the horizontal coordinate" {
+    let space = ui.Rect.new(0.0,0.0,240.0,180.0)
+    let anchor = ui.Rect.new(100.0,70.0,40.0,40.0)
+    let size = ui.Size { w: 80.0,h: 60.0 }
+    for rtl in [true,false] {
+        let dir: ui.Direction = if rtl { .RightToLeft } else { .LeftToRight }
+        for align in [plasma.InlineAlign.Start,.Center,.End] {
+            let spec = plasma.Placement { gap: 4.0,align,direction: dir }
+            let .Some(out) = spec.place(anchor,space,size) else { assert false; return }
+            assert out.rect.y == 114.0 && !out.flipped && !out.shifted
+            let x = if align is .Center { 80.0f32 } else if (align is .Start) == rtl { 60.0f32 } else { 100.0f32 }
+            assert out.rect.x == x
+            for edge in [plasma.Edge.Start,.End] {
+                let inline = plasma.Placement { edge, ..spec }
+                let .Some(side) = inline.place(anchor,space,size) else { assert false; return }
+                let y = if align is .Center { 60.0f32 } else if align is .Start { 70.0f32 } else { 50.0f32 }
+                assert side.rect.y == y && side.rect.x == (if (edge is .Start) == rtl { 144.0 } else { 16.0 })
+                assert !side.flipped && !side.shrunk
+            }
+        }
+    }
+}
+
+test "placement at every corner keeps the full cross span safe at fractional scales" {
+    let view = ui.Rect.new(13.5,20.5,300.0,220.0)
+    let inset = ui.Insets { left: 11.0,top: 8.0,right: 23.0,bottom: 17.0 }
+    for scale in [0.75f32,1.0,1.25,1.5,2.0] {
+        for edge in [plasma.Edge.Above,.Below,.Start,.End] {
+            for x in [21.0f32,120.25,276.0] {
+                for y in [25.0f32,110.25,218.0] {
+                    let a = ui.Rect.new(x,y,26.0,14.0)
+                    let spec = plasma.Placement { edge,inset,scale,gap: 3.5,align: .Center }
+                    let .Some(out) = spec.place(a,view,ui.Size { w: 96.0,h: 62.0 }) else { assert false; return }
+                    let r = out.rect
+                    assert r.x >= 24.5 && r.y >= 28.5 && r.right() <= 290.5 && r.bottom() <= 223.5
+                    assert !out.shrunk && (out.edge != edge) == out.flipped
+                    assert r.right()+3.5 <= x || r.x >= a.right()+3.5 || r.bottom()+3.5 <= y || r.y >= a.bottom()+3.5
+                    if !out.shifted {
+                        let value = (if edge is .Above || edge is .Below { r.x } else { r.y })*scale
+                        assert std.f32.abs(value-std.f32.round(value)) < 0.001
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "placement refuses missing, hidden, corrupt or exhausted geometry" {
+    let view = ui.Rect.new(0.0,0.0,300.0,220.0)
+    let trigger = ui.Rect.new(9.0,6.0,40.0,24.0)
+    let want = ui.Size { w: 112.0,h: 65.0 }
+    let p = plasma.Placement {}
+    assert p.place(view,view,want) is .None
+    assert p.place(trigger.offset(291.0,0.0),view,want) is .None
+    assert p.place(trigger.offset(-49.0,0.0),view,want) is .None
+    assert p.place(trigger.offset(-48.0,0.0),view,want) is .Some(_)
+    assert p.place(trigger,ui.Rect.zero(),want) is .None
+    let no_room = plasma.Placement { inset: ui.Insets.all(110.0) }
+    assert no_room.place(trigger,view,want) is .None
+    for bad in [0.0f32,-1.0,std.f32.NAN,std.f32.INFINITY] {
+        let invalid = plasma.Placement { scale: bad }
+        assert invalid.place(trigger,view,want) is .None
+        assert p.place(ui.Rect.new(0.0,0.0,bad,30.0),view,want) is .None
+        assert p.place(trigger,view,ui.Size { w: bad,h: 30.0 }) is .None
+        let safe = plasma.Placement { gap: bad,inset: ui.Insets.all(bad) }
+        let .Some(out) = safe.place(trigger,view,want) else { assert false; return }
+        assert out.rect == ui.Rect.new(9.0,30.0,112.0,65.0)
+    }
+}
+
+test "the committed anchor follows the scene and disappears with the trigger" {
+    let p = plasma.Placement { gap: 4.0,align: .End }
+    let want = ui.Size { w: 120.0,h: 78.0 }
+    let s = gallery.State { page: gallery.FOCUS }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let key = gallery.sample_id(gallery.FOCUS).child("code").child("tip")
+    assert p.at(w,key,want) is .None
+    for width in [820.0f32,480.0,710.0] {
+        w.input_with(mut s,.Resize { width,height: 470.0 },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        let .Some(a) = w.rect_of(key) else { assert false; return }
+        let .Some(out) = p.at(w,key,want) else { assert false; return }
+        assert out.rect.right() == a.right() && out.rect.bottom() <= 470.0
+        assert out.rect.y == a.bottom()+4.0 || out.rect.bottom() == a.y-4.0
+        assert p.at(w,ui.Id.none(),want) is .None
+    }
+    ui.dispatch_with(mut w,mut s,.Page(0),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert p.at(w,key,want) is .None
+}
+
+priv fn place_key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, key: ui.KeyIn) {
+    w.input_with(mut s,.Key { key },gallery.draw,gallery.on)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+}
+
+test "moving and resizing the live placement example preserves focus and accessible geometry" {
+    let sample = gallery.sample_id(gallery.FOCUS)
+    let entry = sample.child("code").child("placement")
+    let board = sample.child("board")
+    let anchor = board.child("origin").child("anchor")
+    let panel = board.child("surface").child("panel")
+    let action = panel.child("actions").child("move")
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.FOCUS,theme,compact }
+            let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            w.input_with(mut s,.Activate { id: entry },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert w.focused() == anchor && w.a11y.node(action) is .None
+            place_key(mut w,mut s,.Enter)
+            for width in [820.0f32,480.0,676.0] {
+                w.input_with(mut s,.Resize { width,height: 470.0 },gallery.draw,gallery.on)
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+                for key in [ui.KeyIn.Right,.Down,.Left,.Up] {
+                    place_key(mut w,mut s,key)
+                    assert w.focused() == action && !w.wants_frame()
+                    assert w.a11y.node(action) is .Some(_) && w.a11y.node(anchor) is .Some(_)
+                    let .Some(area) = w.rect_of(board) else { assert false; return }
+                    let .Some(a) = w.rect_of(anchor) else { assert false; return }
+                    let .Some(r) = w.rect_of(panel) else { assert false; return }
+                    let .Some(hit) = w.rect_of(action) else { assert false; return }
+                    assert hit.y >= r.y && hit.bottom() <= r.bottom() && hit.h >= plasma.MIN_TARGET
+                    assert r.x >= area.x && r.right() <= area.right() && r.y >= area.y && r.bottom() <= area.bottom()
+                    assert (a.x > area.x+area.w*0.5) == s.focus.placement.right
+                    if s.focus.placement.bottom { assert r.bottom() == a.y-s.palette().metrics().gap }
+                    else { assert r.y == a.bottom()+s.palette().metrics().gap }
+                }
+            }
+            for corner in 0..4u64 {
+                place_key(mut w,mut s,.Enter)
+                assert s.focus.placement.bottom == (corner < 2)
+                assert s.focus.placement.right == (corner == 1 || corner == 2)
+                assert w.focused() == action
+            }
+            place_key(mut w,mut s,.Tab)
+            assert w.focused() == panel.child("actions").child("close")
+            place_key(mut w,mut s,.Escape)
+            assert w.focused() == anchor && w.a11y.node(action) is .None
+            place_key(mut w,mut s,.Escape)
+            assert w.focused() == entry && w.a11y.node(anchor) is .None
+        }
+    }
+}
+
+struct PlacedFixture {
+    root: plasma.RootView = plasma.RootView.new(ui.key("placement"))
+    popup: Option<plasma.Placed> = .None
+}
+
+priv fn pinned(s: PlacedFixture, mut v: ui.View<u64>) {
+    let shell = v.open_stack("host",ui.Box.fill())
+    defer v.end(move shell)
+    let style = plasma.direction_style(mut v,.RightToLeft)
+    v.col("area",ui.Box { style,pad: ui.Insets.all(22.0) }) { mut v =>
+        v.button("source","Source",1)
+    }
+    if s.popup is .Some(out) {
+        let host = ui.key("host")
+        let portal = plasma.Portal { host,origin: host.child("area").child("source"),owner: s.root.current() }
+        let _ = portal.render(mut v,s.root,"popup",out.layout()) { mut v =>
+            v.col("panel",ui.Box { w: .Fixed(out.rect.w),h: .Fixed(out.rect.h) }) { mut v =>
+                v.button("hit","Popup",2)
+            }
+        }
+    }
+}
+
+test "a committed RTL trigger aligns to a detached physical portal in the root" {
+    let s = PlacedFixture {}
+    let w = ui.Scene.new<u64>(360.0,220.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},pinned)
+    let host = ui.key("host")
+    let origin = host.child("area").child("source")
+    let spec = plasma.Placement { direction: .RightToLeft,gap: 7.0,inset: ui.Insets.all(11.0) }
+    s.popup = spec.at(w,origin,ui.Size { w: 156.0,h: 55.0 })
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},pinned)
+    let .Some(result) = s.popup else { assert false; return }
+    let .Some(a) = w.rect_of(origin) else { assert false; return }
+    let panel = host.child("popup").child("panel")
+    let .Some(r) = w.rect_of(panel) else { assert false; return }
+    assert r == result.rect && r.right() == a.right() && r.y == a.bottom()+7.0
+    assert w.a11y.node(panel.child("hit")) is .Some(_) && !w.wants_frame()
+}

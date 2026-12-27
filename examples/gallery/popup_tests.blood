@@ -1,0 +1,243 @@
+namespace gallery.tests
+
+priv fn offer() -> Option<plasma.Placed> {
+    let spec = plasma.Placement { gap: 6.0, inset: ui.Insets.all(8.0) }
+    spec.place(ui.Rect.new(10.0,12.0,88.0,24.0),ui.Rect.new(0.0,0.0,320.0,180.0),ui.Size { w: 126.0,h: 70.0 })
+}
+
+priv fn popup_focus(mut cmds: ui.Cmds<u64>, expected: ui.Id) {
+    assert cmds.len() == 1
+    assert cmds.pop() is .Some(.Focus(id)) && id == expected
+}
+
+test "popup declines unavailable geometry, wrong owners, missing triggers and disabled actions without focus" {
+    let host = ui.key("host")
+    let a = plasma.FocusTarget { id: host.child("a") }
+    let b = plasma.FocusTarget { id: host.child("b") }
+    let p = plasma.Popup.new(host,a.id,"menu")
+    let action = plasma.FocusTarget { id: p.panel().child("action") }
+    let disabled = plasma.FocusTarget { id: a.id,disabled: true }
+    let blocked = plasma.FocusTarget { id: action.id,disabled: true }
+    let root = plasma.RootView.new(ui.key("first"))
+    let other = plasma.RootView.new(ui.key("other"))
+    let cmds = ui.Cmds.new<u64>()
+    let request = p.request(root)
+    assert p.open(mut root,mut cmds,request,.None,[a],[action]) is .None
+    assert p.open(mut root,mut cmds,request,offer(),[b],[action]) is .None
+    assert p.open(mut root,mut cmds,request,offer(),[disabled,b],[action]) is .None
+    assert p.open(mut root,mut cmds,request,offer(),[a],[]) is .None
+    assert p.open(mut root,mut cmds,request,offer(),[a],[blocked]) is .None
+    assert p.open(mut other,mut cmds,request,offer(),[a],[action]) is .None
+    let wrong = plasma.Popup.new(host,b.id,"menu")
+    assert wrong.open(mut root,mut cmds,request,offer(),[a,b],[action]) is .None
+    for bad in [plasma.Popup.new(host,a.id,""),plasma.Popup.new(ui.Id.none(),a.id,"menu"),
+            plasma.Popup.new(host,host,"menu")] {
+        let token = bad.request(root)
+        assert bad.open(mut root,mut cmds,token,offer(),[a,b],[action]) is .None
+    }
+    assert cmds.is_empty() && root.overlay_count() == 0
+    let another = plasma.FocusTarget { id: p.panel().child("another") }
+    let .Some(active) = p.open(mut root,mut cmds,request,offer(),[a],[blocked,another],action.id) else { assert false; return }
+    popup_focus(mut cmds,another.id)
+    assert p.layer(root) is .Some(live) && live == active && wrong.layer(root) is .None
+    let while_open = p.request(root)
+    let dup = wrong.request(root)
+    assert wrong.open(mut root,mut cmds,dup,offer(),[a,b],[action]) is .None
+    assert !wrong.dismiss(mut root,mut cmds,active.request(.Close),[b])
+    assert p.dismiss(mut root,mut cmds,active.request(.Escape),[disabled,b])
+    popup_focus(mut cmds,b.id)
+    assert p.open(mut root,mut cmds,request,offer(),[a],[action]) is .None
+    assert p.open(mut root,mut cmds,while_open,offer(),[a],[action]) is .None
+    let again = p.request(root)
+    let .Some(next) = p.open(mut root,mut cmds,again,offer(),[a],[another,action],action.id) else { assert false; return }
+    popup_focus(mut cmds,action.id)
+    assert active != next && !p.dismiss(mut root,mut cmds,active.request(.Close),[a])
+    root.close()
+    assert !p.dismiss(mut root,mut cmds,next.request(.Close),[a]) && p.registered(root) is .None && cmds.is_empty()
+}
+
+test "popup peers keep distinct lifetimes, policies and ownership beneath a modal" {
+    let host = ui.key("host")
+    let a = plasma.FocusTarget { id: host.child("a") }
+    let b = plasma.FocusTarget { id: host.child("b") }
+    let p = plasma.Popup.new(host,a.id,"a-menu")
+    let q = plasma.Popup.new(host,b.id,"b-menu")
+    let x = plasma.FocusTarget { id: p.panel().child("one") }
+    let y = plasma.FocusTarget { id: q.panel().child("two") }
+    let root = plasma.RootView.new(ui.key("example"))
+    let cmds = ui.Cmds.new<u64>()
+    let w = ui.Scene.new<u64>(320.0,180.0)
+    let first = p.request(root)
+    let .Some(one) = p.open(mut root,mut cmds,first,offer(),[a,b],[x]) else { assert false; return }
+    popup_focus(mut cmds,x.id)
+    let second = q.request(root)
+    let policy = plasma.OverlayPolicy { outside: false,escape: false,focus_outside: true }
+    let .Some(two) = q.open(mut root,mut cmds,second,offer(),[a,b],[y],y.id,policy) else { assert false; return }
+    popup_focus(mut cmds,y.id)
+    assert !p.dismiss(mut root,mut cmds,one.request(.Close),[a])
+    assert !q.dismiss(mut root,mut cmds,two.request(.Outside),[b])
+    assert !q.dismiss(mut root,mut cmds,two.request(.Escape),[b])
+    let owner = root.current()
+    let modal = plasma.FocusEntry { key: ui.key("modal"),opener: y.id }
+    assert root.enter(mut cmds,owner,modal,[y],[b])
+    popup_focus(mut cmds,b.id)
+    assert p.layer(root) is .None && q.layer(root) is .None
+    assert p.registered(root) is .Some(peer) && peer == one
+    assert p.unmount(mut root,mut cmds,one,w,[b]) && cmds.is_empty()
+    assert !p.unmount(mut root,mut cmds,one,w,[b])
+    let close = root.current()
+    assert root.leave(mut cmds,close,[y])
+    popup_focus(mut cmds,y.id)
+    assert root.overlay_count() == 1 && q.layer(root) is .Some(top) && top == two
+    assert q.dismiss(mut root,mut cmds,two.request(.FocusOutside),[a,b])
+    assert cmds.is_empty() && root.overlay_count() == 0
+}
+
+priv fn popup_event(kind: u32,x: i32 = 0,y: i32 = 0) -> ui.engine.HostEvent {
+    ui.engine.HostEvent { kind,mods: 0,a: x*16,b: y*16,t_ns: 0 }
+}
+
+priv fn popup_step(mut w: ui.Scene<gallery.Msg>, s: gallery.State) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+}
+
+priv fn show_popup(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State) {
+    let sample = gallery.sample_id(gallery.FOCUS)
+    popup_step(mut w,s)
+    w.input_with(mut s,.Activate { id: sample.child("code").child("placement") },gallery.draw,gallery.on)
+    popup_step(mut w,s)
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    popup_step(mut w,s)
+}
+
+test "popup host keeps its trigger and controls live, cancels drags and consumes one outside release" {
+    let sample = gallery.sample_id(gallery.FOCUS)
+    let base = sample.child("board")
+    let trigger = base.child("origin").child("anchor")
+    let p = plasma.Popup.new(base,trigger,"surface")
+    let action = p.panel().child("actions").child("move")
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.FOCUS,theme,compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            show_popup(mut w,mut s)
+            let .Some(active) = p.layer(s.root) else { assert false; return }
+            assert w.focused() == action
+            for id in [trigger,action,sample.child("heading").child("back")] {
+                let .Some(r) = w.rect_of(id) else { assert false; return }
+                let e = popup_event(ui.engine.EV_DOWN,r.x.to_i32()+5,r.y.to_i32()+5)
+                assert !gallery.filter_layer(mut s,mut w,e)
+            }
+            let down = popup_event(ui.engine.EV_DOWN,12,100)
+            let up = popup_event(ui.engine.EV_UP,12,100)
+            assert gallery.filter_layer(mut s,mut w,down)
+            assert gallery.filter_layer(mut s,mut w,popup_event(ui.engine.EV_MOVE,28,102))
+            assert gallery.filter_layer(mut s,mut w,up) && p.layer(s.root) is .Some(_)
+            assert gallery.filter_layer(mut s,mut w,down)
+            assert !gallery.filter_layer(mut s,mut w,popup_event(ui.engine.EV_BLUR))
+            assert !gallery.filter_layer(mut s,mut w,up) && p.layer(s.root) is .Some(_)
+            assert gallery.filter_layer(mut s,mut w,down) && gallery.filter_layer(mut s,mut w,up)
+            popup_step(mut w,s)
+            assert p.layer(s.root) is .None && w.focused() == trigger && w.a11y.node(action) is .None
+            assert s.page == gallery.FOCUS && !w.wants_frame()
+            w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+            popup_step(mut w,s)
+            ui.dispatch_with(mut w,mut s,.Trap(.Place(.Hide(active.request(.Close)))),gallery.draw,gallery.on)
+            ui.dispatch_with(mut w,mut s,.Trap(.Place(.Move(active))),gallery.draw,gallery.on)
+            assert s.root.overlay_count() == 1 && !s.focus.placement.bottom
+            let esc = ui.engine.HostEvent { kind: ui.engine.EV_KEY,mods: 0,a: 27,b: 0,t_ns: 0 }
+            assert gallery.filter_layer(mut s,mut w,ui.engine.HostEvent { mods: ui.engine.MOD_REPEAT,..esc })
+            assert s.root.overlay_count() == 1 && gallery.filter_layer(mut s,mut w,esc)
+            popup_step(mut w,s)
+            assert w.focused() == trigger && p.layer(s.root) is .None
+            assert gallery.filter_layer(mut s,mut w,ui.engine.HostEvent { mods: ui.engine.MOD_REPEAT,..esc })
+            assert !gallery.filter_layer(mut s,mut w,esc)
+            assert s.focus.placement.active && w.focused() == trigger
+        }
+    }
+}
+
+test "popup unmount recovers a focused child once and leaves an unrelated focus destination alone" {
+    let sample = gallery.sample_id(gallery.FOCUS)
+    let board = sample.child("board")
+    let trigger = board.child("origin").child("anchor")
+    let popup = plasma.Popup.new(board,trigger,"surface")
+    let back = sample.child("heading").child("back")
+    for outside in [false,true] {
+        let s = gallery.State { page: gallery.FOCUS }
+        let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+        show_popup(mut w,mut s)
+        let .Some(layer) = popup.layer(s.root) else { assert false; return }
+        if outside {
+            w.input_with(mut s,.Focus(back),gallery.draw,gallery.on)
+            popup_step(mut w,s)
+            assert w.focused() == back
+        }
+        let cmds = ui.Cmds.new<gallery.Msg>()
+        let surviving = [plasma.FocusTarget { id: back }]
+        assert popup.unmount(mut s.root,mut cmds,layer,w,surviving)
+        if !outside { assert cmds.pop() is .Some(.Focus(id)) && id == back }
+        assert cmds.is_empty() && !popup.unmount(mut s.root,mut cmds,layer,w,surviving)
+        assert popup.registered(s.root) is .None
+        w.invalidate()
+        popup_step(mut w,s)
+        assert w.rect_of(layer.panel) is .None && !w.wants_frame()
+    }
+}
+
+struct PopupFixture {
+    root: plasma.RootView = plasma.RootView.new(ui.key("fixture"))
+    visible: bool = true
+    placed: Option<plasma.Placed> = .None
+}
+
+priv fn popup_root(s: PopupFixture, mut v: ui.View<u64>) {
+    let host = ui.key("root")
+    let style = plasma.direction_style(mut v,.RightToLeft)
+    let shell = v.open_stack("root",ui.Box { style,h: .Fill })
+    defer v.end(move shell)
+    let trigger = host.child("trigger")
+    let p = plasma.Popup.new(host,trigger,"flyout")
+    if s.visible { v.button("trigger","Show",1) }
+    let box = ui.Box { min_w: 300.0,max_h: 18.0 }
+    let wrong = p.render(mut v,s.root,"wrong",s.placed,box) { mut v,move _layer,move _out => v.button("other","Wrong",2) }
+    assert !wrong
+    let active = p.render(mut v,s.root,"flyout",s.placed,box) { mut v,move _layer,move _out => assert v.rtl(); v.button("action","Close",3) }
+    let duplicate = p.render(mut v,s.root,"flyout",s.placed,box) { mut v,move _layer,move _out => v.button("other","Other",4) }
+    assert !duplicate && active == (s.visible && s.placed is .Some(_))
+}
+
+test "root popup refuses missing offers, absent triggers and duplicate destinations during drawing" {
+    let host = ui.key("root")
+    let origin = host.child("trigger")
+    let p = plasma.Popup.new(host,origin,"flyout")
+    let s = PopupFixture {}
+    let w = ui.Scene.new<u64>(320.0,180.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},popup_root)
+    let spec = plasma.Placement { gap: 4.0,direction: .RightToLeft }
+    s.placed = spec.at(w,origin,ui.Size { w: 150.0,h: 50.0 })
+    let .Some(out) = s.placed else { assert false; return }
+    let request = p.request(s.root)
+    let cmds = ui.Cmds.new<u64>()
+    let action = p.panel().child("action")
+    let parent = [plasma.FocusTarget { id: origin }]
+    let children = [plasma.FocusTarget { id: action }]
+    let .Some(layer) = p.open(mut s.root,mut cmds,request,s.placed,parent,children) else { assert false; return }
+    popup_focus(mut cmds,action)
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},popup_root)
+    assert w.rect_of(layer.panel) is .Some(r) && r == out.rect
+    assert w.a11y.node(action) is .Some(_) && w.a11y.node(origin) is .Some(_)
+    s.visible = false
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},popup_root)
+    assert w.rect_of(layer.panel) is .None && p.layer(s.root) is .Some(_)
+    s.visible = true
+    s.placed = .None
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},popup_root)
+    assert w.rect_of(layer.panel) is .None && w.a11y.node(action) is .None
+    assert p.unmount(mut s.root,mut cmds,layer,w,[]) && cmds.is_empty()
+}

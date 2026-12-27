@@ -1,0 +1,14 @@
+Package {
+    name: "plasma.typeset"
+    version: "0.2.0"
+    ffi: .Some { value: Ffi {
+        symbols: ["plasma_typeset_*"]
+        linux: Link {
+            c_sources: ["layout.c"]
+            libs: ["pangocairo-1.0", "pango-1.0", "cairo", "gobject-2.0", "glib-2.0", "m"]
+        }
+    } }
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

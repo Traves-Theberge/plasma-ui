@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Under the Blood lock, compare saved release probes to build/native."""
+import csv
+import resource
+from pathlib import Path
+from statistics import median
+import subprocess
+import sys
+
+baseline = Path(sys.argv[1]).resolve(strict=True)
+candidate = Path("build/native").resolve(strict=True)
+sources = {"before": baseline, "after": candidate}
+paths = {"management": {"cancel", "disable", "remove", "delete"}, "focus": {"inline", "modal"}}
+rows = []
+for trial in range(1, 6):
+    order = ("before", "after") if trial % 2 else ("after", "before")
+    for probe, expected in paths.items():
+        for revision in order:
+            exe = sources[revision]/probe
+            if exe.samefile(sources["before" if revision == "after" else "after"]/probe):
+                raise ValueError(f"Same file on both sides: {exe}")
+            start = resource.getrusage(resource.RUSAGE_CHILDREN)
+            result = subprocess.run([exe], check=True, stderr=subprocess.PIPE, text=True, timeout=30)
+            end = resource.getrusage(resource.RUSAGE_CHILDREN)
+            cpu_ms = round(1000 * (end.ru_utime - start.ru_utime + end.ru_stime - start.ru_stime), 3)
+            seen = set()
+            for line in result.stderr.splitlines():
+                data = dict(part.split("=", 1) for part in line.split())
+                case = data.get("scope") or data["path"]
+                if case in seen or data["cycles"] != "1000" or data["allocs"] != "0" or data["bytes"] != "0":
+                    raise ValueError((exe, line))
+                seen.add(case)
+                rows.append(dict(trial=trial, revision=revision, probe=probe, process_cpu_ms=cpu_ms,
+                                 case=case, cycles=data["cycles"],
+                                 allocs=data["allocs"], alloc_bytes=data["bytes"], ns_per_cycle=int(data["ns/cycle"])))
+            if seen != expected:
+                raise ValueError((exe, seen))
+
+out = csv.DictWriter(sys.stdout, rows[0].keys(), lineterminator="\n")
+out.writeheader()
+out.writerows(rows)
+for name in sorted({r["case"] for r in rows}):
+    values = [median(r["ns_per_cycle"] for r in rows if r["case"] == name and r["revision"] == rev)
+              for rev in sources]
+    print(name, *values, file=sys.stderr)

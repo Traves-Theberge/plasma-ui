@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Build the same fixture against a saved pre-change tree or the working tree.
+# The normal binaries never receive automatic visibility changes.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+source scripts/blood-env
+export BLOOD_CC="$PWD/scripts/wgpu-cc"
+sdk=$(plasma_sdk)
+out="$PWD/build/native"
+mkdir -p "$out"
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+case ${1:-after} in
+    before) (cd "${2:?Pass a saved Plasma source root}"; plasma_stage_gallery "$sdk" "$stage") ;;
+    after) plasma_stage_gallery "$sdk" "$stage" ;;
+    *) exit 2 ;;
+esac
+python3 scripts/native/schedule/fixture.py "$stage/gallery/main.blood"
+(cd "$stage"; blood --db "$PWD/.blood" build gallery.main --release -o "$out/schedule-${1:-after}")

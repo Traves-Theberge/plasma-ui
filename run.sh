@@ -29,13 +29,23 @@ launch() {
     fi
     exit "$status"
 }
-lab="$HOME/git/blood-lab"
-if [[ -z ${BLOOD_CC:-} && ( -f build/wgpu-native/include/webgpu/webgpu.h ||
-      -f "$lab/tools/wgpu-native/include/webgpu/webgpu.h" ) ]]; then
-    export BLOOD_CC="$PWD/scripts/wgpu-cc"
+if [[ ${1:-} == --accessible ]]; then
+    shift
+    out="$PWD/build/native/accessible"
+    case ${1:-} in
+        ""|--build|--test) ;;
+        *) echo "Usage: $0 --accessible [--build|--test]" >&2; exit 2 ;;
+    esac
+    ./scripts/native/build accessible
+    if [[ ${1:-} == --build ]]; then exit 0; fi
+    if [[ ${1:-} == --test ]]; then exec ./scripts/native/atspi/check; fi
+    launch
 fi
+# Use system wgpu-native when no private SDK is configured. The gallery
+# wrapper also discovers PangoCairo headers for the typeset package.
+export BLOOD_CC="${BLOOD_CC:-$PWD/scripts/wgpu-cc}"
 if [[ -x $out && $force == 0 && ${1:-} != --test && ${1:-} != --build && $out -nt run.sh && $out -nt scripts/blood-env && $out -nt package.lock && $out -nt scripts/wgpu-cc &&
-      -z $(find examples/gallery plasma workspace.blood -name '*.blood' -newer "$out" -print -quit) ]]; then
+      -z $(find examples/gallery plasma linux/typeset workspace.blood \( -name '*.blood' -o -name '*.c' \) -newer "$out" -print -quit) ]]; then
     launch "$@"
 fi
 src=$(plasma_sdk)

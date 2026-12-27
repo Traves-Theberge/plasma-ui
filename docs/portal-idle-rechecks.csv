@@ -1,0 +1,8 @@
+attempt,theme,case,idle_ms,cpu_pct,poll_returns,presents,allocs,alloc_bytes
+1,dark,modal,3000.081,0.02352,1,0,0,0
+1,dark,tip,3000.156,0.0059,1,0,0,0
+1,light,modal,3000.081,0.02166,1,0,0,0
+1,light,tip,3000.081,0.00948,2,0,2,56
+2,dark,modal,3000.1,0.03122,1,0,0,0
+2,dark,tip,3000.084,0.00686,1,0,0,0
+2,light,modal,3000.078,0.0262,2,0,2,56

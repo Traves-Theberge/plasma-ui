@@ -1,0 +1,265 @@
+namespace gallery.tests
+
+priv fn stack_focus(mut cmds: ui.Cmds<gallery.Msg>, id: ui.Id) {
+    assert cmds.len() == 1
+    assert cmds.pop() is .Some(.Focus(actual)) && actual == id
+}
+
+test "stack peers retain paint order, enforce top-only policy and retire by lifetime" {
+    let r = plasma.RootView.new(ui.key("window"))
+    let other = plasma.RootView.new(ui.key("other"))
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    let owner = r.current()
+    let a = plasma.FocusTarget { id: ui.key("a") }
+    let b = plasma.FocusTarget { id: ui.key("b") }
+    let c = plasma.FocusTarget { id: ui.key("c") }
+    let first = plasma.FocusEntry { key: ui.key("alpha"),opener: a.id }
+    let second = plasma.FocusEntry { key: ui.key("beta"),opener: b.id }
+    assert r.show_overlay(mut cmds,other.current(),first,[a],[b]) is .None
+    assert r.show_overlay(mut cmds,owner,first,[b],[c]) is .None
+    assert r.show_overlay(mut cmds,owner,first,[a],[]) is .None
+    let .Some(x) = r.show_overlay(mut cmds,owner,first,[a],[b]) else { assert false; return }
+    stack_focus(mut cmds,b.id)
+    assert r.show_overlay(mut cmds,owner,first,[a],[b]) is .None
+    assert !r.enter(mut cmds,owner,first,[a],[b])
+    let .Some(y) = r.show_overlay(mut cmds,owner,second,[b],[c],
+        plasma.OverlayPolicy { outside: false,escape: false,focus_outside: true }) else { assert false; return }
+    stack_focus(mut cmds,c.id)
+    assert r.depth() == 0 && r.overlay_count() == 2
+    assert r.overlay_at(0) is .Some(v) && v == x
+    assert r.overlay_at(1) is .Some(v) && v == y
+    assert r.overlay_at(2) is .None && r.top_layer() is .Some(v) && v == y
+    assert !r.dismiss_layer(mut cmds,x.request(.Close),[a])
+    assert !r.dismiss_layer(mut cmds,y.request(.Outside),[b])
+    assert !r.dismiss_layer(mut cmds,y.request(.Escape),[b])
+    assert !other.forget_overlay(x)
+    assert r.forget_overlay(x) && !r.forget_overlay(x)
+    assert r.overlay_count() == 1 && r.overlay_at(0) is .Some(v) && v == y
+    assert r.dismiss_layer(mut cmds,y.request(.FocusOutside),[b]) && cmds.is_empty()
+    let .Some(z) = r.show_overlay(mut cmds,owner,first,[a],[b]) else { assert false; return }
+    stack_focus(mut cmds,b.id)
+    assert z != x && !r.dismiss_layer(mut cmds,x.request(.Close),[a])
+    assert r.dismiss_layer(mut cmds,z.request(.Escape),[c])
+    stack_focus(mut cmds,c.id)
+    assert r.top_layer() is .None
+}
+
+test "dialog replacement preserves the opener, never briefly focuses a parent and rejects late actions" {
+    let r = plasma.RootView.new(ui.key("window"))
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    let base = r.current()
+    let a = plasma.FocusTarget { id: ui.key("a") }
+    let b = plasma.FocusTarget { id: ui.key("b") }
+    let c = plasma.FocusTarget { id: ui.key("c") }
+    let disabled = plasma.FocusTarget { id: c.id,disabled: true }
+    let outer = plasma.FocusEntry { key: ui.key("outer"),opener: a.id }
+    let inner = plasma.FocusEntry { key: ui.key("inner"),opener: b.id }
+    assert !r.replace_dialog(mut cmds,base,outer.key,[b])
+    assert r.enter(mut cmds,base,outer,[a],[b])
+    stack_focus(mut cmds,b.id)
+    let parent = r.current()
+    assert r.enter(mut cmds,parent,inner,[b],[c])
+    stack_focus(mut cmds,c.id)
+    let child = r.current()
+    let .Some(old) = r.top_layer() else { assert false; return }
+    assert !r.replace_dialog(mut cmds,parent,inner.key,[c])
+    assert !r.replace_dialog(mut cmds,child,outer.key,[c])
+    assert !r.replace_dialog(mut cmds,child,inner.key,[disabled])
+    assert r.current() == child && cmds.is_empty()
+    assert r.replace_dialog(mut cmds,child,inner.key,[a,c],c.id)
+    stack_focus(mut cmds,c.id)
+    assert r.depth() == 2 && r.current() != child
+    assert !r.dismiss_layer(mut cmds,old.request(.Escape),[b])
+    assert !r.unmount(mut cmds,child,[b])
+    let fresh = r.current()
+    assert r.replace_dialog(mut cmds,fresh,ui.key("next"),[disabled,a],c.id)
+    stack_focus(mut cmds,a.id)
+    let .Some(next) = r.top_layer() else { assert false; return }
+    assert r.dismiss_layer(mut cmds,next.request(.Close),[c,b])
+    stack_focus(mut cmds,b.id)
+    assert r.current() == parent
+}
+
+test "modal priority suspends peers, unmount restores once and window teardown clears every plane" {
+    let r = plasma.RootView.new(ui.key("window"))
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    let base = r.current()
+    let a = plasma.FocusTarget { id: ui.key("a") }
+    let b = plasma.FocusTarget { id: ui.key("b") }
+    let c = plasma.FocusTarget { id: ui.key("c") }
+    let d = plasma.FocusTarget { id: ui.key("d") }
+    let peer = plasma.FocusEntry { key: ui.key("card"),opener: a.id }
+    let parent = plasma.FocusEntry { key: ui.key("dialog"),opener: b.id }
+    let child = plasma.FocusEntry { key: ui.key("confirm"),opener: c.id }
+    let .Some(tip) = r.show_overlay(mut cmds,base,peer,[a],[b]) else { assert false; return }
+    stack_focus(mut cmds,b.id)
+    assert r.enter(mut cmds,base,parent,[a,b],[c])
+    stack_focus(mut cmds,c.id)
+    let owner = r.current()
+    assert r.enter(mut cmds,owner,child,[c],[d])
+    stack_focus(mut cmds,d.id)
+    let top = r.current()
+    assert r.overlay_count() == 0 && r.overlay_at(0) is .None
+    assert !r.dismiss_layer(mut cmds,tip.request(.Close),[a])
+    assert r.show_overlay(mut cmds,top,peer,[d],[a]) is .None
+    assert !r.replace_dialog(mut cmds,top,peer.key,[a])
+    assert r.unmount(mut cmds,owner,[a,b])
+    stack_focus(mut cmds,b.id)
+    assert r.top_layer() is .Some(x) && x == tip
+    assert r.enter(mut cmds,base,parent,[a,b],[c])
+    stack_focus(mut cmds,c.id)
+    assert r.forget_overlay(tip)
+    let current = r.current()
+    assert r.unmount(mut cmds,current,[a])
+    stack_focus(mut cmds,a.id)
+    let .Some(last) = r.show_overlay(mut cmds,base,peer,[a],[b]) else { assert false; return }
+    stack_focus(mut cmds,b.id)
+    assert r.enter(mut cmds,base,parent,[a,b],[c])
+    stack_focus(mut cmds,c.id)
+    r.close()
+    assert r.top_layer() is .None && r.overlay_count() == 0 && cmds.is_empty()
+    assert !r.forget_overlay(last) && !r.dismiss_layer(mut cmds,last.request(.Escape),[a])
+}
+
+priv fn stack_key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, code: ui.KeyIn) {
+    w.input_with(mut s,.Key { key: code },gallery.draw,gallery.on)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+}
+
+test "a tip resumes after nested confirmation, with one active reader surface and no stale application action" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.FOCUS,theme,compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let origin = gallery.sample_id(gallery.FOCUS).child("code").child("tip")
+            let shell = ui.key("shell")
+            let groups = shell.child("tip").child("card").child("actions").child("groups")
+            let workspace = shell.child("shortcuts").child("panel").child("body").child("workspace")
+            let pin = shell.child("detail").child("panel").child("body").child("pin")
+            let cancel = plasma.confirmation_cancel_id(shell.child("pin"))
+            w.input_with(mut s,.Focus(origin),gallery.draw,gallery.on)
+            stack_key(mut w,mut s,.Enter)
+            let .Some(peer) = s.root.top_layer() else { assert false; return }
+            stack_key(mut w,mut s,.Tab)
+            assert w.focused() == groups
+            stack_key(mut w,mut s,.Enter)
+            assert s.root.depth() == 1 && w.a11y.node(groups) is .None
+            stack_key(mut w,mut s,.Tab)
+            stack_key(mut w,mut s,.Tab)
+            assert w.focused() == workspace
+            stack_key(mut w,mut s,.Space)
+            stack_key(mut w,mut s,.Tab)
+            assert w.focused() == pin
+            stack_key(mut w,mut s,.Enter)
+            assert s.root.depth() == 3 && w.focused() == cancel && w.focus_visible()
+            assert w.a11y.node(pin) is .None && w.a11y.node(workspace) is .None
+            assert w.a11y.node(groups) is .None && w.a11y.node(origin) is .None
+            assert std.text.contains(w.a11y.speak(shell.child("pin").child("panel")),"Pin Workspace?")
+            let stale = s.root.current()
+            ui.dispatch_with(mut w,mut s,.Trap(.Dismiss(peer.request(.Close))),gallery.draw,gallery.on)
+            ui.dispatch_with(mut w,mut s,.Reset,gallery.draw,gallery.on)
+            assert s.root.current() == stale && s.focus.pinned is .None
+            stack_key(mut w,mut s,.Enter)
+            assert w.focused() == pin && s.focus.pinned is .None
+            stack_key(mut w,mut s,.Enter)
+            let current = s.root.current()
+            ui.dispatch_with(mut w,mut s,.Trap(.ApplyPin(stale)),gallery.draw,gallery.on)
+            assert current != stale && s.root.current() == current && s.focus.pinned is .None
+            stack_key(mut w,mut s,.Tab)
+            stack_key(mut w,mut s,.Space)
+            assert w.focused() == pin && s.focus.pinned is .Some(true)
+            assert std.text.contains(w.a11y.speak(pin),"Unpin group")
+            stack_key(mut w,mut s,.Escape)
+            assert w.focused() == workspace
+            stack_key(mut w,mut s,.Escape)
+            assert w.focused() == groups && s.root.overlay_count() == 1
+            stack_key(mut w,mut s,.Escape)
+            assert w.focused() == origin && s.root.top_layer() is .None && !w.wants_frame()
+            stack_key(mut w,mut s,.Enter)
+            ui.dispatch_with(mut w,mut s,.Trap(.FromTip(peer)),gallery.draw,gallery.on)
+            assert s.root.depth() == 0 && s.root.overlay_count() == 1
+            ui.dispatch_with(mut w,mut s,.Reset,gallery.draw,gallery.on)
+            assert s.focus.pinned is .None && s.root.top_layer() is .None
+        }
+    }
+}
+
+priv fn peer_scene(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let shell = ui.key("shell")
+    let base = v.open_stack("shell",ui.Box.fill())
+    defer v.end(move base)
+    v.button("origin","Open",.Clear)
+    for i in 0..s.root.overlay_count() {
+        let .Some(layer) = s.root.overlay_at(i) else { continue }
+        let first = layer.panel == shell.child("one").child("card")
+        let portal = plasma.Portal { host: shell,origin: shell.child("origin"),owner: layer.owner }
+        let style = v.style(ui.Style { overlay: true,blocks_input: true })
+        let _ = portal.render(mut v,s.root,if first { "one" } else { "two" },plasma.PortalLayout {}) { mut v =>
+            v.col("card",ui.Box { style,w: .Fixed(120.0) }) { mut v =>
+                plasma.button_with(mut v,"action",if first { "First" } else { "Second" },
+                    plasma.ButtonSpec { width: .Fill },plasma.Palette {},if first { .Flip } else { .Check })
+            }
+        }
+    }
+}
+
+test "the last overlapping peer gets the pointer and removal reveals the previous peer" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(360.0,220.0)
+    let sh = ui.FakeShell {}
+    let shell = ui.key("shell")
+    let base = s.root.current()
+    let origin = plasma.FocusTarget { id: shell.child("origin") }
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    for name in ["one","two"] {
+        let panel = shell.child(name).child("card")
+        let entry = plasma.FocusEntry { key: panel,opener: origin.id }
+        let child = plasma.FocusTarget { id: panel.child("action") }
+        assert s.root.show_overlay(mut cmds,base,entry,[origin],[child]) is .Some(_)
+        stack_focus(mut cmds,child.id)
+    }
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},peer_scene)
+    let .Some(front) = s.root.top_layer() else { assert false; return }
+    let .Some(rect) = w.rect_of(front.panel.child("action")) else { assert false; return }
+    let x = rect.x+rect.w*0.5
+    let y = rect.y+rect.h*0.5
+    let .Some(back) = w.rect_of(shell.child("one").child("card").child("action")) else { assert false; return }
+    assert back.contains(x,y)
+    let checked = s.checked
+    let enabled = s.enabled
+    w.input_with(mut s,.Down { x,y },peer_scene,gallery.on)
+    w.input_with(mut s,.Up { x,y },peer_scene,gallery.on)
+    assert s.checked != checked && s.enabled == enabled
+    assert s.root.forget_overlay(front)
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},peer_scene)
+    w.input_with(mut s,.Down { x,y },peer_scene,gallery.on)
+    w.input_with(mut s,.Up { x,y },peer_scene,gallery.on)
+    assert s.checked != checked && s.enabled != enabled
+}
+
+test "nonmodal actions leave the inline counter visible across the row breakpoint" {
+    for width in [480.0f32,767.0,768.0,820.0] {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.FOCUS,compact }
+            let w = ui.Scene.new<gallery.Msg>(width,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let row = gallery.sample_id(gallery.FOCUS)
+            let origin = row.child("code").child("tip")
+            w.input_with(mut s,.Activate { id: origin },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let card = ui.key("shell").child("tip").child("card")
+            let .Some(panel) = w.rect_of(card) else { assert false; return }
+            let .Some(counter) = w.rect_of(row.child("inline").child("value")) else { assert false; return }
+            let .Some(close) = w.rect_of(card.child("actions").child("close")) else { assert false; return }
+            let .Some(next) = w.rect_of(card.child("actions").child("groups")) else { assert false; return }
+            assert panel.bottom() <= counter.y && next.right() <= panel.right()
+            if width < 768.0 { assert close.bottom() <= next.y }
+            else { assert close.right() <= next.x }
+        }
+    }
+}

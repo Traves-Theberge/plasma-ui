@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.24"
-    members: ["plasma", "examples/gallery"]
+    members: ["plasma", "examples/gallery", "examples/drag", "linux/atspi", "linux/typeset", "examples/accessible"]
 }

@@ -1,0 +1,143 @@
+namespace gallery.tests
+
+priv fn layer_event(kind: u32, x: i32 = 16, y: i32 = 16, mods: u32 = 0) -> ui.engine.HostEvent {
+    ui.engine.HostEvent { kind,mods,a: x*16,b: y*16,t_ns: 0 }
+}
+
+priv fn layer_step(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+}
+
+priv fn shortcuts(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State) {
+    layer_step(mut w,mut s)
+    w.input_with(mut s,.Activate { id: gallery.sample_id(gallery.FOCUS).child("open") },gallery.draw,gallery.on)
+    layer_step(mut w,mut s)
+    assert s.root.depth() == 1 && w.focused() == plasma.focus_close_id(s.root.current().id())
+}
+
+test "outside press is consumed, restores one level per release and never reaches a covered action" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.FOCUS, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            shortcuts(mut w,mut s)
+            let owner = s.root.current()
+            let nav = owner.id().child("panel").child("body").child("navigation")
+            w.input_with(mut s,.Activate { id: nav },gallery.draw,gallery.on)
+            layer_step(mut w,mut s)
+            let child = s.root.current()
+            let stale = plasma.DismissableLayer.modal(child).request(.Outside)
+            let down = layer_event(ui.engine.EV_DOWN)
+            let up = layer_event(ui.engine.EV_UP)
+            assert gallery.filter_layer(mut s,mut w,down) && s.root.depth() == 2
+            assert w.focused() == plasma.focus_close_id(child.id()) && !w.wants_frame()
+            assert gallery.filter_layer(mut s,mut w,up)
+            layer_step(mut w,mut s)
+            assert w.focused() == nav && s.root.current() == owner && !w.wants_frame()
+            assert !gallery.filter_layer(mut s,mut w,up)
+            let repeat = ui.engine.HostEvent { kind: ui.engine.EV_KEY,mods: ui.engine.MOD_REPEAT,a: 27,b: 0,t_ns: 0 }
+            assert gallery.filter_layer(mut s,mut w,repeat)
+            assert !gallery.filter_layer(mut s,mut w,ui.engine.HostEvent { mods: 0,..repeat })
+            assert w.focused() == nav && s.root.current() == owner
+            w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+            layer_step(mut w,mut s)
+            ui.dispatch_with(mut w,mut s,.Trap(.Dismiss(stale)),gallery.draw,gallery.on)
+            assert s.root.depth() == 2 && s.root.current() != child
+            for _ in 0..2u64 {
+                assert gallery.filter_layer(mut s,mut w,down)
+                assert gallery.filter_layer(mut s,mut w,up)
+                layer_step(mut w,mut s)
+            }
+            assert s.page == gallery.FOCUS && s.root.depth() == 0
+            assert w.focused() == gallery.sample_id(gallery.FOCUS).child("open")
+            assert !w.wants_frame() && w.next_deadline_ns() is .None
+        }
+    }
+}
+
+test "drag, blur, resize, other buttons and disabled children cannot close the active layer" {
+    let s = gallery.State { page: gallery.FOCUS }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    shortcuts(mut w,mut s)
+    let owner = s.root.current()
+    let down = layer_event(ui.engine.EV_DOWN)
+    let up = layer_event(ui.engine.EV_UP)
+    for kind in [ui.engine.EV_BLUR,ui.engine.EV_RESIZE,ui.engine.EV_QUIT] {
+        assert gallery.filter_layer(mut s,mut w,down)
+        assert !gallery.filter_layer(mut s,mut w,layer_event(kind))
+        assert !gallery.filter_layer(mut s,mut w,up)
+    }
+    for mods in [65536u32,131072u32] {
+        assert !gallery.filter_layer(mut s,mut w,layer_event(ui.engine.EV_DOWN,16,16,mods))
+        assert !gallery.filter_layer(mut s,mut w,layer_event(ui.engine.EV_UP,16,16,mods))
+    }
+    assert gallery.filter_layer(mut s,mut w,down)
+    assert gallery.filter_layer(mut s,mut w,layer_event(ui.engine.EV_MOVE,21,16))
+    assert gallery.filter_layer(mut s,mut w,up)
+    assert gallery.filter_layer(mut s,mut w,down)
+    assert gallery.filter_layer(mut s,mut w,layer_event(ui.engine.EV_UP,410,240))
+    assert s.root.current() == owner && w.focused() == plasma.focus_close_id(owner.id())
+    for key in ["editing","navigation"] {
+        let id = owner.id().child("panel").child("body").child(key)
+        let .Some(r) = w.rect_of(id) else { assert false; return }
+        let x = r.x.to_i32()+2
+        let y = r.y.to_i32()+2
+        assert !gallery.filter_layer(mut s,mut w,layer_event(ui.engine.EV_DOWN,x,y))
+        w.input_with(mut s,.Down { x: x.to_f32(),y: y.to_f32() },gallery.draw,gallery.on)
+        assert !gallery.filter_layer(mut s,mut w,up)
+        w.input_with(mut s,.Up { x: 16.0,y: 16.0 },gallery.draw,gallery.on)
+        layer_step(mut w,mut s)
+        assert s.root.current() == owner
+    }
+}
+
+test "outside and escape can be vetoed without affecting explicit close or stealing focus" {
+    let s = gallery.State { page: gallery.FOCUS }
+    let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+    shortcuts(mut w,mut s)
+    let g = plasma.DismissGesture.new()
+    let layer = plasma.DismissableLayer.modal(s.root.current())
+    let locked = plasma.DismissableLayer { outside: false, escape: false, ..layer }
+    assert !locked.accepts(s.root,locked.request(.Escape)) && locked.accepts(s.root,locked.request(.Close))
+    assert g.route(locked,s.root,w,.Down { x: 5.0,y: 15.0 },[]) is .Consume
+    assert g.route(locked,s.root,w,.Up { x: 5.0,y: 15.0 },[]) is .Consume
+    assert !g.active() && !w.wants_frame()
+    assert g.route(layer,s.root,w,.Down { x: 5.0,y: 15.0 },[]) is .Consume
+    let .Request(req) = g.route(layer,s.root,w,.Up { x: 8.0,y: 15.0 },[]) else { assert false; return }
+    assert layer.accepts(s.root,req) && !locked.accepts(s.root,req)
+    assert !g.active() && s.root.depth() == 1 && w.focused() == plasma.focus_close_id(layer.owner.id())
+    assert g.route(layer,s.root,w,.Down { x: 5.0,y: 15.0 },[]) is .Consume
+    s.root.close()
+    assert g.route(layer,s.root,w,.Up { x: 5.0,y: 15.0 },[]) is .Pass
+    assert !g.active() && !layer.accepts(s.root,req)
+}
+
+test "nonmodal focus and pointer branches survive dismissal checks and base reopen invalidates old requests" {
+    let s = gallery.State { page: gallery.FOCUS }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    layer_step(mut w,mut s)
+    let row = gallery.sample_id(gallery.FOCUS)
+    let origin = row.child("code").child("tip")
+    w.input_with(mut s,.Activate { id: origin },gallery.draw,gallery.on)
+    layer_step(mut w,mut s)
+    let card = ui.key("shell").child("tip").child("card")
+    let layer = plasma.DismissableLayer { owner: s.root.current(),panel: card,instance: 1,focus_outside: true }
+    assert layer.live(s.root) && layer.focus(s.root,w,[]) is .None
+    let missing = plasma.DismissableLayer { instance: 0,..layer }
+    assert !missing.live(s.root)
+    w.input_with(mut s,.Focus(origin),gallery.draw,gallery.on)
+    layer_step(mut w,mut s)
+    assert layer.focus(s.root,w,[row.child("code")]) is .None
+    let .Some(req) = layer.focus(s.root,w,[]) else { assert false; return }
+    assert req.reason is .FocusOutside && layer.accepts(s.root,req)
+    let next = plasma.DismissableLayer { instance: 2,..layer }
+    assert !next.accepts(s.root,req)
+    let g = plasma.DismissGesture.new()
+    let .Some(b) = w.rect_of(origin) else { assert false; return }
+    let point = ui.Input.Down { x: b.x+1.0,y: b.y+1.0 }
+    assert g.route(layer,s.root,w,point,[origin]) is .Pass
+    assert g.route(layer,s.root,w,point,[]) is .Consume
+    assert g.route(next,s.root,w,.Up { x: b.x+1.0,y: b.y+1.0 },[]) is .Consume
+    assert !g.active() && w.focused() == origin && s.root.overlay_count() == 1
+}

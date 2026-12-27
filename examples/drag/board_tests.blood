@@ -1,0 +1,154 @@
+namespace drag.tests
+
+priv fn pointer(kind: plasma.DragKind, x: f32, y: f32, extend: bool = false) -> plasma.DragInput {
+    plasma.DragInput { kind, point: ui.canvas.Pt.new(x,y), extend }
+}
+
+priv fn raw(move kind: ui.InputKind, mods: ui.Mods, active: bool) -> Option<plasma.DragInput> {
+    plasma.drag_input(ui.InputEvent { kind: move kind, mods, x: -4.0, y: 12.0,
+        rect: ui.Rect.new(68.0,36.0,42.0,42.0), time_ns: 1 },active)
+}
+
+test "map Linux Control and Shift to additive selection in common logical coordinates" {
+    let b = drag.Board {}
+    for mods in [ui.Mods { cmd: true },ui.Mods { shift: true },ui.Mods { ctrl: true }] {
+        let input = raw(.Down { button: .Left, clicks: 1 },mods,false)
+        let .Some(e) = input else { assert false; return }
+        assert e.extend && e.point == ui.canvas.Pt.new(64.0,48.0)
+        b.apply(e)
+        b.apply(pointer(.Release,64.0,48.0))
+    }
+    assert b.selected == 1 && b.drops == 0 && b.dismissals == 0
+    assert raw(.Move,ui.Mods {},false) is .None
+    assert raw(.Leave,ui.Mods {},true) is .None
+    assert raw(.Down { button: .Right, clicks: 1 },ui.Mods {},false) is .None
+    assert raw(.Up { button: .Middle },ui.Mods {},true) is .None
+}
+
+test "source IDs snapshot the group and release rechecks its own hit exactly once" {
+    let b = drag.Board {}
+    b.apply(pointer(.Press,64.0,48.0))
+    b.apply(pointer(.Release,64.0,48.0))
+    b.apply(pointer(.Press,132.0,96.0,true))
+    assert b.grabbed == 3
+    b.apply(pointer(.Motion,400.0,52.0))
+    assert b.drag.hover == .Some(10) && b.drops == 0
+    b.selected = 4
+    b.apply(pointer(.Release,400.0,140.0))
+    b.apply(pointer(.Release,400.0,52.0))
+    assert b.assigned == 3 && b.drops == 1 && b.dest == 20
+    assert b.dismissals == 0 && !b.drag.active && b.drag.hover is .None
+    b.apply(pointer(.Press,64.0,144.0,true))
+    assert b.selected == 0 && b.grabbed == 4
+    b.apply(pointer(.Release,400.0,52.0))
+    assert b.assigned == 4 && b.drops == 2
+}
+
+test "release never uses stale hover after removal, cancellation, blur or invalid position" {
+    for mode in 0..7u64 {
+        let b = drag.Board {}
+        b.apply(pointer(.Press,64.0,48.0))
+        b.apply(pointer(.Motion,400.0,52.0))
+        assert b.drag.hover == .Some(10)
+        match mode {
+            0 => b.revision += 1
+            1 => b.apply(pointer(.Release,430.0,82.0))
+            2 => b.apply(pointer(.Cancel,0.0,0.0))
+            3 => b.drag.cancel()
+            4 => b.apply(pointer(.Release,std.f32.NAN,52.0))
+            5 => if raw(.Blur,ui.Mods {},true) is .Some(e) { b.apply(e) }
+            _ => if raw(.Key { key: .Escape, repeat: false },ui.Mods {},true) is .Some(e) { b.apply(e) }
+        }
+        b.apply(pointer(.Release,400.0,52.0))
+        assert !b.drag.active && b.grabbed == 0 && b.drag.hover is .None
+        assert b.drops == 0 && b.dismissals == 0
+    }
+}
+
+test "background click, reverse inclusive box and latched threshold do not leak" {
+    let b = drag.Board {}
+    b.apply(pointer(.Press,240.0,50.0))
+    b.apply(pointer(.Release,244.0,50.0))
+    assert b.dismissals == 1
+    b.apply(pointer(.Press,240.0,50.0))
+    b.apply(pointer(.Motion,243.0,53.0))
+    b.apply(pointer(.Release,240.0,50.0))
+    b.apply(pointer(.Press,400.0,52.0))
+    b.apply(pointer(.Release,400.0,52.0))
+    b.apply(pointer(.Press,160.0,170.0))
+    b.apply(pointer(.Motion,64.0,48.0))
+    assert b.drag.bounds() == ui.Rect.new(64.0,48.0,96.0,122.0)
+    b.apply(pointer(.Release,64.0,48.0))
+    assert b.selected == 7 && b.dismissals == 1 && b.drops == 0
+    b.apply(pointer(.Press,64.0,48.0))
+    b.apply(pointer(.Motion,400.0,140.0))
+    b.apply(pointer(.Release,400.0,140.0))
+    assert b.assigned == 7 && b.drops == 1 && b.dismissals == 1
+}
+
+test "wheel and middle dispatch independent source actions without synthesizing left drag" {
+    let b = drag.Board {}
+    let wheel = raw(.Wheel { dx: 0.0, dy: -1.0, precise: false },ui.Mods {},false)
+    let middle = raw(.Down { button: .Middle, clicks: 1 },ui.Mods {},false)
+    if middle is .Some(e) { b.apply(e) }
+    if wheel is .Some(e) { b.apply(e) }
+    assert b.wheel == -1.0 && b.middle == 1 && !b.drag.active && b.selected == 0
+    b.apply(pointer(.Press,132.0,96.0))
+    if middle is .Some(e) { b.apply(e) }
+    if wheel is .Some(e) { b.apply(e) }
+    assert b.wheel == -2.0 && b.middle == 0 && b.grabbed == 2
+    b.apply(pointer(.Release,132.0,96.0))
+    assert b.drops == 0 && b.dismissals == 0
+}
+
+priv fn send(mut w: ui.Scene<drag.BoardMsg>, mut b: drag.Board, mut sh: ui.FakeShell, ev: ui.Input) {
+    w.input_with(mut b,ev,drag.board_draw,drag.board_on)
+    let _ = w.step_with(b,mut sh,ui.OutlineText {},drag.board_draw)
+}
+
+test "real scene captures beyond the plane, cancels and returns to idle in either theme" {
+    for light in [false,true] {
+        let w = ui.Scene.new<drag.BoardMsg>(520.0,360.0)
+        let sh = ui.FakeShell {}
+        let b = drag.Board { light }
+        let _ = w.step_with(b,mut sh,ui.OutlineText {},drag.board_draw)
+        let r = w.rect_of(ui.key("routes").child("plane")) ?? ui.Rect.zero()
+        assert r.x > 0.0 && r.y > 0.0
+        let x = r.x+400.0
+        let y = r.y+52.0
+        for mode in 0..3u64 {
+            send(mut w,mut b,mut sh,.Down { x: r.x+64.0, y: r.y+48.0 })
+            send(mut w,mut b,mut sh,.Move { x: r.right()+50.0, y: r.y-30.0 })
+            assert b.drag.at == ui.canvas.Pt.new(r.w+50.0,-30.0) && b.drag.hover is .None
+            send(mut w,mut b,mut sh,.Move { x,y })
+            assert b.drag.hover == .Some(10)
+            if mode == 0 { send(mut w,mut b,mut sh,.Cancel) }
+            if mode == 1 { send(mut w,mut b,mut sh,.Key { key: .Escape }) }
+            send(mut w,mut b,mut sh,.Up { x,y })
+            assert b.drops == (if mode == 2 { 1u64 } else { 0u64 })
+            assert !b.drag.active && b.drag.hover is .None
+        }
+        assert b.assigned == 1 && b.dest == 10 && b.dismissals == 0
+        let idle = w.step_with(b,mut sh,ui.OutlineText {},drag.board_draw)
+        assert idle is .Idle && !w.wants_frame() && w.next_deadline_ns() is .None
+    }
+}
+
+test "stable source zero survives a reorder and a changed inventory blocks a replacement target" {
+    let s = plasma.DragSession {}
+    let press = pointer(.Press,12.0,8.0)
+    let hover = pointer(.Motion,112.0,18.0)
+    let release = pointer(.Release,112.0,18.0)
+    for revision in [7u64,8] {
+        assert s.route(press,7,.Some(0),.None) is .Grab(0,false)
+        assert s.route(hover,7,.None,.Some(87)) is .None
+        assert s.hover == .Some(87)
+        if revision == 7 {
+            assert s.route(release,revision,.Some(99),.Some(87)) is .Drop(0,87)
+        } else {
+            assert s.route(release,revision,.None,.Some(88)) is .Cancel
+        }
+        assert !s.active && s.hover is .None
+        assert s.route(release,revision,.None,.Some(88)) is .None
+    }
+}

@@ -5,5 +5,17 @@ prefix="$(dirname "$0")/../build/wgpu-native"
 if [[ ! -f "$prefix/include/webgpu/webgpu.h" ]]; then
     prefix="$HOME/git/blood-lab/tools/wgpu-native"
 fi
-prefix="$(cd "$prefix" && pwd -P)"
-exec clang -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"
+flags=()
+if [[ -f "$prefix/include/webgpu/webgpu.h" ]]; then
+    prefix="$(cd "$prefix" && pwd -P)"
+    flags+=(-DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib")
+fi
+for arg in "$@"; do
+    if [[ $arg == */typeset/layout.c || $arg == typeset/layout.c ]]; then
+        includes=$(pkg-config --cflags pangocairo)
+        read -ra pango <<<"$includes"
+        flags+=("${pango[@]}")
+        break
+    fi
+done
+exec clang "${flags[@]}" "$@"

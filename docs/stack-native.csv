@@ -1,0 +1,7 @@
+revision,theme,path,startup_ms,rss_kib,idle_ms,idle_cpu_pct,idle_presents,idle_wakes,idle_allocs,keys,presents,failed,cpu_us_per_key,present_us_per_key,allocs,alloc_bytes
+before,dark,open-modal,533.811,237888,3000.085,0.01711,0,1,0,15,15,0,12037.55,8083.76,105707,2401520
+before,light,open-modal,494.242,237808,3000.088,0.01761,0,1,0,15,15,0,11960.44,8029.87,105803,2403217
+after,dark,open-modal,474.604,238052,3000.084,0.01959,0,1,0,15,15,0,12403.03,8265.9,106764,2422579
+after,dark,confirmation,474.604,238168,3000.079,0.00549,0,1,0,6,6,0,9117.91,8347.15,1110,137020
+after,light,open-modal,511.181,238188,3000.088,0.01631,0,1,0,15,15,0,12082.38,8055.23,106860,2424324
+after,light,confirmation,511.181,238304,3000.081,0.00585,0,1,0,6,6,0,8644.05,7958.3,1110,137020

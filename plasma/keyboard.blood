@@ -29,8 +29,8 @@ pub struct RovingFocus {
     cursor: ui.Id = ui.Id.none()
 }
 
-/// The targets supplied to handle always stay in logical order. Iterate
-/// physical slots left to right or top to bottom and render this index.
+/// Only for manually positioned physical slots. Blood rows mirror their own
+/// contents, so iterate the logical slice directly in a direction scope.
 pub fn KeyGroup.logical_index(g: KeyGroup, slot: u64, count: u64) -> u64 {
     if g.rtl && g.axis is .Horizontal && slot < count { count-1-slot } else { slot }
 }
@@ -170,18 +170,20 @@ pub struct NavButton {
 
 pub fn nav_button<Msg>(mut v: ui.View<Msg>, key: str, spec: NavButton, group: KeyGroup, p: Palette,
     send: |NavEvent| -> Msg) {
-    let h = if p.density is .Compact { 25.0f32 } else { 29.0f32 }
-    let fill = if spec.selected { ui.Color.over_srgb(ink(p.surface),ink(p.accent),0.12) } else { ink(p.control) }
+    let h = p.metrics().control
+    let fill = if spec.selected { p.selected_fill() } else { ink(p.control) }
     let style = v.style(ui.Style {
-        radius: 4.0, bg: .Some(fill), border_w: 1.0,
+        radius: p.tokens.corners.control, bg: .Some(fill), border_w: p.tokens.interaction.stroke,
         border: .Some(if spec.selected { ink(p.accent) } else { fill }),
         pressed_border: .Some(ink(p.focus)),
         hover_bg: .Some(if spec.disabled { fill } else { ink(p.hover) }),
-        font: ui.Font.aligned(12.0,ui.FACE_MEDIUM,.Center), pad: ui.Insets.xy(3.0,(h-17.0)*0.5),
-        color: .Some(ink(if spec.disabled { p.muted } else { p.text }))
+        font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+        pad: ui.Insets.xy(p.tokens.space.tight,p.tokens.type_scale.button_inset(h)),
+        color: .Some(ink(if spec.disabled { p.disabled_ink() } else { p.text }))
     })
     let id = v.scope_id().child(key)
     v.button_box(key,spec.label,spec.width,.Fixed(h),style,send(.Activate(id)))
+    target_width(mut v,spec.width)
     let state = if spec.selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
     v.describe(if spec.disabled { state | ui.DISABLED } else { state },spec.hint)
     if !spec.disabled { group_keys(mut v,group,send) }

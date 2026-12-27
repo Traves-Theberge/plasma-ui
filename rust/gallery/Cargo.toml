@@ -1,0 +1,12 @@
+[package]
+name = "plasma-gallery"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui.workspace = true
+plasma-ui = { path = "../plasma" }
+
+[features]
+scene-audit = []

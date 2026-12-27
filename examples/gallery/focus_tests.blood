@@ -33,21 +33,22 @@ test "modal trap wraps past disabled controls, isolates the access tree and rest
             let modal = ui.key("shell").child("shortcuts")
             let panel = modal.child("panel")
             let close = plasma.focus_close_id(modal)
-            let nav = panel.child("navigation")
-            let work = panel.child("workspace")
+            let nav = panel.child("body").child("navigation")
+            let work = panel.child("body").child("workspace")
             w.input_with(mut s,.Focus(opener),gallery.draw,gallery.on)
             key(mut w,mut s,.Enter)
-            assert s.focus.modal.active() && w.focused() == close && w.focus_visible()
+            let parent = s.root.current()
+            assert (s.root.depth() > 0) && w.focused() == close && w.focus_visible()
             assert w.a11y.node(opener) is .None
             assert std.text.contains(w.a11y.speak(panel),"dialog")
             assert std.text.contains(w.a11y.speak(panel),"Keyboard shortcuts")
             assert std.text.contains(w.a11y.speak(panel.child("header").child("title")),"heading")
-            assert std.text.contains(w.a11y.speak(panel.child("editing")),"dimmed")
+            assert std.text.contains(w.a11y.speak(panel.child("body").child("editing")),"dimmed")
             let r = w.rect_of(work) ?? ui.Rect.zero()
-            assert r.h == (if compact { 24.0f32 } else { 27.0f32 }) && r.right() <= 480.0 && r.bottom() <= 470.0
+            assert r.h == (if compact { 24.0f32 } else { 28.0f32 }) && r.right() <= 480.0 && r.bottom() <= 470.0
             w.input_with(mut s,.Down { x: 60.0, y: 105.0 },gallery.draw,gallery.on)
             w.input_with(mut s,.Up { x: 60.0, y: 105.0 },gallery.draw,gallery.on)
-            assert s.page == gallery.FOCUS && s.focus.modal.active()
+            assert s.page == gallery.FOCUS && (s.root.depth() > 0)
             ui.dispatch_with(mut w,mut s,.Page(0),gallery.draw,gallery.on)
             key(mut w,mut s,.Tab,true)
             assert w.focused() == work && w.focus_visible() && s.page == gallery.FOCUS
@@ -59,14 +60,14 @@ test "modal trap wraps past disabled controls, isolates the access tree and rest
             assert w.focused() == work
             key(mut w,mut s,.Enter)
             let detail = plasma.focus_close_id(ui.key("shell").child("detail"))
-            assert w.focused() == detail && s.focus.detail.active() && w.a11y.node(work) is .None
+            assert w.focused() == detail && (s.root.depth() == 2) && w.a11y.node(work) is .None
             key(mut w,mut s,.Tab)
             key(mut w,mut s,.Tab,true)
             assert w.focused() == detail && w.focus_visible()
-            ui.dispatch_with(mut w,mut s,.Trap(.Close),gallery.draw,gallery.on)
-            assert s.focus.detail.active() && s.focus.modal.active()
+            ui.dispatch_with(mut w,mut s,.Trap(.Dismiss(plasma.DismissableLayer.modal(parent).request(.Close))),gallery.draw,gallery.on)
+            assert s.root.depth() == 2
             key(mut w,mut s,.Escape)
-            assert w.focused() == work && !s.focus.detail.active()
+            assert w.focused() == work && s.root.depth() != 2
             key(mut w,mut s,.Tab,true)
             assert w.focused() == nav
             key(mut w,mut s,.Space)
@@ -74,11 +75,11 @@ test "modal trap wraps past disabled controls, isolates the access tree and rest
             key(mut w,mut s,.Enter)
             assert w.focused() == nav
             key(mut w,mut s,.Escape)
-            assert w.focused() == opener && w.focus_visible() && !s.focus.modal.active()
+            assert w.focused() == opener && w.focus_visible() && s.root.depth() == 0
             assert w.a11y.node(opener) is .Some && w.a11y.node(close) is .None
             key(mut w,mut s,.Enter)
             key(mut w,mut s,.Space)
-            assert w.focused() == opener && !s.focus.modal.active()
+            assert w.focused() == opener && s.root.depth() == 0
             assert !w.wants_frame()
         }
     }

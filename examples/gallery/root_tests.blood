@@ -1,0 +1,113 @@
+namespace gallery.tests
+
+test "covered and foreign surfaces cannot announce, reset a live region or close the active layer" {
+    let a = plasma.RootView.new(ui.key("windows").index(1))
+    let b = plasma.RootView.new(ui.key("windows").index(2))
+    let first = a.current()
+    let second = b.current()
+    let trigger = plasma.FocusTarget { id: ui.key("open") }
+    let cancel = plasma.FocusTarget { id: ui.key("cancel") }
+    let dialog = plasma.FocusEntry { key: ui.key("review"), opener: trigger.id }
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    assert a.notify(first,.Status,"Ready") is .Polite
+    assert b.notify(second,.Status,"Ready") is .Polite
+    assert a.enter(mut cmds,first,dialog,[trigger],[cancel])
+    let child = a.current()
+    assert a.owns(child) && !a.owns(first) && !b.owns(child)
+    assert a.notify(child,.Status,"Ready") is .Polite
+    assert a.notify(first,.Validation,"") is .Silent
+    assert a.notify(second,.Validation,"Required") is .Silent
+    assert a.notify(child,.Status,"Ready") is .Silent
+    assert a.notify(child,.Validation,"Ready") is .Assertive
+    assert b.enter(mut cmds,second,dialog,[trigger],[cancel])
+    let other = b.current()
+    assert child.id() == other.id() && child != other
+    assert !a.leave(mut cmds,other,[trigger]) && !b.unmount(mut cmds,child,[trigger])
+    assert cmds.len() == 2
+    assert a.leave(mut cmds,child,[trigger]) && a.owns(first)
+    assert a.notify(first,.Status,"Ready") is .Polite
+    assert b.depth() == 1 && b.owns(other)
+    assert b.notify(other,.Status,"Ready") is .Polite
+    b.close()
+    b.close()
+    assert !b.attached() && !b.owns(other) && b.depth() == 0
+    let retired = b.current()
+    assert !b.enter(mut cmds,retired,dialog,[trigger],[cancel])
+    assert !b.repair(mut cmds,retired,trigger.id,[trigger],[cancel])
+    assert b.notify(retired,.Validation,"Gone") is .Silent && cmds.len() == 3
+    b = plasma.RootView.new(ui.key("windows").index(3))
+    let fresh = b.current()
+    assert b.enter(mut cmds,fresh,dialog,[trigger],[cancel])
+    assert !b.leave(mut cmds,other,[trigger])
+    assert b.notify(other,.Validation,"Stale") is .Silent
+    assert a.notify(first,.Status,"Ready") is .Silent
+}
+
+test "two galleries share paths but foreign and retired dialog messages cannot reach the other model" {
+    let a = gallery.State { page: 8, root: plasma.RootView.new(ui.key("left")) }
+    let b = gallery.State { page: 8, root: plasma.RootView.new(ui.key("right")), theme: 1, compact: true }
+    let wa = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let wb = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    ui.dispatch_with(mut wa,mut a,.Review,gallery.draw,gallery.on)
+    ui.dispatch_with(mut wb,mut b,.Review,gallery.draw,gallery.on)
+    let _ = wa.step_with(a,mut sh,ui.OutlineText {},gallery.draw)
+    let _ = wb.step_with(b,mut sh,ui.OutlineText {},gallery.draw)
+    let left = a.root.current()
+    let right = b.root.current()
+    let cancel = plasma.confirmation_cancel_id(ui.key("shell").child("review"))
+    assert wa.focused() == cancel && wb.focused() == cancel && left != right
+    ui.dispatch_with(mut wb,mut b,.Alert(a.alert.request(.Accept)),gallery.draw,gallery.on)
+    assert b.root.owns(right) && b.decision == 0
+    a.root.close()
+    wa.invalidate()
+    let _ = wa.step_with(a,mut sh,ui.OutlineText {},gallery.draw)
+    assert wa.a11y.node(cancel) is .None && wa.control(cancel) is .None
+    assert wb.a11y.node(cancel) is .Some(_) && wb.focused() == cancel
+    let old = b.alert.request(.Accept)
+    let cancel_request = b.alert.request(.Cancel)
+    ui.dispatch_with(mut wb,mut b,.Alert(cancel_request),gallery.draw,gallery.on)
+    ui.dispatch_with(mut wb,mut b,.Review,gallery.draw,gallery.on)
+    ui.dispatch_with(mut wb,mut b,.Alert(old),gallery.draw,gallery.on)
+    assert b.decision == 1 && b.root.depth() == 1 && b.root.current() != right
+}
+
+priv fn themed_root(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    s.root.render(mut v,"test",s.preferences(),s.system) { mut v,move p,move plane =>
+        let text = if p.background == 0x0b0b0b { "Charcoal" } else if p.background == 0 { "Contrast" } else { "Light" }
+        let name = if plane is .Content { "content" } else { "layer" }
+        plasma.button(mut v,name,text,.Normal,p,.Click)
+    }
+}
+
+test "a controlled system theme resolves consistently in both planes and survives live changes" {
+    let s = gallery.State { page: 8, theme: 3 }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let id = ui.key("test")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},themed_root)
+    assert std.text.contains(w.a11y.speak(id.child("content")),"Charcoal")
+    assert w.control(id.child("layer")) is .None
+    let _ = gallery.on(mut s,.Review,ui.Cmds.new<gallery.Msg>())
+    let owner = s.root.current()
+    for contrast in [false,true] {
+        assert s.observe_appearance(plasma.SystemAppearance { scheme: .Light, high_contrast: contrast })
+        s.compact = contrast
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},themed_root)
+        for key in ["content","layer"] {
+            assert std.text.contains(w.a11y.speak(id.child(key)),if contrast { "Contrast" } else { "Light" })
+        }
+        assert s.root.owns(owner)
+    }
+    assert w.step_with(s,mut sh,ui.OutlineText {},themed_root) is .Idle
+}
+
+test "root view is discoverable in the gallery and closed roots ignore input" {
+    let s = gallery.State {}
+    s.update(.Query("Root View"))
+    assert s.matches(gallery.MANAGEMENT)
+    s.root.close()
+    let cmds = gallery.on(mut s,.Page(8),ui.Cmds.new<gallery.Msg>())
+    assert s.page == 0 && cmds.is_empty()
+}

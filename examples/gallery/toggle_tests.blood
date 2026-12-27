@@ -1,0 +1,82 @@
+namespace gallery.tests
+
+priv fn mute(i: u64) -> ui.Id {
+    gallery.sample_id(gallery.SLIDER).child("bank").child("channel").index(i).child("mute")
+}
+
+test "each mute keeps its name, focus and pressed state across activation and redraw" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.SLIDER, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let voice = plasma.toggle_id(mute(0))
+            let music = plasma.toggle_id(mute(1))
+            let locked = plasma.toggle_id(mute(3))
+            let mark = mute(0).child("mark").child("line")
+            let r = w.rect_of(voice) ?? ui.Rect.zero()
+            assert r.w == 58.0 && r.h == (if compact { 24.0f32 } else { 28.0f32 })
+            assert w.a11y.speak(voice) == "Mute voice, button, unchecked"
+            assert w.a11y.speak(music) == "Mute music, button, checked"
+            assert w.rect_of(mark) is .None
+            assert w.control(locked) is .None && w.a11y.speak(locked) == "Mute monitor, button, unchecked, dimmed"
+            let end = w.rect_of(locked) ?? ui.Rect.zero()
+            assert end.w == r.w && end.right() <= 480.0 && end.bottom() <= 448.0
+            w.input_with(mut s,.Focus(voice),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.mixer.muted[0] && s.mixer.muted[1] && s.mixer.gain[0] == -12.0
+            assert w.focused() == voice && w.focus_visible()
+            assert w.a11y.speak(voice) == "Mute voice, button, checked"
+            assert w.a11y.node(mark) is .None && w.rect_of(mark) is .Some(_)
+            w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert !s.mixer.muted[0] && w.focused() == voice && w.rect_of(mark) is .None
+            let x = r.x+r.w*0.5
+            let y = r.y+r.h*0.5
+            w.input_with(mut s,.Down { x,y },gallery.draw,gallery.on)
+            w.input_with(mut s,.Up { x,y },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.mixer.muted[0] && w.a11y.speak(voice) == "Mute voice, button, checked"
+            w.input_with(mut s,.Activate { id: voice },gallery.draw,gallery.on)
+            assert !s.mixer.muted[0] && s.mixer.muted[1]
+        }
+    }
+}
+
+priv fn locked_toggle(s: bool, mut v: ui.View<bool>) {
+    let p = plasma.Palette {}
+    v.col("form",ui.Box {}) { mut v =>
+        plasma.toggle(mut v,"blocked","Lock",plasma.ToggleSpec { pressed: true, disabled: true },p,true)
+        plasma.toggle(mut v,"next","Next",plasma.ToggleSpec { pressed: s, width: .Fill },p,false)
+    }
+}
+
+priv fn flag_press(mut s: bool, move msg: bool, move cmds: ui.Cmds<bool>) -> ui.Cmds<bool> {
+    if msg { s = true }
+    move cmds
+}
+
+test "disabled pressed toggle has no pointer, focus or accessibility action" {
+    let s = false
+    let w = ui.Scene.new<bool>(260.0,100.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},locked_toggle)
+    let locked = plasma.toggle_id(ui.key("form").child("blocked"))
+    let next = plasma.toggle_id(ui.key("form").child("next"))
+    let r = w.rect_of(locked) ?? ui.Rect.zero()
+    assert r.w >= 30.0 && r.w < 260.0 && w.control(locked) is .None
+    assert w.a11y.speak(locked) == "Lock, button, checked, dimmed"
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    w.input_with(mut s,.Down { x,y },locked_toggle,flag_press)
+    w.input_with(mut s,.Up { x,y },locked_toggle,flag_press)
+    w.input_with(mut s,.Activate { id: locked },locked_toggle,flag_press)
+    assert !s && w.focused() != locked
+    w.input_with(mut s,.Key { key: .Tab },locked_toggle,flag_press)
+    assert w.focused() == next && w.focus_visible()
+    w.input_with(mut s,.Activate { id: next },locked_toggle,flag_press)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},locked_toggle)
+    assert w.a11y.speak(next) == "Next, button, unchecked"
+}

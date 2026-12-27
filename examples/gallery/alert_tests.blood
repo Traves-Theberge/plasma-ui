@@ -1,0 +1,143 @@
+namespace gallery
+
+priv fn alert_step(mut w: ui.Scene<Msg>, s: State) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+priv fn alert_key(mut w: ui.Scene<Msg>, mut s: State, key: ui.KeyIn) {
+    w.input_with(mut s,.Key { key },draw,on)
+    alert_step(mut w,s)
+}
+
+test "alert owns every attempt and rejects duplicate acceptance, stale replies and removed owners" {
+    let root = plasma.RootView.new(ui.key("window"))
+    let base = root.current()
+    let opener = plasma.FocusTarget { id: ui.key("trigger") }
+    let next = plasma.FocusTarget { id: ui.key("fallback") }
+    let scope = ui.key("review")
+    let cmds = ui.Cmds.new<Msg>()
+    let state = plasma.AlertState.new()
+    let dialog = alert_spec(true)
+    let invalid = plasma.AlertDialog { title: "Replace?",description: "   ",action: "Replace" }
+    assert !invalid.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])
+    assert root.depth() == 0 && cmds.len() == 0
+    assert dialog.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])
+    assert !dialog.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])
+    let owner = root.current()
+    assert cmds.pop() is .Some(.Focus(id)) && id == plasma.confirmation_cancel_id(scope)
+    let first = state.request(.Accept)
+    let blocked = plasma.AlertDialog { title: "Clear?",description: "Clear history.",action: "Clear",disabled: true }
+    assert blocked.handle(mut state,mut root,mut cmds,first,[opener]) is .Ignore
+    let .Start(a) = dialog.handle(mut state,mut root,mut cmds,first,[opener]) else { assert false; return }
+    assert dialog.handle(mut state,mut root,mut cmds,first,[opener]) is .Ignore
+    let during = state.request(.Accept)
+    assert dialog.handle(mut state,mut root,mut cmds,during,[opener]) is .Ignore
+    assert state.finish(mut root,mut cmds,a,false,[opener])
+    assert state.phase() is .Failed && state.pending() is .None
+    assert !state.finish(mut root,mut cmds,a,true,[opener])
+    assert dialog.handle(mut state,mut root,mut cmds,first,[opener]) is .Ignore
+    let retry = state.request(.Accept)
+    let .Start(b) = dialog.handle(mut state,mut root,mut cmds,retry,[opener]) else { assert false; return }
+    assert a != b && !state.finish(mut root,mut cmds,a,true,[opener])
+    let stop = state.request(.Cancel)
+    assert dialog.handle(mut state,mut root,mut cmds,stop,[opener]) is .Stop(job) && job == b
+    assert root.depth() == 0 && state.pending() is .None
+    assert dialog.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])
+    assert !state.finish(mut root,mut cmds,b,true,[opener])
+    assert !state.unmount(mut root,mut cmds,owner,[opener])
+    let current = root.current()
+    let request = state.request(.Accept)
+    let .Start(c) = dialog.handle(mut state,mut root,mut cmds,request,[opener]) else { assert false; return }
+    let fresh = ui.Cmds.new<Msg>()
+    assert state.unmount(mut root,mut fresh,current,[next])
+    assert fresh.pop() is .Some(.Focus(id)) && id == next.id && root.depth() == 0
+    assert !state.finish(mut root,mut fresh,c,true,[next])
+}
+
+test "busy alerts stay still until one deadline, then retry without confirming by default" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = State { page: 8,theme,compact }
+            let w = ui.Scene.new<Msg>(480.0,470.0)
+            let clock = AlertClock {}
+            alert_step(mut w,s)
+            let opener = alert_opener(true)
+            w.input_with(mut s,.Focus(opener),draw,on)
+            alert_key(mut w,mut s,.Enter)
+            let panel = ui.key("shell").child("review").child("panel")
+            let cancel = panel.child("actions").child("cancel")
+            let accept = panel.child("actions").child("confirm")
+            assert w.focused() == cancel && w.a11y.node(opener) is .None
+            assert std.text.contains(w.a11y.speak(panel),"Clear sample history?")
+            assert std.text.contains(w.a11y.speak(panel.child("body").child("alert-description")),"undo")
+            alert_key(mut w,mut s,.Tab)
+            assert w.focused() == accept
+            alert_key(mut w,mut s,.Space)
+            assert w.focused() == cancel && s.alert.phase() is .Busy
+            assert std.text.contains(w.a11y.speak(accept),"dimmed")
+            // Access.speak replaces every non-ASCII byte. Check the actual UTF-8 label.
+            let .Some(status) = w.a11y.node(panel.child("alert-busy")) else { assert false; return }
+            assert status.label_len.to_u64() == CLEARING.len
+            for i in 0..CLEARING.len {
+                assert w.a11y.curr.name_bytes()[status.label_at.to_u64()+i] == CLEARING.byte(i)
+            }
+            alert_key(mut w,mut s,.Tab)
+            assert w.focused() == cancel && !w.wants_frame()
+            clock.advance(mut s,mut w,100)
+            assert clock.wakeup().wait_ms(100,3000) == 2000
+            clock.advance(mut s,mut w,99+WAIT_NS)
+            assert s.alert.phase() is .Busy && !w.wants_frame()
+            clock.advance(mut s,mut w,100+WAIT_NS)
+            alert_step(mut w,s)
+            assert clock.wakeup() is .Idle && s.alert.phase() is .Failed && w.focused() == cancel
+            assert std.text.contains(w.a11y.speak(accept),"Retry")
+            let error = w.rect_of(panel.child("alert-error")) ?? ui.Rect.zero()
+            let button = w.rect_of(accept) ?? ui.Rect.zero()
+            assert error.h > 0.0 && error.bottom() < button.y && button.bottom() < 470.0
+            alert_key(mut w,mut s,.Tab)
+            alert_key(mut w,mut s,.Enter)
+            clock.advance(mut s,mut w,200+WAIT_NS)
+            clock.advance(mut s,mut w,200+2*WAIT_NS)
+            alert_step(mut w,s)
+            assert s.root.depth() == 0 && w.focused() == opener && s.decision == 4
+            assert !w.wants_frame() && clock.wakeup() is .Idle
+            alert_key(mut w,mut s,.Enter)
+            alert_key(mut w,mut s,.Tab)
+            alert_key(mut w,mut s,.Enter)
+            clock.advance(mut s,mut w,300+2*WAIT_NS)
+            alert_key(mut w,mut s,.Escape)
+            clock.advance(mut s,mut w,300+3*WAIT_NS)
+            assert s.decision == 3 && clock.wakeup() is .Idle && !w.wants_frame()
+        }
+    }
+}
+
+test "alert hosts consume repeated activation and escape but preserve traversal" {
+    let key = ui.engine.HostEvent { kind: ui.engine.EV_KEY,mods: ui.engine.MOD_REPEAT,a: 13,b: 0,t_ns: 0 }
+    for code in [13i32,32i32,27i32] {
+        assert plasma.alert_repeat(ui.engine.HostEvent { a: code,..key })
+        assert !plasma.alert_repeat(ui.engine.HostEvent { a: code,mods: 0,..key })
+    }
+    assert !plasma.alert_repeat(ui.engine.HostEvent { a: 9,..key })
+}
+
+test "alert host protects focus across outside clicks and held keys without taking editor repeats" {
+    let s = State { page: 8 }
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    alert_step(mut w,s)
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_KEY,a: 32,b: 0,mods: ui.engine.MOD_REPEAT,t_ns: 0 }
+    assert !filter_layer(mut s,mut w,ev)
+    w.input_with(mut s,.Focus(alert_opener(false)),draw,on)
+    assert filter_layer(mut s,mut w,ev)
+    assert !filter_layer(mut s,mut w,ui.engine.HostEvent { mods: 0,..ev })
+    alert_key(mut w,mut s,.Enter)
+    let cancel = w.focused()
+    for kind in [ui.engine.EV_DOWN,ui.engine.EV_MOVE,ui.engine.EV_UP] {
+        assert filter_layer(mut s,mut w,ui.engine.HostEvent { kind,a: 64,b: 960,mods: 0,t_ns: 0 })
+    }
+    assert filter_layer(mut s,mut w,ev)
+    assert w.focused() == cancel && s.root.depth() == 1 && !w.wants_frame()
+    alert_key(mut w,mut s,.Escape)
+    assert w.focused() == alert_opener(false) && s.root.depth() == 0
+}

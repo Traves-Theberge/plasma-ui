@@ -1,0 +1,48 @@
+namespace plasma
+
+/// Lower bound for standard targets, including icon-only actions and
+/// space-constrained navigation. Sizes are logical points.
+pub const MIN_TARGET: f32 = 24.0
+
+@derive(Copy)
+pub struct DensityMetrics {
+    control: f32
+    detail: f32
+    chart: f32
+    gap: f32
+    stack: f32
+    inset: f32
+    action_pad: f32
+    row_pad: f32
+    list_pad: f32
+    panel_gap: f32
+}
+
+/// Resolve from the current scope. The caller can retain this small value for
+/// one draw. Changing spacing does not change the minimum pointer target.
+@inline
+pub fn Palette.metrics(p: Palette) -> DensityMetrics {
+    let s = p.tokens.space
+    if p.density is .Compact {
+        DensityMetrics { control: MIN_TARGET, detail: 42.0, chart: 32.0,
+            gap: s.related, stack: s.tight, inset: s.related, action_pad: s.icon,
+            row_pad: s.mini, list_pad: s.tight, panel_gap: s.row }
+    } else {
+        DensityMetrics { control: 28.0, detail: 48.0, chart: 48.0,
+            gap: s.inline_gap, stack: s.stack, inset: s.inset, action_pad: s.group,
+            row_pad: s.tight, list_pad: s.row, panel_gap: s.related }
+    }
+}
+
+fn DensityMetrics.height(m: DensityMetrics, requested: f32, detail: bool = false) -> f32 {
+    if requested > 0.0 && std.f32.is_finite(requested) {
+        return std.num.max<f32>(if detail { 42.0 } else { MIN_TARGET },requested)
+    }
+    if detail { m.detail } else { m.control }
+}
+
+// Stock View.button_box has no min_w argument. Apply the same declaration
+// constraint as Box.min_w to the button just emitted. Preserve fixed widths.
+fn target_width<Msg>(mut v: ui.View<Msg>, width: ui.Sizing) {
+    if width is .Hug { v.decl.min_w[v.decl.len()-1] = MIN_TARGET }
+}

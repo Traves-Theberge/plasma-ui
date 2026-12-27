@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+echo "Private icon and notice captures in $out"
+trap 'rm -f "$out/blood"' EXIT
+lock="$HOME/.cache/blood-heavy.lock"
+flock "$lock" visual/build-blood "$out/blood" glyphs
+flock "$lock" cargo build --offline --locked --example glyphs
+flock "$lock" python3 visual/glyphs.py "$out/blood" target/debug/examples/glyphs "$out"

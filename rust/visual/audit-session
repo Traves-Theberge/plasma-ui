@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Called only by the isolated capture driver in a private session bus.
+set -euo pipefail
+unset AT_SPI_BUS_ADDRESS
+/usr/libexec/at-spi-bus-launcher --launch-immediately --a11y=1 &
+launcher=$!
+trap 'kill "${registry:-$launcher}" "$launcher" 2>/dev/null || true; wait || true' EXIT
+gdbus wait --session --timeout 5 org.a11y.Bus
+AT_SPI_BUS_ADDRESS=$(gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress | cut -d"'" -f2)
+export AT_SPI_BUS_ADDRESS
+/usr/libexec/at-spi2-registryd &
+registry=$!
+gdbus wait --address "$AT_SPI_BUS_ADDRESS" --timeout 5 org.a11y.atspi.Registry
+"$@" 2>frames &
+echo "$!" >pid
+wait "$!"

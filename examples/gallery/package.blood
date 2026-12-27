@@ -1,10 +1,18 @@
 Package {
     name: "gallery"
     version: "0.2.0"
+    ffi: .Some { value: Ffi {
+        symbols: ["gallery_load_theme", "gallery_save_theme", "gallery_portal_*"]
+        linux: Link {
+            c_sources: ["appearance_linux.c"]
+            libs: ["optional=systemd"]
+        }
+    } }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "plasma" }
+        Dep { name: "plasma.typeset", allow_ffi: true }
     ]
     entry: "gallery.main"
 }

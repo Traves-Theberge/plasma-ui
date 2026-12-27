@@ -1,0 +1,35 @@
+namespace gallery
+
+// For the Density baseline omit the new hebrew initializer. Include dispatch,
+// layout and accessibility updates, excluding native presentation.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for compact in [false,true] {
+            for vertical in [false,true] {
+                let s = State { page: KEYBOARD, compact, hebrew: .Some(true), keys: KeyboardDemo { vertical } }
+                let w = ui.Scene.new<Msg>(480.0,470.0)
+                let shell = ui.FakeShell {}
+                let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+                let start = 0u64
+                let calls = 0u64
+                let bytes = 0u64
+                for i in 0..1020u64 {
+                    if i == 20 {
+                        calls = std.perf.heap_allocs()
+                        bytes = std.perf.heap_bytes()
+                        start = std.perf.now_ns()
+                    }
+                    ui.dispatch_with(mut w,mut s,.Keys(.Direction),draw,on)
+                    if w.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle || s.keys.rtl != (i%2 == 0) { return 2 }
+                }
+                let ns = (std.perf.now_ns()-start)/1000
+                let allocs = std.perf.heap_allocs()-calls
+                let size = std.perf.heap_bytes()-bytes
+                std.sys.Stdio.eprintln("compact=${compact} vertical=${vertical} changes=1000 allocs=${allocs} bytes=${size} ns/change=${ns}")
+                if w.wants_frame() || !(w.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle) { return 3 }
+                if allocs != 0 || size != 0 { return 4 }
+            }
+        }
+    }
+    0
+}

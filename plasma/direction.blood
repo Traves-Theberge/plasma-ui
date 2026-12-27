@@ -1,0 +1,40 @@
+namespace plasma
+
+/// Set the direction of an existing layout boundary. Children inherit it.
+/// A root with .Inherit uses Blood's left-to-right default.
+pub fn direction_style<Msg>(mut v: ui.View<Msg>, direction: ui.Direction, base: ui.Style = ui.Style {}) -> ui.StyleId {
+    v.style(ui.Style { direction, ..base })
+}
+
+/// Read this inside the container. Save the result at the trigger for layers
+/// mounted elsewhere. The result is always explicit.
+pub fn reading_direction<Msg>(v: ui.View<Msg>) -> ui.Direction {
+    if v.rtl() { .RightToLeft } else { .LeftToRight }
+}
+
+/// Keep IDs and target slices in logical order, including in RTL rows.
+pub fn KeyGroup.directed(g: KeyGroup, direction: ui.Direction) -> KeyGroup {
+    KeyGroup { rtl: direction == .RightToLeft, ..g }
+}
+
+@derive(Copy)
+pub enum InlineAlign { Start, Center, End }
+
+/// Physical left coordinate for a logical alignment. All lengths are in the
+/// same coordinate space. The result can be outside a narrower anchor.
+pub fn inline_x(direction: ui.Direction, anchor: ui.Rect, width: f32, align: InlineAlign) -> f32 {
+    let spare = anchor.w-width
+    if align is .Center { return anchor.x+spare*0.5 }
+    if (align is .Start) == (direction == .RightToLeft) { anchor.x+spare } else { anchor.x }
+}
+
+/// Align a popup to its trigger within a horizontal safe area. Preserve the
+/// caller's vertical placement and shrink an oversized popup to fit.
+pub fn align_popup(direction: ui.Direction, anchor: ui.Rect, popup: ui.Rect, bounds: ui.Rect,
+    align: InlineAlign = .Start) -> ui.Rect {
+    let available = if bounds.w > 0.0 { bounds.w } else { 0.0f32 }
+    let width = if popup.w <= 0.0 { 0.0f32 } else if popup.w < available { popup.w } else { available }
+    let x = inline_x(direction,anchor,width,align)
+    let last = bounds.x+(available-width)
+    ui.Rect.new(if x < bounds.x { bounds.x } else if x > last { last } else { x },popup.y,width,popup.h)
+}

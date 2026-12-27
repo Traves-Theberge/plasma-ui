@@ -1,0 +1,119 @@
+namespace gallery.tests
+
+test "default tokens preserve standalone palettes, named themes and explicit colors" {
+    for p in [plasma.Palette {},plasma.Palette.light(),plasma.Palette.contrast(),plasma.Palette { muted: 0xabcdef }] {
+        let t = p.tokens.clone()
+        assert t.type_scale.caption == 11.0 && t.type_scale.body == 12.0 && t.type_scale.label == 13.0
+        assert t.type_scale.title == 14.0 && t.type_scale.heading == 15.0 && t.type_scale.display == 16.0
+        assert t.space.seam == 1.0 && t.space.inline_gap == 8.0 && t.space.panel == 16.0
+        assert t.corners.control == 4.0 && t.corners.panel == 5.0 && t.corners.dialog == 8.0
+        assert t.elevation.card.alpha == 0.0 && t.elevation.dialog.alpha == 0.0 && t.elevation.scrim == 0.52
+        assert t.interaction.stroke == 1.0 && t.interaction.selected_mix == 0.12
+        assert t.interaction.hover_mix == 0.06 && t.interaction.notice_mix == 0.07
+        assert p.disabled_ink() == p.muted
+    }
+}
+
+test "nested token scopes keep sibling colors, density and parent overrides intact" {
+    for mode in [plasma.ThemeMode.Light,.Dark,.HighContrast,.System] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let p = plasma.Theme { mode, density, accent: .Mint }.palette(plasma.SystemAppearance { scheme: .Light })
+            let base = p.with_tokens(plasma.Tokens { type_scale: plasma.TypeScale { body: 13.0 } })
+            let t = base.tokens.clone()
+            t.corners.control = 7.0
+            t.space.inline_gap = 11.0
+            t.elevation.card = plasma.Shadow { blur: 8.0, dy: 3.0, alpha: 0.25 }
+            t.interaction.disabled_text = .Some(p.text)
+            let child = base.with_tokens(t)
+            let sibling = base.with_tokens(base.tokens)
+            assert child.tokens.type_scale.body == 13.0 && sibling.tokens.type_scale.body == 13.0
+            assert child.accent == p.accent && child.focus == p.focus && child.background == p.background
+            assert child.density == density && child.tokens.space.inline_gap == 11.0
+            assert child.tokens.corners.control == 7.0 && child.disabled_ink() == p.text
+            assert sibling.tokens.corners.control == 4.0 && sibling.disabled_ink() == p.muted
+            assert sibling.tokens.space.inline_gap == 8.0 && base.tokens.elevation.card.alpha == 0.0
+            assert p.tokens.type_scale.body == 12.0
+            let style = child.tokens.elevation.card.apply(ui.Style { radius: 4.0, blocks_input: true })
+            assert style.radius == 4.0 && style.blocks_input
+            assert style.shadow_blur == 8.0 && style.shadow_dy == 3.0 && style.shadow_alpha == 0.25
+        }
+    }
+}
+
+priv fn sample_style(w: ui.Scene<gallery.Msg>, id: ui.Id) -> ui.Style {
+    for i in 0..w.slab.v.decl.len() {
+        if w.slab.v.decl.id[i] == id { return w.slab.v.decl.style_of(i) }
+    }
+    assert false
+    ui.Style {}
+}
+
+test "token controls inherit and change the painted style without moving their sibling or stealing focus" {
+    let pane = ui.key("shell").child("root").child("workspace").child("pane")
+    let opener = plasma.toggle_id(pane.child("header").child("tokens"))
+    let root = pane.child("body0").child("tokens")
+    let group = root.child("style").child("preset")
+    let sample = root.child("samples").child("sample")
+    for mode in 0..3u64 {
+        for compact in [true,false] {
+            for width in [480.0f32,820.0] {
+                let s = gallery.State { theme: mode, compact, accent: 2 }
+                let before = s.preferences()
+                let w = ui.Scene.new<gallery.Msg>(width,470.0)
+                let sh = ui.FakeShell {}
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+                w.input_with(mut s,.Focus(opener),gallery.draw,gallery.on)
+                w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+                assert s.tokens.open && w.a11y.speak(opener) == "Theme tokens, button, checked"
+                w.input_with(mut s,.Focus(plasma.segment_id(group,2)),gallery.draw,gallery.on)
+                for preset in 0..3u64 {
+                    w.input_with(mut s,.Key { key: .Right },gallery.draw,gallery.on)
+                    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+                    let id = plasma.segment_id(group,preset)
+                    assert s.tokens.preset == preset && w.focused() == id && w.focus_visible()
+                    assert w.a11y.node(id) is .Some(n) && (n.flags & ui.SELECTED) != 0
+                    for i in 0..2u64 {
+                        let card = sample.index(i)
+                        let strip = card.child("strip")
+                        let mute = plasma.toggle_id(strip.child("mute"))
+                        let solo = plasma.toggle_id(strip.child("solo"))
+                        let arm = plasma.toggle_id(strip.child("arm"))
+                        let clear = strip.child("clear")
+                        let t = if i == 0 { s.palette().tokens } else { s.tokens.palette(s.palette()).tokens }
+                        let first = w.rect_of(mute) ?? ui.Rect.zero()
+                        let second = w.rect_of(solo) ?? ui.Rect.zero()
+                        let last = w.rect_of(clear) ?? ui.Rect.zero()
+                        let disabled = w.rect_of(arm) ?? ui.Rect.zero()
+                        assert first.w > 0.0 && (second.x-first.right()-t.space.inline_gap).abs() < 0.1
+                        assert disabled.right() <= last.x && last.right() <= width && last.bottom() <= 448.0
+                        assert w.control(arm) is .None
+                        assert w.a11y.node(arm) is .Some(n) && (n.flags & ui.DISABLED) != 0
+                        let style = sample_style(w,clear)
+                        assert style.font.size_pt == t.type_scale.body
+                        assert style.radius == t.corners.control && style.border_w == t.interaction.stroke
+                        assert sample_style(w,mute).radius == t.corners.control
+                        let panel = sample_style(w,card)
+                        assert panel.radius == t.corners.panel && panel.shadow_alpha == t.elevation.card.alpha
+                    }
+                    let code = w.rect_of(root.child("code").child("scope")) ?? ui.Rect.zero()
+                    assert code.w > 0.0 && code.bottom() <= 448.0 && code.right() <= width
+                    assert !w.wants_frame() && w.next_deadline_ns() is .None
+                    assert w.step_with(s,mut sh,ui.OutlineText {},gallery.draw) is .Idle
+                }
+                w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+                assert w.focused() == plasma.toggle_id(sample.index(0).child("strip").child("mute"))
+                w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+                assert !s.tokens.mute[0] && s.tokens.mute[1]
+                s.update(.SampleSolo(1))
+                assert s.tokens.solo[1] && !s.tokens.solo[0]
+                s.update(.SampleClear(1))
+                assert !s.tokens.mute[1] && !s.tokens.solo[1]
+                s.update(.Reset)
+                assert s.tokens.open && s.tokens.preset == 0 && before == s.preferences()
+                s.update(.Page(1))
+                assert !s.tokens.open
+            }
+        }
+    }
+}

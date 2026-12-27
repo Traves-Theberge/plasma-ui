@@ -1,0 +1,25 @@
+namespace drag
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let window = ui.Window.open(520.0,360.0,"Plasma UI · Drag",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let _ = window.set_min_size(520.0,360.0)
+        let scene = ui.Scene.new<BoardMsg>(520.0,360.0)
+        let board = Board {}
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        let schedule = plasma.WindowSchedule.new()
+        loop {
+            let _ = schedule.begin(mut scene)
+            let kind = scene.step_host_with(board,mut window,board_draw)
+            let active = scene.wants_frame()
+            let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active }
+            if schedule.take_present(frame) {
+                let _ = window.present(mut scene,kind,active)
+            }
+            if !window.poll_inputs_with(2000,mut events,mut scene,mut board,ui.OutlineText {},board_draw,board_on) { break }
+        }
+    }
+    0
+}

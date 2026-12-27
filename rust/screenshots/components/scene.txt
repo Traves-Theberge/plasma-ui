@@ -1,0 +1,29 @@
+records-dark settling redraws over 2s 1
+records-dark idle 2s CPU seconds 0.03 redraws 0
+records-dark [('ListBoxOption', 'Record 09995'), ('ListBoxOption', 'Record 09996'), ('ListBoxOption', 'Record 09997'), ('ListBoxOption', 'Record 09998'), ('ListBoxOption', 'Record 09999'), ('ListBoxOption', 'Record 10000'), ('ListBox', 'Records'), ('Button', 'Short list'), ('Window', 'Plasma UI — Rust gallery')]
+records-dark frames 19 construction allocations [21, 23] max row labels since preceding render 8
+records-light [('ListBoxOption', 'Record 09995'), ('ListBoxOption', 'Record 09996'), ('ListBoxOption', 'Record 09997'), ('ListBoxOption', 'Record 09998'), ('ListBoxOption', 'Record 09999'), ('ListBoxOption', 'Record 10000'), ('ListBox', 'Records'), ('Button', 'Short list'), ('Window', 'Plasma UI — Rust gallery')]
+records-light frames 19 construction allocations [21, 23] max row labels since preceding render 8
+records-contrast [('ListBoxOption', 'Record 09995'), ('ListBoxOption', 'Record 09996'), ('ListBoxOption', 'Record 09997'), ('ListBoxOption', 'Record 09998'), ('ListBoxOption', 'Record 09999'), ('ListBoxOption', 'Record 10000'), ('ListBox', 'Records'), ('Button', 'Short list'), ('Window', 'Plasma UI — Rust gallery')]
+records-contrast frames 19 construction allocations [21, 23] max row labels since preceding render 8
+records-compact-dark [('ListBoxOption', 'Record 09995'), ('ListBoxOption', 'Record 09996'), ('ListBoxOption', 'Record 09997'), ('ListBoxOption', 'Record 09998'), ('ListBoxOption', 'Record 09999'), ('ListBoxOption', 'Record 10000'), ('ListBox', 'Records'), ('Button', 'Short list'), ('Window', 'Plasma UI — Rust gallery')]
+records-compact-dark frames 19 construction allocations [21, 23] max row labels since preceding render 8
+records-compact-light [('ListBoxOption', 'Record 09995'), ('ListBoxOption', 'Record 09996'), ('ListBoxOption', 'Record 09997'), ('ListBoxOption', 'Record 09998'), ('ListBoxOption', 'Record 09999'), ('ListBoxOption', 'Record 10000'), ('ListBox', 'Records'), ('Button', 'Short list'), ('Window', 'Plasma UI — Rust gallery')]
+records-compact-light frames 19 construction allocations [21, 23] max row labels since preceding render 8
+records-compact-contrast [('ListBoxOption', 'Record 09995'), ('ListBoxOption', 'Record 09996'), ('ListBoxOption', 'Record 09997'), ('ListBoxOption', 'Record 09998'), ('ListBoxOption', 'Record 09999'), ('ListBoxOption', 'Record 10000'), ('ListBox', 'Records'), ('Button', 'Short list'), ('Window', 'Plasma UI — Rust gallery')]
+records-compact-contrast frames 19 construction allocations [21, 23] max row labels since preceding render 8
+slots-dark settling redraws over 2s 0
+slots-dark idle 2s CPU seconds 0.03 redraws 0
+slots-dark [('Button', 'Add two'), ('Splitter', None), ('Button', 'Disabled'), ('Splitter', None), ('TextRun', None), ('TextInput', 'Source'), ('Button', 'Replace editor'), ('Button', 'Rebind'), ('Window', 'Plasma UI — Rust gallery')]
+slots-dark frames 14 construction allocations [31, 33] max row labels since preceding render 0
+slots-light [('Button', 'Add two'), ('Splitter', None), ('Button', 'Disabled'), ('Splitter', None), ('TextRun', None), ('TextInput', 'Source'), ('Button', 'Replace editor'), ('Button', 'Rebind'), ('Window', 'Plasma UI — Rust gallery')]
+slots-light frames 14 construction allocations [31, 33] max row labels since preceding render 0
+slots-contrast [('Button', 'Add two'), ('Splitter', None), ('Button', 'Disabled'), ('Splitter', None), ('TextRun', None), ('TextInput', 'Source'), ('Button', 'Replace editor'), ('Button', 'Rebind'), ('Window', 'Plasma UI — Rust gallery')]
+slots-contrast frames 14 construction allocations [31, 33] max row labels since preceding render 0
+slots-compact-dark [('Button', 'Add two'), ('Splitter', None), ('Button', 'Disabled'), ('Splitter', None), ('TextRun', None), ('TextInput', 'Source'), ('Button', 'Replace editor'), ('Button', 'Rebind'), ('Window', 'Plasma UI — Rust gallery')]
+slots-compact-dark frames 14 construction allocations [31, 33] max row labels since preceding render 0
+slots-compact-light [('Button', 'Add two'), ('Splitter', None), ('Button', 'Disabled'), ('Splitter', None), ('TextRun', None), ('TextInput', 'Source'), ('Button', 'Replace editor'), ('Button', 'Rebind'), ('Window', 'Plasma UI — Rust gallery')]
+slots-compact-light frames 14 construction allocations [31, 33] max row labels since preceding render 0
+slots-compact-contrast [('Button', 'Add two'), ('Splitter', None), ('Button', 'Disabled'), ('Splitter', None), ('TextRun', None), ('TextInput', 'Source'), ('Button', 'Replace editor'), ('Button', 'Rebind'), ('Window', 'Plasma UI — Rust gallery')]
+slots-compact-contrast frames 14 construction allocations [31, 33] max row labels since preceding render 0
+Slot and virtual list scene, input and theme checks passed

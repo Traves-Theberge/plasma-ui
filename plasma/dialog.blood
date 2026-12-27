@@ -1,0 +1,109 @@
+namespace plasma
+
+/// Controlled modal. Mount at the window root after its trigger. Give the
+/// panel a short, visible name and reserve the body for scrollable content.
+pub struct Dialog {
+    title: str
+    description: str = ""
+    width: f32 = 368.0
+    max_height: f32 = 0.0
+    outside: bool = true
+    escape: bool = true
+}
+
+pub fn dialog_body(owner: ui.Id) -> ui.Id { owner.child("panel").child("body") }
+
+priv fn dialog_limit(preferred: f32, fallback: f32, available: f32, minimum: f32) -> f32 {
+    let size = if preferred > 0.0 && std.f32.is_finite(preferred) { preferred } else { fallback }
+    std.num.min<f32>(std.num.max<f32>(1.0,available),std.num.max<f32>(minimum,size))
+}
+
+/// Keep the stack's lifetime token intact. The current policy decides which
+/// implicit requests the host can accept, even if it changed since drawing.
+pub fn Dialog.dismiss<Msg>(d: Dialog, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    request: DismissRequest, parent: [FocusTarget]) -> bool {
+    if root.depth() == 0 || (request.reason is .Outside && !d.outside) ||
+        (request.reason is .Escape && !d.escape) { return false }
+    root.dismiss_layer(mut cmds,request,parent)
+}
+
+pub fn Dialog.render<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal: Portal, key: str,
+    p: Palette, words: Labels, send: |DismissRequest| -> Msg, body: |mut ui.View<Msg>| -> ()) -> bool {
+    if d.title.len == 0 || !portal.accepts_panel(v,root,key,true) { return false }
+    let layer = DismissableLayer.modal(portal.owner)
+    let margin = 2.0*p.tokens.space.group
+    let width = dialog_limit(d.width,368.0,v.width()-margin,216.0)
+    let height = dialog_limit(d.max_height,v.height()-margin,v.height()-margin,144.0)
+    let (scrim,panel) = open_focus_layer(mut v,key,d.title,p,send(layer.request(.Escape)),width,height)
+    defer v.end(move scrim)
+    defer v.end(move panel)
+    words.focus_header(mut v,d.title,p,send(layer.request(.Close)))
+    if d.description.len != 0 {
+        let hint = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+        v.text_box("dialog-description",d.description,.Fill,.Hug,hint)
+    }
+    let viewport = v.open_scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap, pad: ui.Insets.all(3.0) })
+    defer v.end(move viewport)
+    body(mut v)
+    true
+}
+
+// Blood lays children out in unscrolled coordinates, then clips the displayed
+// hit list. Consult the full layout so Tab can reach a fully clipped action.
+priv fn dialog_scroll<Msg>(mut scene: ui.Scene<Msg>, owner: FocusScope, target: ui.Id, pages: f32) -> bool {
+    let viewport = dialog_body(owner.id())
+    let .Some(node) = scene.slab.v.decl.find(viewport) else { return false }
+    let i = node.to_u64()
+    if !(scene.slab.v.decl.kind[i] is .Scroll) { return false }
+    let frame = scene.slab.laid.target[i]
+    let h = ui.engine.scroll_viewport_h(scene.slab.v.decl,i,frame)
+    let limit = ui.nonneg_f32(ui.engine.content_h_laid(scene.slab.v.decl,i,scene.slab.laid.target)-h)
+    let at = scene.eph.scroll_at(viewport,scene.now_ns).x
+    let to = at + pages*h
+    if target == focus_close_id(owner.id()) { to = 0.0 }
+    else if !target.is_none() {
+        let .Some(index) = scene.slab.v.decl.find(target) else { return false }
+        if !contains_focus(scene,viewport,[],index) { return false }
+        let field = scene.slab.laid.target[index.to_u64()]
+        let pad = std.num.min<f32>(3.0,0.5*ui.nonneg_f32(h-field.h))
+        let top = field.y-frame.y-0.5*ui.nonneg_f32(frame.h-h)
+        if top-pad < at || field.h >= h { to = top-pad }
+        else if top+field.h+pad > at+h { to = top+field.h+pad-h }
+    }
+    if to == at || !scene.eph.scroll_by(viewport,to-at,limit,scene.now_ns) { return false }
+    scene.invalidate()
+    true
+}
+
+/// Call once on an initial focus or a resize, never on every paint. A wheel
+/// scroll must be able to move away from a focused control.
+pub fn dialog_reveal<Msg>(mut scene: ui.Scene<Msg>, root: RootView, owner: FocusScope) -> bool {
+    let id = scene.focused()
+    root.depth() != 0 && root.owns(owner) && !id.is_none() &&
+        dialog_scroll(mut scene,owner,id,0.0)
+}
+
+pub fn dialog_page<Msg>(mut scene: ui.Scene<Msg>, root: RootView, owner: FocusScope, up: bool) -> bool {
+    root.depth() != 0 && root.owns(owner) && dialog_scroll(mut scene,owner,ui.Id.none(),if up { -1.0 } else { 1.0 })
+}
+
+/// Supply the complete action order including Close. Post the returned ID
+/// with cmds.focus in the same event, before handing Tab to native routing.
+pub fn dialog_tab<Msg>(mut scene: ui.Scene<Msg>, root: RootView, owner: FocusScope,
+    order: [FocusTarget], reverse: bool) -> Option<ui.Id> {
+    if root.depth() == 0 || !root.owns(owner) || order.len == 0 { return .None }
+    let viewport = dialog_body(owner.id())
+    if scene.slab.v.decl.find(viewport) is .None { return .None }
+    let index = focus_position(order,scene.focused())
+    if index == order.len { index = if reverse { 0 } else { order.len-1 } }
+    for _ in 0..order.len {
+        index = (index + (if reverse { order.len-1 } else { 1u64 })) % order.len
+        let t = order[index]
+        if t.disabled || t.id.is_none() { continue }
+        let .Some(i) = scene.slab.v.decl.find(t.id) else { continue }
+        if t.id != focus_close_id(owner.id()) && !contains_focus(scene,viewport,[],i) { continue }
+        let _ = dialog_scroll(mut scene,owner,t.id,0.0)
+        return .Some(t.id)
+    }
+    .None
+}

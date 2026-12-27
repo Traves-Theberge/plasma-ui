@@ -1,0 +1,190 @@
+namespace gallery.tests
+
+test "empty and multi-root slots cannot change a sibling or steal an event" {
+    let v = ui.View.new<u64>(16,260.0,140.0)
+    v.button("previous","Previous",1)
+    let empty = plasma.slot(mut v,"Wrong",true) { mut _v => () }
+    assert empty.state is .Empty && empty.id.is_none()
+    assert !empty.on_click(mut v,2)
+    let many = plasma.slot(mut v,"Wrong",true) { mut v =>
+        v.button("first","First",3)
+        v.button("second","Second",4)
+    }
+    assert many.state is .Multiple && many.id.is_none()
+    assert !many.on_key(mut v,.Delete,ui.Mods {},5)
+    assert !many.map_click(mut v) { msg => msg+1 }
+    assert v.node_count() == 3 && v.decl.marks.len() == 0 && v.decl.keys.len() == 0
+    assert v.msgs.len() == 3 && v.msgs[0] == 1 && v.msgs[2] == 4
+}
+
+test "slot returns a populated row identity, keeps descendant data and rejects late attachment" {
+    let v = ui.View.new<u64>(16,260.0,140.0)
+    let item = plasma.slot(mut v,"Archive",false) { mut v =>
+        v.row("folder",ui.Box {}) { mut v =>
+            v.text("title","Saved",ui.StyleId.none())
+            v.describe(ui.SELECTED,"Child")
+        }
+    }
+    let id = ui.key("folder")
+    assert item.state is .Attached && item.id == id && v.last_id() == id.child("title")
+    assert v.node_count() == 2 && v.decl.marks.len() == 2
+    assert v.decl.marks[0].node == 0 && v.decl.marks[1].node == 1
+    assert item.on_click(mut v,7) && !item.on_click(mut v,8)
+    assert item.on_key(mut v,.Home,ui.Mods {},9)
+    assert v.decl.msg[0] is .Some(0) && v.decl.msg[1] is .None
+    assert v.decl.keys[0].owner == id
+    v.button("next","Next",10)
+    assert !item.on_key(mut v,.End,ui.Mods {},11)
+    assert !item.map_click(mut v) { msg => msg+100 }
+    assert v.msgs.len() == 3 && v.msgs[2] == 10
+}
+
+priv fn slot_draw(s: u64, mut v: ui.View<u64>) {
+    v.col("panel",ui.Box {}) { mut v =>
+        let a = plasma.slot(mut v,"Parent",false) { mut v =>
+            v.button("act","Apply",1)
+            v.describe(ui.SELECTED,"Child")
+            v.on_key(.Delete,ui.Mods {},2)
+        }
+        assert a.id == v.scope_id().child("act") && !a.disabled
+        assert !a.on_click(mut v,9)
+        assert !a.on_key(mut v,.Enter,ui.Mods {},9)
+        assert !a.on_key(mut v,.Space,ui.Mods {},9)
+        assert !a.on_key(mut v,.Tab,ui.Mods { shift: true },9)
+        assert !a.on_key(mut v,.Delete,ui.Mods {},9)
+        assert a.on_key(mut v,.Delete,ui.Mods { shift: true },3)
+        let combined = a.map_click(mut v) { child => child+3 }
+        assert combined
+        let b = plasma.slot(mut v,"Locked",true) { mut v =>
+            v.button("locked","Lock",9)
+            v.describe_switch(true)
+            v.on_key(.Delete,ui.Mods {},9)
+        }
+        assert b.disabled && !b.on_key(mut v,.End,ui.Mods {},9)
+        let c = plasma.slot(mut v,"Reason",false) { mut v =>
+            v.button("child","Disabled",9)
+            v.describe(ui.DISABLED,"")
+        }
+        assert c.disabled && !c.on_click(mut v,9)
+        let d = plasma.slot(mut v,"Available",false) { mut v =>
+            v.row("row",ui.Box { h: .Fixed(30.0) }) { mut v =>
+                v.text("title","Folders",ui.StyleId.none())
+            }
+        }
+        assert d.on_click(mut v,5)
+        v.button("end","End",6)
+    }
+}
+
+priv fn slot_record(mut s: u64, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s = s*10+msg
+    move cmds
+}
+
+test "slot keeps the child key, composes a single activation and adds no focus stop" {
+    let s = 0u64
+    let w = ui.Scene.new<u64>(260.0,220.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},slot_draw)
+    let panel = ui.key("panel")
+    let act = panel.child("act")
+    let row = panel.child("row")
+    assert w.a11y.speak(act) == "Apply, button, Child, selected"
+    assert w.slab.v.decl.keys.len() == 3
+    w.input_with(mut s,.Focus(act),slot_draw,slot_record)
+    w.input_with(mut s,.Key { key: .Delete },slot_draw,slot_record)
+    w.input_with(mut s,.Key { key: .Delete, mods: ui.Mods { shift: true } },slot_draw,slot_record)
+    w.input_with(mut s,.Key { key: .Enter },slot_draw,slot_record)
+    w.input_with(mut s,.Key { key: .Space },slot_draw,slot_record)
+    w.input_with(mut s,.Activate { id: act },slot_draw,slot_record)
+    assert s == 23444
+    w.input_with(mut s,.Key { key: .Tab },slot_draw,slot_record)
+    assert w.focused() == row && w.focus_visible()
+    w.input_with(mut s,.Key { key: .Enter },slot_draw,slot_record)
+    w.input_with(mut s,.Key { key: .Tab },slot_draw,slot_record)
+    assert w.focused() == panel.child("end") && s == 234445
+    w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },slot_draw,slot_record)
+    assert w.focused() == row
+}
+
+test "a disabled parent or child blocks input while preserving accessible values and roles" {
+    let s = 0u64
+    let w = ui.Scene.new<u64>(260.0,220.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},slot_draw)
+    let panel = ui.key("panel")
+    let locked = panel.child("locked")
+    let child = panel.child("child")
+    assert std.text.contains(w.a11y.speak(locked),"switch")
+    assert std.text.contains(w.a11y.speak(locked),"checked")
+    assert std.text.contains(w.a11y.speak(locked),"Locked")
+    assert std.text.contains(w.a11y.speak(child),"Reason")
+    for id in [locked,child] {
+        assert w.control(id) is .None && std.text.contains(w.a11y.speak(id),"dimmed")
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && r.h > 0.0
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },slot_draw,slot_record)
+        w.input_with(mut s,.Up { x,y },slot_draw,slot_record)
+        w.input_with(mut s,.Activate { id },slot_draw,slot_record)
+        assert s == 0 && w.focused() != id
+    }
+    let row = w.rect_of(panel.child("row")) ?? ui.Rect.zero()
+    let x = row.x+5.0
+    let y = row.y+8.0
+    w.input_with(mut s,.Down { x,y },slot_draw,slot_record)
+    w.input_with(mut s,.Up { x,y },slot_draw,slot_record)
+    assert s == 5 && w.focused() == panel.child("row")
+}
+
+priv fn slot_field_draw(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let style = plasma.field_style(mut v,s.palette())
+    let editor = plasma.slot(mut v,"Parent",false) { mut v =>
+        v.field("draft","Draft",s.value,ui.FieldSpec { style },{ move text => .Edit(move text) })
+    }
+    assert editor.id == ui.key("draft") && !editor.on_click(mut v,.Click)
+    assert !editor.on_key(mut v,.Delete,ui.Mods {},.Click)
+    assert !editor.on_key(mut v,.Char { ch: 'a' },ui.Mods { ctrl: true },.Click)
+    assert editor.on_key(mut v,.F { n: 8 },ui.Mods {},.Click)
+}
+
+test "a slotted field keeps editing keys and its real value even when empty" {
+    let s = gallery.State { value: "" }
+    let w = ui.Scene.new<gallery.Msg>(260.0,80.0)
+    let sh = ui.FakeShell {}
+    let id = ui.key("draft")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},slot_field_draw)
+    assert w.a11y.speak(id) == "Draft, text field"
+    w.input_with(mut s,.Focus(id),slot_field_draw,gallery.on)
+    w.input_with(mut s,.Commit { text: "Café" },slot_field_draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},slot_field_draw)
+    // Access.speak is an ASCII debug formatter. Read the committed UTF-8.
+    assert s.value == "Café"
+    let .Some(node) = w.a11y.node(id) else { assert false; return }
+    let bytes = w.a11y.curr.name_bytes()
+    let pos = node.value_at.to_u64()
+    assert (std.text.from_utf8_slice(bytes[pos..pos+node.value_len.to_u64()]) ?? "") == "Café"
+    w.input_with(mut s,.Key { key: .Home },slot_field_draw,gallery.on)
+    w.input_with(mut s,.Key { key: .Delete },slot_field_draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},slot_field_draw)
+    assert s.value == "afé" && w.focused() == id
+}
+
+test "nested slots keep the innermost value and combine actions in declaration order" {
+    let v = ui.View.new<u64>(16,260.0,100.0)
+    let outer = plasma.slot(mut v,"Outer",false) { mut v =>
+        let inner = plasma.slot(mut v,"Inner",false) { mut v =>
+            v.button("go","Open",1)
+        }
+        assert inner.id == ui.key("go") && inner.on_key(mut v,.Home,ui.Mods {},8)
+        let ok = inner.map_click(mut v) { msg => msg*10+2 }
+        assert ok
+    }
+    assert outer.id == ui.key("go") && !outer.on_key(mut v,.Home,ui.Mods {},9)
+    let ok = outer.map_click(mut v) { msg => msg*10+3 }
+    assert ok && v.msgs.len() == 2 && v.msgs[0] == 123 && v.msgs[1] == 8
+    assert v.node_count() == 1 && v.decl.marks.len() == 1
+    let mark = v.decl.marks[0]
+    assert mark.value_len == 5 && v.decl.bytes[mark.value_at.to_u64()] == 73u8
+}

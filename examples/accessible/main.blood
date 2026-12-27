@@ -1,0 +1,49 @@
+namespace accessible
+
+pub fn main() -> u8 {
+    provide { plasma.typeset.Host, gallery.AppearanceHost, ui.WindowHost, plasma.atspi.Host } {
+        let state = gallery.State {}
+        let appearance = gallery.Appearance.load(mut state)
+        let window = ui.Window.open(820.0,486.0,"Plasma UI",state.chrome(),ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        state.ui_scale = window.ui_scale()
+        defer state.typography.close(mut window)
+        defer appearance.close()
+        let bridge = plasma.atspi.Bridge.open(window,"Plasma UI","Plasma UI")
+        defer bridge.close()
+        let _ = window.set_min_size(480.0,470.0)
+        let scene = ui.Scene.new<gallery.Msg>(820.0,486.0)
+        defer state.root.close()
+        let timer = gallery.DemoClock {}
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        let schedule = plasma.WindowSchedule.new()
+        loop {
+            bridge.pump()
+            if gallery.prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
+                let kind = scene.step_host_with(state,mut window,gallery.draw)
+                let next = scene.wants_frame()
+                let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active: next }
+                if schedule.take_present(frame) {
+                    let _ = window.present(mut scene,kind,next)
+                }
+                bridge.publish(window,scene,!(kind is .Idle))
+                if !(kind is .Idle) {
+                    let (priority,message) = state.feedback()
+                    let owner = state.root.current()
+                    let event = state.root.notify(owner,priority,message)
+                    if !(event is .Silent) { let _ = bridge.announce(window,message,event is .Polite) }
+                }
+            }
+            let after = std.perf.now_ns()
+            let wait = bridge.wait_ms(gallery.poll_delay(state,appearance,timer,schedule,after))
+            let n = window.poll_window(wait,mut events,mut scene,ui.OutlineText {})
+            for i in 0..n {
+                bridge.observe(events[i])
+                if gallery.filter_layer(mut state,mut scene,events[i]) { continue }
+                if !window.route_event_with(events[i],mut scene,mut state,gallery.draw,gallery.on) { return 0 }
+                gallery.settle_focus(mut state,mut scene)
+            }
+        }
+    }
+}

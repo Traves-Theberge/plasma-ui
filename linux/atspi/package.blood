@@ -1,0 +1,14 @@
+Package {
+    name: "plasma.atspi"
+    version: "0.2.0"
+    ffi: .Some { value: Ffi {
+        symbols: ["plasma_atspi_*"]
+        linux: Link {
+            c_sources: ["host.c"]
+            libs: ["atk-bridge-2.0", "atk-1.0", "gio-2.0", "gobject-2.0", "glib-2.0", "m"]
+        }
+    } }
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

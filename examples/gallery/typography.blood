@@ -1,0 +1,88 @@
+namespace gallery
+
+const LAUNCH: str = "Launch 🚀"
+const MIXED: str = "קיצורים · Shortcuts"
+const PARAGRAPH: str = "Studio notes for Café — 👩‍💻 Edit the session, check the mix and save a copy. The original text stays available to screen readers, even when the preview is cut short."
+
+pub struct Typography {
+    open: bool = false
+    index: u64 = 0
+    two: bool = true
+    scratch: plasma.typeset.Scratch = plasma.typeset.Scratch.new()
+    launch: plasma.typeset.Label = plasma.typeset.Label.new()
+    mixed: plasma.typeset.Label = plasma.typeset.Label.new()
+    paragraph: plasma.typeset.Label = plasma.typeset.Label.new()
+    failed: bool = false
+}
+
+pub fn Typography.close(mut t: Typography, mut window: ui.Window) needs { ui.WindowHost } {
+    let _ = t.launch.close(mut window)
+    let _ = t.mixed.close(mut window)
+    let _ = t.paragraph.close(mut window)
+    t.scratch = plasma.typeset.Scratch.new()
+    t.failed = false
+}
+
+priv fn succeeded(result: plasma.typeset.Status) -> bool { result is .Updated || result is .Unchanged }
+
+// Prepare before the committed frame. Input probes must never upload or retire a texture.
+pub fn State.prepare_text(mut s: State, mut window: ui.Window, scene: ui.Scene<Msg>) -> bool
+    needs { ui.WindowHost, plasma.typeset.Host } {
+    if !s.typography.open {
+        if s.typography.launch.metrics() is .Some || s.typography.failed { s.typography.close(mut window) }
+        return false
+    }
+    let p = s.palette()
+    let width = workspace_layout(scene.slab.v.vw,s.ui_scale,p).body.width()
+    s.typography.prepare(mut window,width,scene.eph.pixel_scale,p)
+}
+
+fn Typography.prepare(mut t: Typography, mut window: ui.Window, width: f32, scale: f32, p: plasma.Palette) -> bool
+    needs { ui.WindowHost, plasma.typeset.Host } {
+    let factor = 1.0f32 + 0.25*t.index.to_f32()
+    let large = plasma.typeset.Spec { width, size: 20.0*factor, scale, color: p.text }
+    let body = plasma.typeset.Spec { width, size: 14.0*factor, scale, lines: if t.two { 2 } else { 1 }, color: p.text }
+    let a = t.launch.prepare(mut t.scratch,mut window,LAUNCH,large)
+    let b = t.mixed.prepare(mut t.scratch,mut window,MIXED,large)
+    let c = t.paragraph.prepare(mut t.scratch,mut window,PARAGRAPH,body)
+    let old = t.failed
+    t.failed = !succeeded(a) || !succeeded(b) || !succeeded(c)
+    old != t.failed || a is .Updated || b is .Updated || c is .Updated
+}
+
+priv fn specimen(mut v: ui.View<Msg>, key: str, name: str, label: plasma.typeset.Label,
+        p: plasma.Palette) {
+    let detail = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let meta = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MONO,p.accent)
+    v.col(key,ui.Box { gap: p.tokens.space.tight }) { mut v =>
+        v.row("info",ui.Box { align: .Center }) { mut v =>
+            v.text("title",name,detail)
+            v.space()
+            if label.metrics() is .Some(m) {
+                let w = m.width.to_u64()
+                let h = m.height.to_u64()
+                if m.missing > 0 { v.text("size","${m.missing} missing",meta) }
+                else { v.text("size","${w} × ${h} pt",meta) }
+            }
+        }
+        let _ = label.draw(mut v,"text")
+    }
+}
+
+fn typography_example(t: Typography, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let m = p.metrics()
+    v.col("type",ui.Box { gap: m.gap, pad: ui.Insets.xy(0.0,m.gap) }) { mut v =>
+        v.row("tools",ui.Box { align: .Center, gap: m.gap }) { mut v =>
+            plasma.segments(mut v,"size",["100%","125%","150%"],t.index,p,{ i => .TextSize(i) })
+            v.space()
+            plasma.toggle(mut v,"wrap","Two lines",plasma.ToggleSpec { pressed: t.two },p,.TextWrap)
+        }
+        if t.failed {
+            plasma.notice(mut v,"error","Text unavailable","The label did not fit or the upload failed.",.Warning,p)
+        } else {
+            specimen(mut v,"fallback","Font fallback",t.launch,p)
+            specimen(mut v,"mixed","Mixed direction",t.mixed,p)
+            specimen(mut v,"paragraph","Line limit",t.paragraph,p)
+        }
+    }
+}

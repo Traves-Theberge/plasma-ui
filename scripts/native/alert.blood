@@ -1,0 +1,61 @@
+namespace gallery
+
+priv fn press(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, key: ui.KeyIn) {
+    w.input_with(mut s,.Key { key },draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+priv fn cycle_alert(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, clear: bool) -> bool {
+    let opener = alert_opener(clear)
+    let cancel = plasma.confirmation_cancel_id(ui.key("shell").child("review"))
+    press(mut w,mut s,mut sh,.Enter)
+    if w.focused() != cancel || s.root.depth() != 1 { return false }
+    press(mut w,mut s,mut sh,.Tab)
+    press(mut w,mut s,mut sh,.Space)
+    if clear {
+        let clock = AlertClock {}
+        for i in 0..2u64 {
+            if w.focused() != cancel || !(s.alert.phase() is .Busy) || w.wants_frame() { return false }
+            let now = 1+i*WAIT_NS
+            clock.advance(mut s,mut w,now)
+            clock.advance(mut s,mut w,now+WAIT_NS)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            if i == 0 {
+                if !(s.alert.phase() is .Failed) || w.focused() != cancel { return false }
+                press(mut w,mut s,mut sh,.Tab)
+                press(mut w,mut s,mut sh,.Enter)
+            }
+        }
+    }
+    s.root.depth() == 0 && w.focused() == opener && !w.wants_frame() && s.decision == (if clear { 4u64 } else { 2u64 })
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for compact in [false,true] {
+            for clear in [false,true] {
+                let w = ui.Scene.new<Msg>(820.0,486.0)
+                let s = State { page: 8,theme: if compact { 1 } else { 0 },compact }
+                let sh = ui.FakeShell {}
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+                w.input_with(mut s,.Focus(alert_opener(clear)),draw,on)
+                for _ in 0..20u64 { if !cycle_alert(mut w,mut s,mut sh,clear) { return 1 } }
+                let theme = if compact { "light" } else { "dark" }
+                let path = if clear { "retry" } else { "ordinary" }
+                let count = 1000u64
+                for trial in 1..6u64 {
+                    let allocated = std.perf.heap_allocs()
+                    let bytes = std.perf.heap_bytes()
+                    let start = std.perf.now_ns()
+                    for _ in 0..count { if !cycle_alert(mut w,mut s,mut sh,clear) { return 2 } }
+                    let time = (std.perf.now_ns()-start)/count
+                    let calls = std.perf.heap_allocs()-allocated
+                    let size = std.perf.heap_bytes()-bytes
+                    std.sys.Stdio.eprintln("${trial},${theme},${path},${count},${time},${calls},${size}")
+                    if calls != 0 || size != 0 { return 3 }
+                }
+            }
+        }
+    }
+    0
+}

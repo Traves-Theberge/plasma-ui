@@ -1,0 +1,23 @@
+namespace activation
+
+test "empty, invalid, oversized and replayed buffers cannot submit" {
+    provide { ui.WaylandHost } {
+        let sh = ui.Window.headless(.Dark)
+        assert !sh.can_activate_wayland()
+        let empty = [0u8]
+        let zero = [97u8,0u8,98u8]
+        let invalid = [255u8]
+        let long = [120u8;4096]
+        let valid = [97u8,98u8]
+        assert sh.request_wayland_activation(mut empty[0..0]) is .Invalid
+        assert sh.request_wayland_activation(mut zero) is .Invalid
+        assert zero[0] == 0 && zero[2] == 0
+        assert sh.request_wayland_activation(mut invalid) is .Invalid
+        assert invalid[0] == 0
+        assert sh.request_wayland_activation(mut long) is .Invalid
+        assert long[0] == 0 && long[4095] == 0
+        assert sh.request_wayland_activation(mut valid) is .Unavailable
+        assert valid[0] == 0 && valid[1] == 0
+        assert sh.request_wayland_activation(mut valid) is .Invalid
+    }
+}

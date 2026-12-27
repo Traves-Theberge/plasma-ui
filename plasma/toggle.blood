@@ -1,0 +1,55 @@
+namespace plasma
+
+@derive(Copy)
+pub struct ToggleSpec {
+    pressed: bool = false
+    disabled: bool = false
+    width: ui.Sizing = .Hug
+}
+
+pub fn toggle_id(root: ui.Id) -> ui.Id { root.child("control") }
+
+/// A controlled two-state button. Keep its accessible name stable while
+/// changing the pressed state. Supply a longer name for repeated short labels.
+pub fn toggle<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ToggleSpec, p: Palette,
+    move msg: Msg, name: str = "") {
+    let words = Labels {}
+    words.toggle(mut v,key,label,spec,p,move msg,name)
+}
+
+pub fn Labels.toggle<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label: str, spec: ToggleSpec, p: Palette,
+    move msg: Msg, name: str = "") {
+    let m = p.metrics()
+    let fill = if spec.disabled { ink(p.background) } else if spec.pressed {
+        p.selected_fill()
+    } else { ink(p.control) }
+    let fg = if spec.disabled { p.disabled_ink() } else if spec.pressed { p.accent } else { p.text }
+    let action = v.style(ui.Style {
+        bg: .Some(fill), hover_bg: .Some(if spec.disabled || spec.pressed { fill } else { ink(p.hover) }),
+        border_w: p.tokens.interaction.stroke, border: .Some(ui.Color.clear()), pressed_border: .Some(ink(p.focus)),
+        radius: p.tokens.corners.control, font: ui.Font.sized(0.0,0u8), color: .Some(ui.Color.clear()), pad: ui.Insets.zero()
+    })
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
+    v.stack(key,ui.Box { w: spec.width, min_w: if spec.width is .Hug { MIN_TARGET } else { 0.0 }, h: .Fixed(m.control) }) { mut v =>
+        v.button_box("control",if name.len > 0 { name } else { label },.Fill,.Fill,action,move msg)
+        // Blood 0.0.24 has CHECKED but no PRESSED flag. Keep a button role
+        // and expose both states even in clients that omit a false bit.
+        let state = if spec.pressed { ui.CHECKED } else { 0u8 }
+        v.describe(if spec.disabled { state | ui.DISABLED } else { state },if spec.pressed { "" } else { words.unchecked.clone() })
+        let pad = m.action_pad
+        // The optional Linux bridge recognizes this decorative sibling of
+        // "control". It must work for translated names and both states.
+        v.row("plasma-toggle-face",ui.Box { w: spec.width, h: .Fill, justify: .Center, align: .Center,
+            pad: ui.Insets.xy(pad,0.0) }) { mut v =>
+            v.decorative()
+            v.text("label",label,text)
+        }
+        if spec.pressed {
+            let bar = v.style(ui.Style { bg: .Some(ink(fg)), radius: p.tokens.corners.mark })
+            v.col("mark",ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 2.0 } }) { mut v =>
+                v.decorative()
+                v.rect("line",ui.Box { w: .Fixed(14.0), h: .Fixed(2.0), style: bar })
+            }
+        }
+    }
+}

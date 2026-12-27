@@ -1,14 +1,21 @@
 namespace gallery
 
+pub const SLIDER: u64 = 14
 pub const KEYBOARD: u64 = 13
 pub const MANAGEMENT: u64 = 12
 pub const FOCUS: u64 = 11
 pub const OVERLAY: u64 = 10
 
 pub enum Msg {
-    Keys(KeyAction), Manage(plasma.FocusScope, ManageEvent), Trap(TrapEvent), Page(u64), Theme(u64), Accent(u64), Compact(bool), Icons, Hints, Footer,
+    PickerCode(u64),
+    Motion, MotionMode(u64), Outro,
+    Typography, TextSize(u64), TextWrap,
+    Languages, Language(u64), NextLanguage, Mirror,
+    ShowTokens, Preset(u64), SampleMute(u64), SampleSolo(u64), SampleClear(u64), Unavailable,
+    Gain(u64,f32), Balance(f32), Mute(u64),
+    Keys(KeyAction), Manage(plasma.FocusScope, ManageEvent), Trap(TrapEvent), Page(u64), Theme(u64), Preview(u64), Accent(u64), Compact(bool), Icons, Hints, Footer,
     Query(str), Edit(str), Reset, Click, Clear, Check, CheckIgnored, CheckAll, Pick(u64), Flip, Lock, Cycle,
-    Device(u64), Filter(ui.FieldChange), Select(plasma.SelectEvent), Review, Accept, Cancel, Advance,
+    Device(u64), Filter(ui.FieldChange), Select(plasma.SelectEvent), Review, ClearHistory, Alert(plasma.AlertRequest), ClearResult(plasma.AlertTicket,bool), Advance,
     ToggleDemo, DemoTick(u64), DemoInput, DemoMouse, Configure, Source(str), Version(u64), ApplySource, DiscardSource
 }
 
@@ -27,11 +34,20 @@ pub fn SourceSettings.issue(s: SourceSettings) -> str {
 }
 
 pub struct State {
+    root: plasma.RootView = plasma.RootView.new(ui.key("gallery"))
+    ui_scale: f32 = 1.0
+    motion: MotionDemo = MotionDemo {}
+    mixer: Mixer = Mixer {}
     keys: KeyboardDemo = KeyboardDemo {}
+    hebrew: Option<bool> = .None
     management: Management = Management {}
     focus: FocusDemo = FocusDemo {}
     page: u64 = 0
     theme: u64 = 0
+    system: plasma.SystemAppearance = plasma.SystemAppearance {}
+    preview: u64 = 0
+    tokens: TokenDemo = TokenDemo {}
+    save_failed: bool = false
     accent: u64 = 0
     compact: bool = false
     icons: bool = true
@@ -46,13 +62,18 @@ pub struct State {
     enabled: bool = true
     locked: bool = false
     phase: u64 = 0
+    typography: Typography = Typography {}
+    language: LanguageDemo = LanguageDemo {}
     devices: Vec<str> = []
     search: plasma.Search = plasma.Search.new()
     editor: ui.TextField = ui.TextField {}
+    picker_code: u64 = 0
     device: u64 = 0
     choosing: bool = false
-    reviewing: bool = false
     decision: u64 = 0
+    alert: plasma.AlertState = plasma.AlertState.new()
+    clearing: bool = false
+    retrying: bool = false
     sample: u64 = 0
     running: bool = false
     keyboard: bool = true
@@ -75,7 +96,12 @@ fn State.connection(s: State) -> str {
 const REQUIRED_NAME: str = "Enter a source name."
 
 // Only one example is mounted at a time. Empty text re-arms its live region.
-fn State.feedback(s: State) -> (plasma.AnnouncementKind,str) {
+pub fn State.feedback(s: State) -> (plasma.AnnouncementKind,str) {
+    if s.page == 8 && s.clearing {
+        if s.alert.phase() is .Busy { return (.Status,CLEARING) }
+        if s.alert.phase() is .Failed { return (.Validation,FAILED) }
+        if s.root.depth() == 0 && s.decision == 4 { return (.Status,"Sample history cleared.") }
+    }
     if s.page == 6 { return (.Status,s.connection()) }
     if s.page == 5 && s.value.trim().len == 0 { return (.Validation,REQUIRED_NAME) }
     if s.page == OVERLAY && s.configuring { return (.Validation,s.draft.issue()) }
@@ -105,21 +131,38 @@ priv fn stop(mut s: State) {
 }
 
 pub fn State.update(mut s: State, move msg: Msg) {
-    if s.management.scopes.depth() > 0 || s.focus.modal.active() { return }
-    if s.reviewing && !(msg is .Cancel || msg is .Accept) { return }
+    if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
         .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
-        .Page(i) => if i <= KEYBOARD {
+        .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
+        .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
+        .Balance(n) => if s.page == SLIDER { s.mixer.balance = n }
+        .Page(i) => if i <= SLIDER {
             s.focus.inline = plasma.FocusTrap.new()
+            s.focus.view = PopoverDemo {}
+            s.focus.placement = PlacementDemo {}
+            s.focus.gesture.cancel()
+            forget_tip(mut s.root)
             if i != OVERLAY { stop(mut s); s.configuring = false }
             s.choosing = false
+            if i != 4 { s.motion = MotionDemo {} }
+            if i != 5 { s.typography.open = false }
+            if i != 7 { s.show_languages(false) }
             if i == 7 && s.devices.len() == 0 {
                 s.devices = sample_devices()
                 s.search.prepare(s.devices.view_of())
             }
             s.page = i
+            s.tokens.open = false
         }
-        .Theme(i) => if i < 3 { s.theme = i }
+        .Theme(i) => if i < 4 { s.theme = i }
+        .Unavailable => ()
+        .ShowTokens => if s.page == 0 { s.tokens.open = !s.tokens.open }
+        .Preset(i) => if s.tokens.open && i < 3 { s.tokens.preset = i }
+        .SampleMute(i) => if s.tokens.open && i < 2 { s.tokens.mute[i] = !s.tokens.mute[i] }
+        .SampleSolo(i) => if s.tokens.open && i < 2 { s.tokens.solo[i] = !s.tokens.solo[i] }
+        .SampleClear(i) => if s.tokens.open && i < 2 { s.tokens.mute[i] = false; s.tokens.solo[i] = false }
+        .Preview(i) => if i < 3 { s.preview = i }
         .Accent(i) => if i < 5 { s.accent = i }
         .Compact(on) => s.compact = on
         .Icons => s.icons = !s.icons
@@ -139,23 +182,36 @@ pub fn State.update(mut s: State, move msg: Msg) {
         .Flip => if !s.locked { s.enabled = !s.enabled }
         .Lock => s.locked = !s.locked
         .Cycle => s.phase = (s.phase+1)%3
+        .PickerCode(i) => if s.page == 7 && !s.language.active && !s.choosing && i < 2 { s.picker_code = i }
         .Device(i) => if i < 3 { s.device = i }
+        .Motion => if s.page == 4 { s.motion = MotionDemo { active: !s.motion.active } }
+        .MotionMode(i) => if s.motion.active && i < 3 { s.motion.mode = i }
+        .Outro => if s.motion.active { s.motion.outro = !s.motion.outro }
+        .Typography => if s.page == 5 { s.typography.open = !s.typography.open }
+        .TextSize(i) => if s.typography.open && i < 3 { s.typography.index = i }
+        .TextWrap => if s.typography.open { s.typography.two = !s.typography.two }
+        .Languages => if s.page == 7 { s.show_languages(!s.language.active) }
+        .Language(i) => if s.language.active && i < 3 { s.language.index = i }
+        .NextLanguage => if s.language.active { s.language.index = (s.language.index+1)%3 }
+        .Mirror => if s.language.active { s.language.rtl = !s.language.rtl }
         .Filter(change) => if s.choosing { s.search.apply_edit(mut s.editor,change) }
         .Select(event) => match event {
             // Shift+Tab back into an open filter preserves its query and viewport.
-            .Open => if !s.choosing && s.devices.len() > 0 {
+            .Open => if !s.choosing && s.inventory_count() > 0 {
                 s.choosing = true
                 s.editor = plasma.filter_editor()
                 s.search.filter("")
-                if s.device < s.devices.len() { s.search.reveal(s.device) }
+                let selected = if s.language.active { s.language.app } else { s.device }
+                if selected < s.inventory_count() { s.search.reveal(selected) }
             }
             .Close => s.choosing = false
-            .Pick(i) => if s.choosing && i < s.devices.len() { s.device = i; s.choosing = false }
-            .Focus(i) => if s.choosing && i < s.devices.len() { s.search.reveal(i) }
+            .Pick(i) => if s.choosing && i < s.inventory_count() {
+                if s.language.active { s.language.app = i } else { s.device = i }
+                s.choosing = false
+            }
+            .Focus(i) => if s.choosing && i < s.inventory_count() { s.search.reveal(i) }
         }
-        .Review => if s.page == 8 { s.reviewing = true }
-        .Cancel => if s.reviewing { s.reviewing = false; s.decision = 1 }
-        .Accept => if s.reviewing { s.reviewing = false; s.decision = 2 }
+        .Review | .ClearHistory | .Alert(_) | .ClearResult(_,_) => () // Root actions require a focus command.
         .Advance => s.sample += 1
         .Configure => if s.page == OVERLAY && !s.running && !s.configuring {
             s.draft = s.source.clone()
@@ -176,7 +232,13 @@ pub fn State.update(mut s: State, move msg: Msg) {
         .DemoTick(id) => if s.running && s.generation == id { s.ticks += 1 }
         .Reset => match s.page {
             0 => {
+                if s.tokens.open {
+                    s.tokens = TokenDemo { open: true, preset: 0 }
+                    return
+                }
                 s.theme = 0
+                s.tokens = TokenDemo {}
+                s.preview = 0
                 s.accent = 0
                 s.compact = false
                 s.icons = true
@@ -186,15 +248,23 @@ pub fn State.update(mut s: State, move msg: Msg) {
             1 => s.clicks = 0
             2 => { s.checked = true; s.ignored = false }
             3 => s.profile = 0
-            4 => { s.enabled = true; s.locked = false }
-            5 => s.value = "linux-gaming"
+            4 => if s.motion.active { s.motion = MotionDemo { active: true } } else { s.enabled = true; s.locked = false }
+            5 => {
+                if s.typography.open { s.typography.index = 0; s.typography.two = true }
+                else { s.value = "linux-gaming" }
+            }
             6 => s.phase = 0
-            7 => { s.device = 0; s.choosing = false }
+            7 => {
+                if s.language.active { s.language = LanguageDemo { active: true } }
+                else { s.device = 0; s.picker_code = 0 }
+                s.choosing = false
+            }
             8 => s.decision = 0
             9 => s.sample = 0
-            11 => s.focus = FocusDemo {}
+            11 => { forget_tip(mut s.root); s.focus = FocusDemo {} }
             12 => s.management.reset()
             13 => s.keys = KeyboardDemo {}
+            14 => s.mixer = Mixer {}
             _ => {
                 stop(mut s)
                 s.keyboard = true
@@ -223,6 +293,7 @@ pub fn title(page: u64) -> str {
         11 => "Focus trap"
         12 => "Focus management"
         13 => "Keyboard navigation"
+        14 => "Slider & Toggle"
         _ => "Input Overlay"
     }
 }
@@ -230,19 +301,37 @@ pub fn title(page: u64) -> str {
 pub fn State.matches(s: State, i: u64) -> bool {
     if s.query.len == 0 { return true }
     let q = std.text.ascii_lower_str(s.query.trim())
-    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus",q)) || (i == MANAGEMENT && std.text.contains("focus manager",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
+    (i == 8 && std.text.contains("alert dialog destructive warning retry busy",q)) ||
+    (i == 7 && std.text.contains("layout adaptive container resizing breakpoint",q)) ||
+    (i == 4 && std.text.contains("motion transition animation",q)) ||
+    (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter",q)) ||
+    (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin",q)) ||
+    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
+}
+
+pub fn State.preferences(s: State) -> plasma.Theme {
+    plasma.Theme.from_indices(s.theme,s.accent,if s.compact { .Compact } else { .Regular }) ?? plasma.Theme {}
+}
+
+pub fn State.effective(s: State) -> plasma.ThemeMode {
+    s.preferences().mode.resolve(s.system)
+}
+
+pub fn State.observe_appearance(mut s: State, system: plasma.SystemAppearance) -> bool {
+    if system == s.system { return false }
+    let before = s.effective()
+    s.system = system
+    before != s.effective()
 }
 
 pub fn State.color(s: State, i: u64) -> u32 {
-    let light = [0x624ccau32,0x2459aa,0x126647,0x895000,0xa12643]
-    let dark = [0xa99cf4u32,0x86b8fa,0x91d7ba,0xebb873,0xf495ac]
-    let bright = [0xc7baffu32,0xa9d7ff,0x95ffcc,0xffd578,0xffa3b4]
-    if s.theme == 1 { light[i] } else if s.theme == 2 { bright[i] } else { dark[i] }
+    let t = plasma.Theme.from_indices(s.theme,i,.Regular) ?? plasma.Theme {}
+    t.palette(s.system).accent
 }
 
-pub fn State.palette(s: State) -> plasma.Palette {
-    let p = match s.theme { 1 => plasma.Palette.light(), 2 => plasma.Palette.contrast(), _ => plasma.Palette {} }
-    p.accent = s.color(s.accent)
-    p.density = if s.compact { .Compact } else { .Regular }
-    p
+pub fn State.palette(s: State) -> plasma.Palette { s.preferences().palette(s.system) }
+
+pub fn State.preview_theme(s: State) -> plasma.Theme {
+    let mode: Option<plasma.ThemeMode> = match s.preview { 1 => .Some(.Dark), 2 => .Some(.Light), _ => .None }
+    s.preferences().scoped(plasma.ThemeOverride { mode })
 }

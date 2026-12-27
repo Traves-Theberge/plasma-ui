@@ -1,0 +1,82 @@
+namespace gallery
+
+pub extern service AppearanceHost {
+    fn load() -> u32 = "gallery_load_theme"
+    fn save(code: u32) -> u32 = "gallery_save_theme"
+    fn open() -> i32 = "gallery_portal_open"
+    fn close() = "gallery_portal_close"
+    fn pump() -> i32 = "gallery_portal_pump"
+    fn scheme() -> u32 = "gallery_portal_scheme"
+    fn contrast() -> u32 = "gallery_portal_contrast"
+}
+
+pub struct Appearance {
+    priv last: u32
+    priv following: bool = false
+    priv light: bool = false
+    priv watch: Option<ui.FdWake> = .None
+    priv deadline: i32 = -1
+}
+
+// The app owns storage. Decode before opening the first native surface.
+pub fn Appearance.load(mut s: State) -> Appearance needs { AppearanceHost } {
+    let t = plasma.Theme.decode(AppearanceHost.load()) ?? plasma.Theme {}
+    s.theme = t.mode.index()
+    s.accent = t.accent.index()
+    s.compact = t.density is .Compact
+    Appearance { last: t.encode(), light: t.mode is .Light }
+}
+
+pub fn State.chrome(s: State) -> ui.tokens.Theme {
+    if s.effective() is .Light { .Light } else { .Dark }
+}
+
+pub fn Appearance.close(mut a: Appearance) needs { AppearanceHost, ui.WindowHost } {
+    let watch = std.mem.replace(mut a.watch,.None)
+    if move watch is .Some(w) {
+        w.close()
+        AppearanceHost.close()
+    }
+    a.deadline = -1
+}
+
+fn Appearance.follow(mut a: Appearance, window: ui.Window) needs { AppearanceHost, ui.WindowHost } {
+    let fd = AppearanceHost.open()
+    if fd < 0 { return }
+    a.watch = window.watch_fd(fd)
+    if a.watch is .None { AppearanceHost.close() }
+}
+
+/// Only changes to a chosen preference write the file. Desktop signals
+/// supply live input and never turn System into a saved manual override.
+pub fn Appearance.sync(mut a: Appearance, mut s: State, mut window: ui.Window) -> bool
+    needs { AppearanceHost, ui.WindowHost } {
+    let t = s.preferences()
+    let code = t.encode()
+    if code != a.last {
+        a.last = code
+        s.save_failed = AppearanceHost.save(code) == 0
+    }
+    let follow = t.mode is .System
+    if follow != a.following {
+        a.following = follow
+        if follow { a.follow(window) } else { a.close() }
+    }
+    let system = plasma.SystemAppearance {}
+    if a.watch is .Some(wake) {
+        a.deadline = AppearanceHost.pump()
+        if a.deadline == -2 || !wake.rearm() { a.close() }
+        else { system = plasma.SystemAppearance.from_portal(AppearanceHost.scheme(),AppearanceHost.contrast()) }
+    }
+    let redraw = s.observe_appearance(system)
+    let light = s.effective() is .Light
+    if light != a.light {
+        a.light = light
+        let _ = window.set_theme(s.chrome())
+    }
+    redraw
+}
+
+pub fn Appearance.wait_ms(a: Appearance, max_ms: u64) -> u64 {
+    if a.deadline >= 0 && a.deadline.to_u64() < max_ms { a.deadline.to_u64() } else { max_ms }
+}

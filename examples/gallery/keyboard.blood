@@ -13,14 +13,18 @@ pub struct KeyboardDemo {
     wrap: bool = true
 }
 
+priv fn direction(demo: KeyboardDemo) -> ui.Direction {
+    if demo.rtl { .RightToLeft } else { .LeftToRight }
+}
+
 priv fn policy(demo: KeyboardDemo) -> plasma.KeyGroup {
     let root = sample_id(KEYBOARD)
     plasma.KeyGroup {
         before: root.child("heading").child("focus")
         after: root.child("layout").child("axis")
         axis: if demo.vertical { .Vertical } else { .Horizontal }
-        rtl: demo.rtl, wrap: demo.wrap, activate_on_focus: demo.automatic
-    }
+        wrap: demo.wrap, activate_on_focus: demo.automatic
+    }.directed(direction(demo))
 }
 
 priv fn tool_key(i: u64) -> str {
@@ -58,11 +62,10 @@ priv fn strip(demo: KeyboardDemo, mut v: ui.View<Msg>, group: plasma.KeyGroup, p
     let order = tools()
     let names = ["Select","Move","Erase","Draw"]
     let hints = ["Alt S","Alt M","Alt E","Alt D"]
-    let box = ui.Box { gap: 4.0 }
+    let box = ui.Box { gap: p.tokens.space.stack }
     let strip_group = if demo.vertical { v.open_col("strip",box) } else { v.open_row("strip",box) }
     defer v.end(move strip_group)
-    for slot in 0..4u64 {
-        let i = group.logical_index(slot,4)
+    for i in 0..4u64 {
         plasma.nav_button(mut v,tool_key(i),plasma.NavButton {
             label: names[i].clone(), selected: demo.selected == i, disabled: order[i].disabled,
             hint: if order[i].disabled { "Unavailable" } else { hints[i].clone() }
@@ -70,27 +73,40 @@ priv fn strip(demo: KeyboardDemo, mut v: ui.View<Msg>, group: plasma.KeyGroup, p
     }
 }
 
-fn keyboard_example(demo: KeyboardDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+// Resolve only when first needed. The window owns its face slots. Leave the
+// English heading intact when the system has no supported Hebrew family.
+pub fn State.prepare_direction(mut s: State, mut window: ui.Window) -> bool needs { ui.WindowHost } {
+    if s.page != KEYBOARD || !s.keys.rtl || s.hebrew is .Some { return false }
+    let ready = window.font(ui.FACE_USER,"Noto Sans Hebrew",ui.FACE_MEDIUM)
+        || window.font(ui.FACE_USER,"DejaVu Sans",ui.FACE_MEDIUM)
+        || window.font(ui.FACE_USER,"Liberation Sans",ui.FACE_MEDIUM)
+    s.hebrew = .Some(ready)
+    ready
+}
+
+fn keyboard_example(demo: KeyboardDemo, mut v: ui.View<Msg>, p: plasma.Palette, hebrew: bool) {
     let group = policy(demo)
     let order = tools()
     let names = ["Select","Move","Erase","Draw"]
-    let label = plasma.type_style(mut v,11.0,ui.FACE_MEDIUM,p.accent)
-    let text = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
-    let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
-    let mono = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.text)
-    let block = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: 5.0 })
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    let text = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.text)
+    let scope = plasma.direction_style(mut v,direction(demo))
+    let settings = plasma.direction_style(mut v,.LeftToRight)
+    let block = plasma.direction_style(mut v,.LeftToRight,ui.Style { bg: .Some(plasma.ink(p.background)), radius: p.tokens.corners.panel })
     let tight = demo.vertical && v.width() < NARROW
     let gap = if demo.vertical { if tight || p.density is .Compact { 4.0f32 } else { 6.0f32 } }
         else if p.density is .Compact { 6.0f32 } else { 10.0f32 }
     let heading_h = if tight { 34.0f32 } else { 40.0f32 }
-    let padding = if tight { ui.Insets.xy(8.0,4.0) } else { ui.Insets.all(10.0) }
-    v.col("sample",ui.Box { gap }) { mut v =>
+    let padding = if tight { ui.Insets.xy(8.0,4.0) } else { ui.Insets.all(p.tokens.space.group) }
+    v.col("sample",ui.Box { gap, style: scope }) { mut v =>
         plasma.shortcuts(mut v,[
             plasma.Shortcut.mnemonic('S'), plasma.Shortcut.mnemonic('M'),
             plasma.Shortcut.mnemonic('E',order[2].disabled), plasma.Shortcut.mnemonic('D'),
             plasma.Shortcut { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: true } }
         ],{ i => if i < 4 { navigate(.Activate(order[i].id)) } else { navigate(.Enter(false)) } })
-        v.row("heading",ui.Box { h: .Fixed(heading_h), gap: 10.0, align: .Center }) { mut v =>
+        v.row("heading",ui.Box { h: .Fixed(heading_h), gap: p.tokens.space.group, align: .Center }) { mut v =>
             v.text("label","ACTIVE TOOL",label)
             v.describe_heading()
             v.text("selection",names[demo.selected],text)
@@ -103,16 +119,15 @@ fn keyboard_example(demo: KeyboardDemo, mut v: ui.View<Msg>, p: plasma.Palette) 
             else { "Tab crosses the group once. Arrows skip Erase. Home and End jump to the edges." }
         v.text_box("hint",help,.Fill,.Hug,hint)
         plasma.rule(mut v,"line",p)
-        v.row("layout",ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        v.row("layout",ui.Box { gap: p.tokens.space.related, align: .Center, style: settings }) { mut v =>
             v.text("label","Layout",text)
             v.space()
             plasma.button(mut v,"axis",if demo.vertical { "Vertical" } else { "Horizontal" },.Normal,p,.Keys(.Axis))
             v.describe(0u8,"Orientation")
             plasma.group_entry(mut v,group,navigate)
-            plasma.button(mut v,"direction",if demo.rtl { "RTL" } else { "LTR" },.Normal,p,.Keys(.Direction))
-            v.describe(0u8,if demo.rtl { "Right to left" } else { "Left to right" })
+            plasma.toggle(mut v,"direction","RTL",plasma.ToggleSpec { pressed: demo.rtl },p,.Keys(.Direction),"Right to left")
         }
-        v.row("behavior",ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        v.row("behavior",ui.Box { gap: p.tokens.space.related, align: .Center, style: settings }) { mut v =>
             v.text("label","Behavior",text)
             v.space()
             plasma.button(mut v,"activation",if demo.automatic { "Automatic" } else { "Manual" },.Normal,p,.Keys(.Activation))
@@ -122,12 +137,25 @@ fn keyboard_example(demo: KeyboardDemo, mut v: ui.View<Msg>, p: plasma.Palette) 
         }
         v.text_box("mode",if demo.automatic { "Moving focus selects the tool." } else { "Press Enter or Space to select the focused tool." },.Fill,.Hug,hint)
         plasma.rule(mut v,"divider",p)
-        v.text("keys","SHORTCUTS",label)
-        v.describe_heading()
+        // The Linux host shapes one script per run. Keep the translation and
+        // English label separate so each gets its own face and shaping direction.
+        if demo.rtl && hebrew {
+            let local = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_USER,p.accent)
+            v.row("languages",ui.Box { align: .Center, gap: p.metrics().gap }) { mut v =>
+                v.text("he","קיצורים",local)
+                v.describe_locale("he")
+                v.describe_heading()
+                v.text("en","SHORTCUTS",label)
+                v.describe_locale("en")
+            }
+        } else {
+            v.text("keys","SHORTCUTS",label)
+            v.describe_heading()
+        }
         v.text_box("aliases","Alt S   Select       Alt M   Move       Alt D   Draw",.Fill,.Hug,text)
-        v.col("code",ui.Box { gap: 3.0, pad: padding, style: block }) { mut v =>
-            v.text_box("bind","plasma.group_keys(mut v,group,navigate)",.Fill,.Hug,mono)
-            v.text_box("handle","demo.focus.handle(mut cmds,group,order,action)",.Fill,.Hug,mono)
+        v.col("code",ui.Box { gap: p.tokens.space.tight, pad: padding, style: block }) { mut v =>
+            v.text_box("bind","plasma.direction_style(mut v,dir)",.Fill,.Hug,mono)
+            v.text_box("handle","keys.directed(dir)",.Fill,.Hug,mono)
         }
     }
 }

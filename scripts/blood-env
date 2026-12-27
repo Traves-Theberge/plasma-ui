@@ -25,17 +25,26 @@ plasma_sdk() {
 # The external Linux UI cannot include this machine's local wgpu-native SDK.
 # Stage only the native dependency graph in a disposable workspace.
 plasma_stage_gallery() {
-    local src=$1 stage=$2
+    local src=$1 stage=$2 example=${3:-gallery}
     mkdir "$stage/pkg"
     cp -R "$src"/pkg/{abi,color,gpu,motion,ui,verify} "$stage/pkg/"
-    cp -R plasma examples/gallery "$stage/"
+    cp -R plasma "examples/$example" "$stage/"
+    local members=""
+    if [[ $example == accessible ]]; then
+        cp -R linux/atspi examples/gallery "$stage/"
+        members='"gallery", "atspi",'
+    fi
+    if [[ -f $stage/gallery/package.blood ]] && grep -q 'name: "plasma.typeset"' "$stage/gallery/package.blood"; then
+        cp -R linux/typeset "$stage/"
+        members+='"typeset",'
+    fi
     # Local members do not accept source or callback grants.
-    sed -i 's/, source: \.Blood//g; s/, allow_callbacks: \["blood_ui_live_relayout_cb"\]//' "$stage"/{gallery,plasma}/package.blood
+    sed -i 's/, source: \.Blood//g; s/, allow_callbacks: \["blood_ui_live_relayout_cb"\]//' "$stage"/*/package.blood
     cat >"$stage/workspace.blood" <<WORKSPACE
 Workspace {
     toolchain: "$BLOOD_TOOLCHAIN"
     members: [
-        "plasma", "gallery", "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion",
+        "plasma", "$example", $members "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion",
         "pkg/verify", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff",
         "pkg/ui/render_plan", "pkg/ui/tokens"
     ]

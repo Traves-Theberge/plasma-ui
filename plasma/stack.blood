@@ -1,0 +1,97 @@
+namespace plasma
+
+/// Nonmodal peers share the content plane. A dialog suspends that plane's
+/// panels and owns the whole window until its final descendant leaves.
+@derive(Copy)
+struct OverlayFrame {
+    layer: DismissableLayer
+    opener: ui.Id
+    slot: u64
+}
+
+fn RootView.has_panel(r: RootView, id: ui.Id) -> bool {
+    for frame in r.panels { if frame.layer.panel == id { return true } }
+    false
+}
+
+/// Visible peers, in paint order. Covered panels remain registered until
+/// their owner explicitly removes them or the window closes.
+pub fn RootView.overlay_count(r: RootView) -> u64 {
+    if r.depth() == 0 { r.panels.len() } else { 0 }
+}
+
+pub fn RootView.overlay_at(r: RootView, index: u64) -> Option<DismissableLayer> {
+    if index < r.overlay_count() { .Some(r.panels[index].layer) } else { .None }
+}
+
+/// The sole recipient of a stack dismissal. A modal always outranks a peer.
+pub fn RootView.top_layer(r: RootView) -> Option<DismissableLayer> {
+    if !r.attached() { return .None }
+    if r.depth() != 0 { return .Some(DismissableLayer.modal(r.current())) }
+    if r.panels.len() == 0 { return .None }
+    .Some(r.panels[r.panels.len()-1].layer)
+}
+
+/// Eligibility for each implicit dismissal of a nonmodal peer.
+/// An explicit Close is always available.
+@derive(Copy)
+pub struct OverlayPolicy {
+    outside: bool = true
+    escape: bool = true
+    focus_outside: bool = false
+}
+
+/// entry.key is the panel's actual hit rectangle ID. A peer is modeless,
+/// with normal Tab traversal and no scrim. Capture the returned lifetime.
+pub fn RootView.show_overlay<Msg>(mut r: RootView, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    entry: FocusEntry, parent: [FocusTarget], children: [FocusTarget],
+    policy: OverlayPolicy = OverlayPolicy {}) -> Option<DismissableLayer> {
+    if !r.owns(owner) || r.depth() != 0 || entry.key.is_none() || entry.key == owner.id() ||
+        r.has_panel(entry.key) { return .None }
+    let slot = focus_position(parent,entry.opener)
+    let first = initial_target(children,entry.initial)
+    let serial = r.generation.wrapping_add(1u64)
+    if slot == parent.len || first.is_none() || serial == 0 { return .None }
+    let layer = DismissableLayer { owner, panel: entry.key, instance: serial, outside: policy.outside,
+        escape: policy.escape, focus_outside: policy.focus_outside }
+    r.generation = serial
+    r.panels.push(OverlayFrame { layer, opener: entry.opener, slot })
+    cmds.focus(first)
+    .Some(layer)
+}
+
+/// Retire a departing origin, even behind a modal. The caller owns any
+/// navigation that follows. Never move focus or close an unrelated peer.
+pub fn RootView.forget_overlay(mut r: RootView, layer: DismissableLayer) -> bool {
+    let n = r.panels.len()
+    for i in 0..n {
+        if r.panels[i].layer != layer { continue }
+        for j in i+1..n { r.panels[j-1] = r.panels[j] }
+        r.panels.truncate(n-1)
+        return true
+    }
+    false
+}
+
+/// Validate the exact request, including policy, against the current top.
+/// Pass the surviving focus order. A real focus departure keeps its target.
+pub fn RootView.dismiss_layer<Msg>(mut r: RootView, mut cmds: ui.Cmds<Msg>, request: DismissRequest,
+    parent: [FocusTarget]) -> bool {
+    let .Some(layer) = r.top_layer() else { return false }
+    if !layer.accepts(r,request) { return false }
+    if r.depth() != 0 { return r.leave(mut cmds,layer.owner,parent) }
+    let i = r.panels.len()-1
+    let frame = r.panels[i]
+    r.panels.truncate(i)
+    if !(request.reason is .FocusOutside) { cmds.focus(landing(parent,frame.opener,frame.slot)) }
+    true
+}
+
+/// Replace only the top dialog. The old key may be reused, but its captured
+/// actions no longer apply. There is no intermediate return to the parent.
+pub fn RootView.replace_dialog<Msg>(mut r: RootView, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    key: ui.Id, children: [FocusTarget], initial: ui.Id = ui.Id.none()) -> bool {
+    if !r.mounted || r.has_panel(key) || !r.focus.replace(mut cmds,owner,key,children,initial) { return false }
+    r.live.clear()
+    true
+}

@@ -1,0 +1,49 @@
+namespace gallery
+
+// Same declaration with and without Slot. The paired scene probe measures
+// complete input cycles separately. No scene, text layout or GPU in this loop.
+priv fn declare_slot(mut v: ui.View<u64>, slotted: bool, index: u64) -> bool {
+    v.begin()
+    let name = if index%2 == 0 { "Inbox" } else { "Archive" }
+    if slotted {
+        let child = plasma.slot(mut v,name,false) { mut v =>
+            v.button("open","Manage",index)
+        }
+        if child.id != ui.key("open") || !child.on_key(mut v,.Delete,ui.Mods {},index+1) { return false }
+    } else {
+        v.button("open","Manage",index)
+        v.describe(0u8,name)
+        v.on_key(.Delete,ui.Mods {},index+1)
+    }
+    v.node_count() == 1 && v.last_id() == ui.key("open") && v.decl.marks.len() == 1
+        && v.decl.keys.len() == 1 && v.decl.keys[0].owner == v.last_id()
+        && v.msgs.len() == 2 && v.msgs[0] == index && v.msgs[1] == index+1
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let v = ui.View.new<u64>(16,260.0,100.0)
+        let count = 100000u64
+        for trial in 0..8u64 {
+            for order in 0..2u64 {
+                let slotted = (trial+order)%2 == 1
+                let path = if slotted { "slot" } else { "direct" }
+                for i in 0..100u64 {
+                    if !declare_slot(mut v,slotted,i) { return 1 }
+                }
+                let before = std.perf.heap_allocs()
+                let bytes = std.perf.heap_bytes()
+                let start = std.perf.now_ns()
+                for i in 0..count {
+                    if !declare_slot(mut v,slotted,i) { return 2 }
+                }
+                let elapsed = std.perf.now_ns()-start
+                let allocs = std.perf.heap_allocs()-before
+                let size = std.perf.heap_bytes()-bytes
+                std.sys.Stdio.eprintln("${trial},${path},${count},${elapsed},${allocs},${size}")
+                if allocs != 0 || size != 0 { return 3 }
+            }
+        }
+    }
+    0
+}

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=$(mktemp -d)
+echo "Private popover captures in $out"
+trap 'rm -f "$out/blood"' EXIT
+flock --close "$HOME/.cache/blood-heavy.lock" bash -ec '
+visual/build-blood "$1/blood" columns
+cargo build --offline --locked -j 1 -p plasma-gallery --features scene-audit
+python3 visual/columns.py "$1" --ref --port --verify
+' columns "$out"

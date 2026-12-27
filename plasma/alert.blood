@@ -1,0 +1,181 @@
+namespace plasma
+
+/// A focused decision. Keep the question and action labels short. Longer
+/// explanations scroll independently of the two fixed actions.
+pub struct AlertDialog {
+    title: str
+    description: str
+    action: str
+    destructive: bool = false
+    disabled: bool = false
+    pending: str = "Working…"
+    failure: str = "The action failed. Try again."
+    retry: str = "Retry"
+}
+
+@derive(Copy, Eq)
+pub enum AlertPhase { Ready, Busy, Failed }
+
+@derive(Copy, Eq)
+pub enum AlertAction { Cancel, Accept }
+
+/// A reply belongs to one attempt within one opening in one window.
+@derive(Copy, Eq)
+pub struct AlertTicket {
+    priv owner: FocusScope
+    priv revision: u64
+}
+
+@derive(Copy)
+pub struct AlertRequest {
+    priv token: Option<AlertTicket>
+    priv action: AlertAction
+}
+
+@derive(Copy)
+pub enum AlertEffect { Ignore, Cancelled, Stop(AlertTicket), Start(AlertTicket) }
+
+@derive(Copy)
+pub struct AlertState {
+    priv token: Option<AlertTicket> = .None
+    priv stage: AlertPhase = .Ready
+}
+
+pub fn AlertState.new() -> AlertState { AlertState {} }
+pub fn AlertState.phase(s: AlertState) -> AlertPhase { s.stage }
+pub fn AlertState.pending(s: AlertState) -> Option<AlertTicket> {
+    if s.stage is .Busy { s.token } else { .None }
+}
+
+/// Capture the request at draw time. Never reconstruct it on delivery.
+pub fn AlertState.request(s: AlertState, action: AlertAction) -> AlertRequest {
+    AlertRequest { token: s.token,action }
+}
+
+// Keep validation on the redraw path allocation-free even for long messages.
+@budget(max_heap_allocs: 0)
+priv fn has_text(text: str) -> bool {
+    for i in 0..text.len { if text.byte(i) > 32u8 { return true } }
+    false
+}
+
+priv fn valid_alert(d: AlertDialog) -> bool {
+    has_text(d.title) && has_text(d.description) && has_text(d.action) &&
+        has_text(d.pending) && has_text(d.failure) && has_text(d.retry)
+}
+
+pub fn AlertDialog.open<Msg>(d: AlertDialog, mut s: AlertState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    owner: FocusScope, key: ui.Id, opener: ui.Id, parent: [FocusTarget]) -> bool {
+    if s.token is .Some(_) || !valid_alert(d) { return false }
+    let first = confirmation_cancel_id(key)
+    let entry = FocusEntry { key,opener,initial: first }
+    if !root.enter(mut cmds,owner,entry,parent,[FocusTarget { id: first },
+        FocusTarget { id: key.child("panel").child("actions").child("confirm"),disabled: d.disabled }]) { return false }
+    s.token = .Some(AlertTicket { owner: root.current(),revision: 0 })
+    s.stage = .Ready
+    true
+}
+
+/// Start is emitted once per attempt. Cancel is always safe for a local
+/// decision. Stop asks the host to cancel the matching in-flight operation.
+pub fn AlertDialog.handle<Msg>(d: AlertDialog, mut s: AlertState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    r: AlertRequest, parent: [FocusTarget]) -> AlertEffect {
+    let .Some(t) = s.token else { return .Ignore }
+    if r.token != s.token || !root.owns(t.owner) { return .Ignore }
+    if r.action is .Cancel {
+        if !root.leave(mut cmds,t.owner,parent) { return .Ignore }
+        let busy = s.stage is .Busy
+        s = AlertState.new()
+        return if busy { .Stop(t) } else { .Cancelled }
+    }
+    if d.disabled || s.stage is .Busy || t.revision >= std.u64.MAX-1 { return .Ignore }
+    let job = AlertTicket { owner: t.owner,revision: t.revision+1 }
+    s.token = .Some(job)
+    s.stage = .Busy
+    cmds.focus(confirmation_cancel_id(t.owner.id()))
+    .Start(job)
+}
+
+/// A failure consumes the ticket before allowing a retry. A delayed click
+/// or reply from the failed attempt cannot affect the new request.
+pub fn AlertState.finish<Msg>(mut s: AlertState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    job: AlertTicket, success: bool, parent: [FocusTarget]) -> bool {
+    if s.pending() != .Some(job) || !root.owns(job.owner) { return false }
+    if success {
+        if !root.leave(mut cmds,job.owner,parent) { return false }
+        s = AlertState.new()
+    } else {
+        s.token = .Some(AlertTicket { owner: job.owner,revision: job.revision+1 })
+        s.stage = .Failed
+        cmds.focus(confirmation_cancel_id(job.owner.id()))
+    }
+    true
+}
+
+pub fn AlertState.unmount<Msg>(mut s: AlertState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    owner: FocusScope, parent: [FocusTarget]) -> bool {
+    let .Some(t) = s.token else { return false }
+    if t.owner != owner || !root.unmount(mut cmds,owner,parent) { return false }
+    s = AlertState.new()
+    true
+}
+
+pub fn AlertDialog.render<Msg>(d: AlertDialog, s: AlertState, mut v: ui.View<Msg>, root: RootView,
+    portal: Portal, key: str, p: Palette, words: Labels, send: |AlertRequest| -> Msg) -> bool {
+    let .Some(t) = s.token else { return false }
+    if portal.owner != t.owner || !portal.accepts_panel(v,root,key,true) || !valid_alert(d) { return false }
+    let gap = p.metrics().panel_gap
+    let margin = 2.0*p.tokens.space.group
+    let width = std.num.min<f32>(384.0,std.num.max<f32>(1.0,v.width()-margin))
+    let height = std.num.max<f32>(1.0,v.height()-margin)
+    let (scrim,panel) = open_focus_layer(mut v,key,d.title,p,send(s.request(.Cancel)),width,height)
+    defer v.end(move scrim)
+    defer v.end(move panel)
+    let heading = type_style(mut v,p.tokens.type_scale.heading,ui.FACE_SEMIBOLD,p.text)
+    let body = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    v.text_box("title",d.title,.Fill,.Hug,heading)
+    v.describe_heading()
+    v.scroll("body",ui.Box { h: .Fill }) { mut v =>
+        v.text_box("alert-description",d.description,.Fill,.Hug,body)
+    }
+    if s.stage is .Busy {
+        v.text_box("alert-busy",d.pending,.Fill,.Hug,type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.accent))
+    } else if s.stage is .Failed {
+        v.text_box("alert-error",d.failure,.Fill,.Hug,type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.error))
+    }
+    v.spacer("gap",.Fill,.Fixed(gap))
+    let spec = ButtonSpec { kind: if d.destructive { .Danger } else { .Primary },disabled: d.disabled || s.stage is .Busy }
+    words.actions(mut v,"actions",if s.stage is .Failed { d.retry } else { d.action },spec,p,
+        send(s.request(.Cancel)),send(s.request(.Accept)))
+    true
+}
+
+/// Keep a held key from activating the next focused action or reopening the
+/// trigger. Install on the host while the dialog or its trigger owns input.
+pub fn alert_repeat(ev: ui.engine.HostEvent) -> bool {
+    if ev.kind != ui.engine.EV_KEY || (ev.mods & ui.engine.MOD_REPEAT) == 0u32 ||
+        ui.engine.mac_mods(ev.mods) != (ui.Mods {}) { return false }
+    match ui.engine.mac_key(ev.a) {
+        .Enter | .Space | .Escape => true
+        _ => false
+    }
+}
+
+/// Consume outside gestures at the barrier before a pointer-down can clear
+/// Cancel focus. Keep native events in the panel on Blood's normal path.
+pub fn AlertState.host<Msg>(s: AlertState, mut gesture: DismissGesture, root: RootView, mut scene: ui.Scene<Msg>,
+    ev: ui.engine.HostEvent) -> bool {
+    let .Some(t) = s.token else { gesture.cancel(); return false }
+    if !root.owns(t.owner) { gesture.cancel(); return false }
+    if alert_repeat(ev) { return true }
+    if ev.kind == ui.engine.EV_KEY && ui.engine.mac_mods(ev.mods) == (ui.Mods {}) {
+        let key = ui.engine.mac_key(ev.a)
+        if key is .PageUp || key is .PageDown {
+            let _ = dialog_page(mut scene,root,t.owner,key is .PageUp)
+            return true
+        }
+    }
+    let modal = DismissableLayer.modal(t.owner)
+    let protected = DismissableLayer { outside: false,..modal }
+    !(gesture.host(protected,root,scene,ev,[]) is .Pass)
+}

@@ -1,0 +1,173 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct GainModel {
+    value: f32 = -20.0
+    changes: u64 = 0
+    vertical: bool = true
+    direction: ui.Direction = .Inherit
+}
+
+@derive(Copy)
+priv enum SliderInput { Gain(f32) }
+
+priv fn draw_gain(s: GainModel, mut v: ui.View<SliderInput>) {
+    let p = plasma.Palette {}
+    let style = plasma.direction_style(mut v,s.direction)
+    v.col("mixer",ui.Box { style }) { mut v =>
+        plasma.slider(mut v,"gain","Gain",s.value,"current",plasma.SliderSpec {
+            min: -60.0, max: 0.0, step: 1.0, length: 160.0, vertical: s.vertical
+        },p,{ n => SliderInput.Gain(n) })
+    }
+}
+
+priv fn on_gain(mut s: GainModel, move msg: SliderInput, move cmds: ui.Cmds<SliderInput>) -> ui.Cmds<SliderInput> {
+    match msg {
+        .Gain(n) => {
+            s.value = n
+            s.changes += 1
+        }
+    }
+    move cmds
+}
+
+// Present each accepted value before the next input probes the control.
+priv fn gain_input(mut w: ui.Scene<SliderInput>, mut s: GainModel, mut shell: ui.FakeShell, ev: ui.Input) {
+    w.input_with(mut s,ev,draw_gain,on_gain)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_gain)
+}
+
+priv fn gain_action() -> ui.Id {
+    ui.key("mixer").child("gain").child("action")
+}
+
+test "slider travel follows sizing rules and maps scale ticks to the same input positions" {
+    assert plasma.SLIDER_END_INSET == 8.0
+    assert plasma.slider_travel(144.0) == 128.0
+    assert plasma.slider_travel(12.0) == 16.0
+    for invalid in [0.0f32,-1.0,std.f32.NAN,std.f32.INFINITY] {
+        assert plasma.slider_travel(invalid) == 144.0
+    }
+    for vertical in [false,true] {
+        let s = GainModel { vertical }
+        let w = ui.Scene.new<SliderInput>(320.0,240.0)
+        let shell = ui.FakeShell {}
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_gain)
+        let r = w.rect_of(gain_action()) ?? ui.Rect.zero()
+        let span = plasma.slider_travel(if vertical { r.h } else { r.w })
+        for tick in 0..5u64 {
+            let offset = plasma.SLIDER_END_INSET+span*tick.to_f32()/4.0
+            let x = if vertical { r.x+r.w*0.5 } else { r.x+offset }
+            let y = if vertical { r.bottom()-offset } else { r.y+r.h*0.5 }
+            gain_input(mut w,mut s,mut shell,.Down { x,y })
+            gain_input(mut w,mut s,mut shell,.Up { x,y })
+            assert s.value == -60.0+15.0*tick.to_f32()
+        }
+    }
+}
+
+test "slider handles arrows, page steps and endpoints only with keyboard focus" {
+    let s = GainModel {}
+    let w = ui.Scene.new<SliderInput>(320.0,240.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_gain)
+    gain_input(mut w,mut s,mut shell,.Key { key: .Up })
+    assert s.changes == 0
+    gain_input(mut w,mut s,mut shell,.Key { key: .Tab })
+    assert w.focused() == gain_action() && w.focus_visible()
+    gain_input(mut w,mut s,mut shell,.Key { key: .Up })
+    assert s.value == -19.0
+    gain_input(mut w,mut s,mut shell,.Key { key: .Down })
+    assert s.value == -20.0
+    gain_input(mut w,mut s,mut shell,.Key { key: .Right })
+    assert s.value == -19.0
+    gain_input(mut w,mut s,mut shell,.Key { key: .Left })
+    assert s.value == -20.0
+    gain_input(mut w,mut s,mut shell,.Key { key: .Home })
+    assert s.value == -60.0
+    gain_input(mut w,mut s,mut shell,.Key { key: .PageUp })
+    assert s.value == -50.0
+    gain_input(mut w,mut s,mut shell,.Key { key: .End })
+    assert s.value == 0.0
+    gain_input(mut w,mut s,mut shell,.Key { key: .PageDown })
+    assert s.value == -10.0 && s.changes == 8 && w.focused() == gain_action()
+}
+
+test "vertical slider jumps once on click and tracks captured motion past both ends" {
+    let s = GainModel {}
+    let w = ui.Scene.new<SliderInput>(320.0,240.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_gain)
+    let r = w.rect_of(gain_action()) ?? ui.Rect.zero()
+    assert r.h == 160.0 && r.w > 0.0
+    let x = r.x + r.w*0.5
+    let y = r.y + r.h*0.5
+    gain_input(mut w,mut s,mut shell,.Down { x,y })
+    assert s.value == -30.0 && s.changes == 1
+    gain_input(mut w,mut s,mut shell,.Up { x,y })
+    assert !w.is_dragging() && s.value == -30.0 && s.changes == 1
+    gain_input(mut w,mut s,mut shell,.Key { key: .Up })
+    assert s.value == -29.0 && s.changes == 2
+
+    gain_input(mut w,mut s,mut shell,.Down { x,y })
+    assert w.drag_id() == gain_action() && s.value == -30.0
+    gain_input(mut w,mut s,mut shell,.Move { x: r.x + r.w + 20.0, y: r.y - 20.0 })
+    assert w.is_dragging() && s.value == 0.0
+    gain_input(mut w,mut s,mut shell,.Move { x, y: r.y + r.h + 20.0 })
+    assert w.is_dragging() && s.value == -60.0 && s.changes == 5
+    gain_input(mut w,mut s,mut shell,.Up { x: r.x + r.w + 20.0, y })
+    assert !w.is_dragging() && s.value == -30.0 && s.changes == 6
+    gain_input(mut w,mut s,mut shell,.Move { x, y: r.y })
+    assert s.value == -30.0 && s.changes == 6
+}
+
+test "slider cancellation keeps the accepted value and ignores trailing motion and release" {
+    let s = GainModel {}
+    let w = ui.Scene.new<SliderInput>(320.0,240.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_gain)
+    let r = w.rect_of(gain_action()) ?? ui.Rect.zero()
+    let x = r.x + r.w*0.5
+    gain_input(mut w,mut s,mut shell,.Down { x, y: r.y + r.h*0.5 })
+    assert w.is_dragging() && s.value == -30.0
+    gain_input(mut w,mut s,mut shell,.Cancel)
+    assert !w.is_dragging() && s.changes == 1
+    gain_input(mut w,mut s,mut shell,.Move { x, y: r.y + 1.0 })
+    gain_input(mut w,mut s,mut shell,.Up { x, y: r.y + 1.0 })
+    assert s.value == -30.0 && s.changes == 1
+}
+
+test "vertical slider increases for wheel up and decreases for wheel down" {
+    let s = GainModel {}
+    let w = ui.Scene.new<SliderInput>(320.0,240.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_gain)
+    let r = w.rect_of(gain_action()) ?? ui.Rect.zero()
+    let x = r.x + r.w*0.5
+    let y = r.y + r.h*0.5
+    gain_input(mut w,mut s,mut shell,.Wheel { x,y, dy: -40.0 })
+    assert s.value == -19.0 && s.changes == 1
+    gain_input(mut w,mut s,mut shell,.Wheel { x,y, dy: 40.0 })
+    assert s.value == -20.0 && s.changes == 2
+}
+
+test "horizontal slider mirrors pointer, arrows and horizontal wheel in RTL" {
+    for direction in [ui.Direction.LeftToRight,ui.Direction.RightToLeft] {
+        let s = GainModel { vertical: false, direction }
+        let w = ui.Scene.new<SliderInput>(320.0,240.0)
+        let shell = ui.FakeShell {}
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_gain)
+        let r = w.rect_of(gain_action()) ?? ui.Rect.zero()
+        assert r.w == 160.0 && r.h > 0.0
+        let x = r.x + 1.0
+        let y = r.y + r.h*0.5
+        let rtl = direction is .RightToLeft
+        gain_input(mut w,mut s,mut shell,.Down { x,y })
+        gain_input(mut w,mut s,mut shell,.Up { x,y })
+        assert s.value == (if rtl { 0.0 } else { -60.0 }) && s.changes == 1
+        gain_input(mut w,mut s,mut shell,.Key { key: .Right })
+        assert s.value == (if rtl { -1.0 } else { -59.0 })
+        gain_input(mut w,mut s,mut shell,.Wheel { x,y, dx: 40.0, dy: 0.0 })
+        assert s.value == (if rtl { -2.0 } else { -58.0 }) && s.changes == 3
+    }
+}

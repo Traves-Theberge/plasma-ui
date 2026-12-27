@@ -14,7 +14,7 @@ priv fn accessible_controls(s: State, mut v: ui.View<Msg>) {
         plasma.select(mut v,"simple","Folder",["Home","Work"],0,true,p,{ e => .Select(e) })
         plasma.search_select(mut v,"find","Input",["Piano","Guitar"],1,true,s.search,p,
             { e => .Select(e) },{ move text => .Query(move text) })
-        plasma.actions(mut v,"actions","Save",plasma.ButtonSpec { disabled: true },p,.Cancel,.Accept)
+        plasma.actions(mut v,"actions","Save",plasma.ButtonSpec { disabled: true },p,.Alert(s.alert.request(.Cancel)),.Alert(s.alert.request(.Accept)))
     }
 }
 

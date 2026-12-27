@@ -1,0 +1,110 @@
+namespace gallery.tests
+
+test "saved preferences round trip independently of the current desktop" {
+    for mode in 0..4u64 {
+        for accent in 0..5u64 {
+            for density in [plasma.Density.Regular,.Compact] {
+                let .Some(t) = plasma.Theme.from_indices(mode,accent,density) else { assert false; return }
+                assert t.mode.index() == mode && t.accent.index() == accent && t.density == density
+                assert plasma.Theme.decode(t.encode()) is .Some(saved) && saved == t
+            }
+        }
+    }
+    assert plasma.Theme {}.encode() == 1000
+    assert plasma.Theme { mode: .System, accent: .Rose, density: .Compact }.encode() == 1341
+    for code in [0u32,999,1002,1050,1400,2000,4294967295] {
+        assert plasma.Theme.decode(code) is .None
+    }
+}
+
+test "only system follows the host and contrast takes precedence over a light desktop" {
+    for scheme in [0u32,1,2,3,4294967295] {
+        for contrast in [0u32,1,2,4294967295] {
+            let system = plasma.SystemAppearance.from_portal(scheme,contrast)
+            for fixed in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+                assert fixed.resolve(system) == fixed
+            }
+            let current = plasma.ThemeMode.System.resolve(system)
+            if contrast == 1 { assert current is .HighContrast }
+            else if scheme == 2 { assert current is .Light }
+            else { assert current is .Dark }
+        }
+    }
+    assert plasma.Theme { mode: .System }.palette().background == plasma.Palette {}.background
+}
+
+test "scoped themes inherit per axis without changing parents or siblings" {
+    let root = plasma.Theme { mode: .System, accent: .Mint, density: .Compact }
+    let child = root.scoped(plasma.ThemeOverride { mode: .Some(.HighContrast) })
+    let nested = child.scoped(plasma.ThemeOverride { accent: .Some(.Rose), density: .Some(.Regular) })
+    let sibling = root.scoped(plasma.ThemeOverride {})
+    let light = plasma.SystemAppearance { scheme: .Light }
+    assert sibling == root && sibling.palette(light).surface == plasma.Palette.light().surface
+    assert child.palette(light).surface == plasma.Palette.contrast().surface
+    assert child.palette(light).accent == 0x95ffcc && child.palette(light).density is .Compact
+    assert nested.palette(light).accent == 0xffa3b4 && nested.palette(light).density is .Regular
+    assert child.mode == nested.mode && root.mode is .System
+    let follow = nested.scoped(plasma.ThemeOverride { mode: .Some(.System) })
+    assert follow.palette(light).background == 0xf4f5f7
+    assert follow.palette().background == 0x0b0b0b && follow.palette().accent == 0xf495ac
+}
+
+test "a desktop change repaints only when the resolved palette changes" {
+    let s = gallery.State { theme: 3 }
+    let light = plasma.SystemAppearance { scheme: .Light }
+    let high = plasma.SystemAppearance { scheme: .Light, high_contrast: true }
+    assert !s.observe_appearance(plasma.SystemAppearance { scheme: .Dark })
+    assert s.observe_appearance(light) && s.chrome() is .Light
+    assert !s.observe_appearance(light)
+    assert s.observe_appearance(high) && s.chrome() is .Dark
+    assert !s.observe_appearance(plasma.SystemAppearance { scheme: .Dark, high_contrast: true })
+    s.update(.Theme(0))
+    assert !s.observe_appearance(light) && s.chrome() is .Dark
+    s.update(.Theme(3))
+    assert s.chrome() is .Light && s.preferences().mode is .System
+}
+
+test "appearance keeps keyboard focus through a system update, preview override and reset" {
+    let body = ui.key("shell").child("root").child("workspace").child("pane").child("body0")
+    let modes = body.child("theme").child("mode")
+    let preview = body.child("local").child("scope")
+    for width in [480.0f32,539.0,540.0,680.0,820.0] {
+        for compact in [false,true] {
+            let s = gallery.State { compact, accent: 4 }
+            let w = ui.Scene.new<gallery.Msg>(width,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            for i in 0..4u64 {
+                let id = plasma.segment_id(modes,i)
+                let r = w.rect_of(id) ?? ui.Rect.zero()
+                assert r.x >= 152.0 && r.w > 0.0 && r.right() <= width
+                assert w.a11y.node(id) is .Some(n) && n.label_len > 0
+            }
+            w.input_with(mut s,.Focus(plasma.segment_id(modes,1)),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Left },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let system = plasma.segment_id(modes,0)
+            assert s.theme == 3 && w.focused() == system && w.focus_visible()
+            assert s.observe_appearance(plasma.SystemAppearance { scheme: .Light })
+            w.invalidate()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert w.focused() == system && s.palette().background == 0xf4f5f7
+            assert w.a11y.node(system) is .Some(n) && (n.flags & ui.SELECTED) != 0
+            for i in 0..3u64 {
+                let rr = w.rect_of(plasma.segment_id(preview,i)) ?? ui.Rect.zero()
+                assert rr.h > 0.0 && rr.right() <= width && rr.bottom() <= 448.0
+            }
+            w.input_with(mut s,.Focus(plasma.segment_id(preview,0)),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Right },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.preview == 1
+            assert w.focused() == plasma.segment_id(preview,1)
+            assert w.focus_visible()
+            assert s.preview_theme().mode is .Dark && s.preferences().mode is .System
+            assert s.palette().background == 0xf4f5f7 && s.preview_theme().palette(s.system).background == 0x0b0b0b
+            assert s.preview_theme().accent is .Rose && s.compact == compact
+            s.update(.Reset)
+            assert s.preview == 0 && s.preferences() == plasma.Theme {}
+        }
+    }
+}

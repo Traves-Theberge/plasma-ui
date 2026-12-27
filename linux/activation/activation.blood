@@ -1,0 +1,27 @@
+/// Opt-in extension for Plasma's staged Linux host on Blood 0.0.24.
+namespace ui
+
+@derive(Copy, Eq, Show)
+pub enum WaylandActivation { Queued, Invalid, Unavailable, Failed }
+
+/// Check the live destination on the UI thread before transferring a token.
+pub fn Window.can_activate_wayland(sh: ui.Window) -> bool needs { ui.WaylandHost } {
+    let handle = sh.host_handle()
+    handle != 0 && ui.WaylandHost.can_activate(handle) != 0
+}
+
+/// Supply precisely the token bytes, without a terminator. The caller's
+/// buffer is cleared on every outcome. Queued never promises keyboard focus.
+@budget(max_heap_allocs: 0)
+pub fn Window.request_wayland_activation(sh: ui.Window, mut token: [u8]) -> ui.WaylandActivation needs { ui.WaylandHost } {
+    defer { for i in 0..token.len { token[i] = 0 } }
+    if token.len == 0 || token.len > 4095 || !std.bytes.is_valid_utf8(token) { return .Invalid }
+    for i in 0..token.len { if token[i] == 0 { return .Invalid } }
+    let handle = sh.host_handle()
+    if handle == 0 { return .Unavailable }
+    match ui.WaylandHost.activate(handle,token) {
+        1 => .Queued
+        0 => .Unavailable
+        _ => .Failed
+    }
+}

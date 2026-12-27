@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Sourced inside the disposable Xvfb session. Only the test-owned socket and
+# an ALSA file sink exist in this process environment. Never replace Orca.
+set -euo pipefail
+[[ ${BASH_SOURCE[0]} != "$0" && ${PLASMA_ORCA:-} == 1 && ${PLASMA_PRIVATE_XVFB:-} == 1 &&
+   ${PLASMA_PRIVATE_ATSPI:-} == 1 && -n ${AT_SPI_BUS_ADDRESS:-} && $HOME == "$XDG_RUNTIME_DIR" ]]
+export XDG_DATA_HOME="$HOME/share" XDG_STATE_HOME="$HOME/state" XDG_CONFIG_HOME="$HOME/config"
+export GDK_BACKEND=x11 LANG=C.UTF-8 LC_ALL=C.UTF-8
+export SPEECHD_ADDRESS="unix_socket:$HOME/speech.sock" SPEECHD_CMD=/bin/false
+export PULSE_SERVER="unix:$HOME/no-pulse" PIPEWIRE_REMOTE="plasma-no-pipewire"
+export ALSA_CONFIG_PATH="$HOME/asound.conf"
+mkdir -p "$HOME/modules" "$HOME/log"
+cat >"$ALSA_CONFIG_PATH" <<CONFIG
+pcm.silence { type null }
+pcm.default {
+    type file
+    slave.pcm "silence"
+    file "$HOME/voice.raw"
+    format "raw"
+}
+CONFIG
+cat >"$HOME/speechd.conf" <<CONFIG
+LogLevel 5
+AudioOutputMethod "alsa"
+AudioALSADevice "default"
+AddModule "espeak-ng" "sd_espeak-ng" "espeak-ng.conf"
+DefaultModule espeak-ng
+DisableAutoSpawn
+CONFIG
+cp /etc/speech-dispatcher/modules/espeak-ng.conf "$HOME/modules/"
+speech-dispatcher -s -t 0 -C "$HOME" -L "$HOME/log" -P "$HOME/speech.pid" \
+    -c unix_socket -S "$HOME/speech.sock" >"$HOME/dispatcher.log" 2>&1 &
+dispatcher=$!
+for _ in {1..100}; do [[ ! -S $HOME/speech.sock ]] || break; sleep .05; done
+[[ -S $HOME/speech.sock ]] || { tail "$HOME/dispatcher.log"; exit 1; }
+orca >"$HOME/reader.log" 2>&1 &
+reader=$!
+for _ in {1..120}; do
+    [[ ! -s $HOME/voice.raw ]] || break
+    kill -0 "$reader" 2>/dev/null || break
+    sleep .1
+done
+if [[ ! -s $HOME/voice.raw ]]; then
+    tail "$HOME"/{reader,dispatcher}.log "$HOME"/log/* || true
+    exit 1
+fi

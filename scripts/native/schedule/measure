@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Call under the Blood lock once for each side of a pair.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+inc="$PWD/build/wgpu-native/include"
+if [[ ! -e $inc/webgpu/webgpu.h ]]; then inc="$HOME/git/blood-lab/tools/wgpu-native/include"; fi
+clang -Wall -Wextra -Werror -O2 -DPLASMA_ATSPI_HEAP -fPIC -shared -I"$inc" scripts/native/idle/count.c -ldl -pthread -o "$tmp/count.so"
+env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$tmp" XDG_RUNTIME_DIR="$tmp" \
+    XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" \
+    PLASMA_PRIVATE_XVFB=1 XDG_SESSION_TYPE=x11 xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96 -nolisten tcp' \
+    timeout 40 python3 -Bu scripts/native/schedule/measure.py "$@"

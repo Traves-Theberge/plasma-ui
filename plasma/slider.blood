@@ -1,0 +1,164 @@
+namespace plasma
+
+/// Distance in logical points from either end to the thumb center at its stop.
+pub const SLIDER_END_INSET: f32 = 8.0
+
+priv fn slider_length(length: f32) -> f32 {
+    if !std.f32.is_finite(length) || length <= 0.0 { 160.0 }
+    else { std.num.max<f32>(32.0,length) }
+}
+
+/// Center-to-center distance between stops for a requested SliderSpec.length.
+/// Center an adjacent scale or level of this length on the same axis.
+pub fn slider_travel(length: f32) -> f32 {
+    slider_length(length)-2.0*SLIDER_END_INSET
+}
+
+/// A single controlled value. Length is the long axis in logical points.
+/// A zero step gives continuous pointer input and one-percent key steps.
+@derive(Copy)
+pub struct SliderSpec {
+    min: f32 = 0.0
+    max: f32 = 1.0
+    step: f32 = 0.0
+    length: f32 = 160.0
+    vertical: bool = false
+    disabled: bool = false
+}
+
+/// Stable keyboard and accessibility target under the slider's root ID.
+pub fn slider_id(root: ui.Id) -> ui.Id { root.child("action") }
+
+priv fn SliderSpec.safe(spec: SliderSpec) -> SliderSpec {
+    let s = spec
+    if !std.f32.is_finite(s.min) || !std.f32.is_finite(s.max) || s.max <= s.min {
+        if !std.f32.is_finite(s.min) { s.min = 0.0 }
+        s.max = s.min
+        s.disabled = true
+    }
+    s.length = slider_length(s.length)
+    if !std.f32.is_finite(s.step) || s.step < 0.0 { s.step = 0.0 }
+    s
+}
+
+priv fn bounded(n: f32, s: SliderSpec) -> f32 {
+    if n >= s.max { s.max } else if n > s.min { n } else { s.min }
+}
+
+// Keep the exact upper bound as a final stop even when step does not divide
+// the span. All intermediate arithmetic uses f64 to avoid overflowing f32.
+priv fn from_position(x: f64, s: SliderSpec) -> f32 {
+    let lo = s.min.to_f64()
+    let hi = s.max.to_f64()
+    if x <= lo { return s.min }
+    if x >= hi { return s.max }
+    if s.step == 0.0 { return x.to_f32() }
+    let step = s.step.to_f64()
+    let below = lo+std.f64.floor((x-lo)/step)*step
+    let above = std.num.min<f64>(hi,below+step)
+    if x-below < above-x { below.to_f32() } else { above.to_f32() }
+}
+
+priv fn advance(value: f32, count: i64, s: SliderSpec) -> f32 {
+    let lo = s.min.to_f64()
+    let step = if s.step > 0.0 { s.step.to_f64() } else { (s.max.to_f64()-lo)/100.0 }
+    if step <= 0.0 { return s.min }
+    let index = (value.to_f64()-lo)/step
+    let nearest = std.f64.round(index)
+    // A value rounded to f32 may sit just to either side of its exact tick.
+    let base = if (lo+nearest*step).to_f32() == value { nearest }
+        else if count > 0 { std.f64.floor(index) } else { std.f64.ceil(index) }
+    bounded((lo+(base+count.to_f64())*step).to_f32(),s)
+}
+
+priv fn pointer_value(ev: ui.DragEvent, s: SliderSpec, reverse: bool) -> f32 {
+    let pos = if s.vertical { ev.y-ev.rect.y } else { ev.x-ev.rect.x }
+    let span = if s.vertical { ev.rect.h } else { ev.rect.w }
+    // Capture uses the presented rectangle, which may be constrained by layout.
+    let t = ui.clamp01((pos-SLIDER_END_INSET)/std.num.max<f32>(1.0,span-2.0*SLIDER_END_INSET))
+    let ratio = if reverse { 1.0-t } else { t }
+    if ratio == 0.0 { return s.min }
+    if ratio == 1.0 { return s.max }
+    from_position(s.min.to_f64()+(s.max.to_f64()-s.min.to_f64())*ratio.to_f64(),s)
+}
+
+priv fn adjust<Msg>(move ev: ui.InputEvent, s: SliderSpec, value: f32, rtl: bool, change: |f32| -> Msg) -> ui.Reply<Msg> {
+    let next = match ev.kind {
+        .Wheel { dx, dy, .. } => {
+            let delta = if dy != 0.0 || s.vertical { -dy } else if rtl { -dx } else { dx }
+            if delta == 0.0 || !std.f32.is_finite(delta) { return .Pass }
+            advance(value,if delta > 0.0 { 1 } else { -1 },s)
+        }
+        .Key { key, .. } => {
+            if ev.mods.cmd || ev.mods.opt || ev.mods.ctrl || ev.mods.shift { return .Pass }
+            match key {
+                .Home => s.min
+                .End => s.max
+                .Up => advance(value,1,s)
+                .Down => advance(value,-1,s)
+                .Right => advance(value,if rtl { -1 } else { 1 },s)
+                .Left => advance(value,if rtl { 1 } else { -1 },s)
+                .PageUp => advance(value,10,s)
+                .PageDown => advance(value,-10,s)
+                _ => return .Pass
+            }
+        }
+        _ => return .Pass
+    }
+    if next == value { .Take } else { .Send(change(next)) }
+}
+
+priv fn stroke(mut c: ui.canvas.Ctx, vertical: bool, a: f32, b: f32, cross: f32, width: f32, color: u32) {
+    if a == b { return }
+    let p = if vertical { ui.canvas.Pt.new(cross,a) } else { ui.canvas.Pt.new(a,cross) }
+    let q = if vertical { ui.canvas.Pt.new(cross,b) } else { ui.canvas.Pt.new(b,cross) }
+    c.line(p,q,ui.canvas.StrokeStyle { ink: ink(color), width, caps: ui.CAP_ROUND })
+}
+
+/// The application supplies both the value and its formatted description.
+/// A proposal takes effect only if accepted by the application. The callback
+/// is a pure message constructor, also called during draw and input probes.
+pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, formatted: str,
+    spec: SliderSpec, p: Palette, change: |f32| -> Msg) {
+    let s = spec.safe()
+    let current = bounded(value,s)
+    let rtl = !s.vertical && v.rtl()
+    let reverse = s.vertical || rtl
+    let ratio = if s.max == s.min { 0.0f32 } else {
+        ((current.to_f64()-s.min.to_f64())/(s.max.to_f64()-s.min.to_f64())).to_f32()
+    }
+    let cross = p.metrics().control
+    let w = if s.vertical { cross } else { s.length }
+    let h = if s.vertical { s.length } else { cross }
+    let action = v.style(ui.Style {
+        font: ui.Font.sized(0.0,0u8), radius: p.tokens.corners.panel, pad: ui.Insets.zero(),
+        color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()),
+        border_w: p.tokens.interaction.stroke, border: .Some(ui.Color.clear()), pressed_border: .Some(ink(p.focus)),
+        hover_bg: .Some(if s.disabled { ui.Color.clear() } else { ink(p.control) })
+    })
+    v.stack(key,ui.Box { w: .Fixed(w),h: .Fixed(h) }) { mut v =>
+        v.button_box("action",label,.Fill,.Fill,action,change(advance(current,1,s)))
+        v.describe(if s.disabled { ui.DISABLED } else { 0u8 },formatted)
+        v.describe_range(current,s.min,s.max,!s.disabled,true)
+        if !s.disabled {
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                if ev.kind is .Cancel { return .None }
+                let next = pointer_value(ev,s,reverse)
+                if next == current { .None } else { .Some(change(next)) }
+            })
+            v.on_input(|move ev| adjust(move ev,s,current,rtl,change))
+        }
+        v.canvas("rail",ui.Size { w,h }) { mut c,_ =>
+            let start = if reverse { s.length-SLIDER_END_INSET } else { SLIDER_END_INSET }
+            let end = s.length-start
+            let at = start+(end-start)*ratio
+            let center = cross*0.5
+            let fill = if s.disabled { p.track } else { p.accent }
+            stroke(mut c,s.vertical,start,end,center,4.0,if s.disabled { p.outline } else { p.track })
+            stroke(mut c,s.vertical,start,at,center,4.0,fill)
+            stroke(mut c,!s.vertical,center-4.0,center+4.0,at,10.0,if s.disabled { p.disabled_ink() } else { p.text })
+            stroke(mut c,!s.vertical,center-4.0,center+4.0,at,2.0,p.surface)
+        }
+        v.decorative()
+    }
+}

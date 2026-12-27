@@ -1,0 +1,151 @@
+namespace gallery.tests
+
+priv fn mount_note(portal: plasma.Portal, mut v: ui.View<u64>, root: plasma.RootView) -> bool {
+    portal.render(mut v,root,"note",plasma.PortalLayout { align: .End, justify: .End }) { mut v =>
+        v.button("action","Detached",2)
+    }
+}
+
+test "portal requires its own live host, base origin and one destination per draw" {
+    let a = plasma.RootView.new(ui.key("first"))
+    let b = plasma.RootView.new(ui.key("second"))
+    let v = ui.View.new<u64>(16,320.0,220.0)
+    let host = ui.key("host")
+    let origin = host.child("clip").child("open")
+    let portal = plasma.Portal { host, origin, owner: a.current() }
+    assert !mount_note(portal,mut v,a)
+    let shell = v.open_stack("host",ui.Box.fill())
+    assert !mount_note(portal,mut v,a)
+    let clip = v.open_col("clip",ui.Box {})
+    v.button("open","Open",1)
+    assert !mount_note(portal,mut v,a)
+    v.end(move clip)
+    let other = plasma.Portal { host: ui.key("wrong"), ..portal }
+    assert !mount_note(other,mut v,a) && !mount_note(portal,mut v,b)
+    let absent = plasma.Portal { origin: host.child("removed"), ..portal }
+    assert !mount_note(absent,mut v,a) && v.node_count() == 3
+    assert mount_note(portal,mut v,a)
+    assert !mount_note(portal,mut v,a) && v.node_count() == 5 && v.msgs.len() == 2
+    assert v.last_id() == portal.id("note").child("action")
+    assert v.decl.parent[3] == 0 && v.decl.parent[4] == 3
+    assert v.decl.is_overlay(3) && !v.decl.style_of(3).blocks_input
+    v.end(move shell)
+    v.begin()
+    let again = v.open_stack("host",ui.Box.fill())
+    v.col("clip",ui.Box {}) { mut v => v.button("replacement","Open",1) }
+    assert !mount_note(portal,mut v,a)
+    let replacement = plasma.Portal { origin: host.child("clip").child("replacement"), ..portal }
+    a.close()
+    assert !mount_note(replacement,mut v,a)
+    a = plasma.RootView.new(ui.key("reopened"))
+    assert !mount_note(replacement,mut v,a)
+    assert mount_note(plasma.Portal { owner: a.current(), ..replacement },mut v,a)
+    v.end(move again)
+}
+
+priv fn mount_trap(portal: plasma.Portal, mut v: ui.View<u64>, root: plasma.RootView) -> bool {
+    portal.trap(mut v,root,"note","More",plasma.Palette {},1) { mut v =>
+        v.button("inside","Inside",2)
+    }
+}
+
+test "a modal portal checks the serial even when its opener and key are reused" {
+    let root = plasma.RootView.new(ui.key("window"))
+    let host = ui.key("host")
+    let origin = host.child("open")
+    let trigger = plasma.FocusTarget { id: origin }
+    let entry = plasma.FocusEntry { key: host.child("note"), opener: origin }
+    let inside = plasma.FocusTarget { id: plasma.focus_close_id(entry.key) }
+    let v = ui.View.new<u64>(16,320.0,220.0)
+    let shell = v.open_stack("host",ui.Box.fill())
+    v.button("open","Open",1)
+    let cmds = ui.Cmds.new<u64>()
+    let parent = root.current()
+    let base = plasma.Portal { host, origin, owner: parent }
+    assert !mount_trap(base,mut v,root)
+    assert root.enter(mut cmds,parent,entry,[trigger],[inside])
+    let old = plasma.Portal { host, origin, owner: root.current() }
+    assert root.leave(mut cmds,old.owner,[trigger])
+    assert root.enter(mut cmds,parent,entry,[trigger],[inside])
+    let active = plasma.Portal { host, origin, owner: root.current() }
+    assert !mount_trap(old,mut v,root) && !mount_note(active,mut v,root)
+    assert mount_trap(active,mut v,root) && !mount_trap(active,mut v,root)
+    assert v.decl.find(inside.id) is .Some(_) && v.decl.style_of(2).blocks_input
+    v.end(move shell)
+}
+
+priv fn clipped_portal(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let host = ui.key("host")
+    let clip = v.style(ui.Style { clip_children: true })
+    let surface = v.open_stack("host",ui.Box.fill())
+    defer v.end(move surface)
+    v.col("clip",ui.Box { w: .Fixed(110.0), h: .Fixed(45.0), style: clip }) { mut v =>
+        v.button("source","Source",.Flip)
+    }
+    let portal = plasma.Portal { host, origin: host.child("clip").child("source"), owner: s.root.current() }
+    let _ = portal.render(mut v,s.root,"note",plasma.PortalLayout { align: .End, justify: .End }) { mut v =>
+        v.button("action","Detached",.Check)
+    }
+}
+
+test "a detached button is reachable outside its source clip with one reading and tab order" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(360.0,220.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},clipped_portal)
+    let host = ui.key("host")
+    let clip = host.child("clip")
+    let source = clip.child("source")
+    let target = host.child("note").child("action")
+    let bounds = w.rect_of(clip) ?? ui.Rect.zero()
+    let hit = w.rect_of(target) ?? ui.Rect.zero()
+    assert hit.x > bounds.right() && hit.y > bounds.bottom() && hit.w > 0.0
+    let .Some(a) = w.a11y.curr.find(source) else { assert false; return }
+    let .Some(b) = w.a11y.curr.find(target) else { assert false; return }
+    assert a < b && w.a11y.speak(target) == "Detached, button"
+    w.input_with(mut s,.Focus(source),clipped_portal,gallery.on)
+    w.input_with(mut s,.Key { key: .Tab },clipped_portal,gallery.on)
+    assert w.focused() == target
+    w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },clipped_portal,gallery.on)
+    assert w.focused() == source
+    let checked = s.checked
+    let x = hit.x+hit.w*0.5
+    let y = hit.y+hit.h*0.5
+    w.input_with(mut s,.Down { x,y },clipped_portal,gallery.on)
+    w.input_with(mut s,.Up { x,y },clipped_portal,gallery.on)
+    assert w.focused() == target && s.checked != checked
+    let enabled = s.enabled
+    w.input_with(mut s,.Activate { id: source },clipped_portal,gallery.on)
+    assert s.enabled != enabled
+}
+
+test "portal tip handles close, return, replacement and teardown at both densities" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.FOCUS, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let trigger = gallery.sample_id(gallery.FOCUS).child("code").child("tip")
+            let dismiss = ui.key("shell").child("tip").child("card").child("actions").child("close")
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            w.input_with(mut s,.Activate { id: trigger },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert w.focused() == dismiss && s.root.overlay_count() == 1 && !w.wants_frame()
+            let r = w.rect_of(dismiss) ?? ui.Rect.zero()
+            let card = w.rect_of(ui.key("shell").child("tip").child("card")) ?? ui.Rect.zero()
+            let opener = w.rect_of(gallery.sample_id(gallery.FOCUS).child("open")) ?? ui.Rect.zero()
+            assert opener.w > 0.0 && card.x > opener.right() && card.right() <= 480.0
+            assert r.h >= 24.0 && r.right() <= 480.0 && r.bottom() < 470.0
+            assert w.a11y.node(trigger) is .Some(_) && w.a11y.node(dismiss) is .Some(_)
+            w.input_with(mut s,.Key { key: .Escape },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.root.overlay_count() == 0 && w.focused() == trigger && w.control(dismiss) is .None
+            w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.root.overlay_count() == 1
+            ui.dispatch_with(mut w,mut s,.Page(0),gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.root.overlay_count() == 0 && w.a11y.node(dismiss) is .None
+        }
+    }
+}

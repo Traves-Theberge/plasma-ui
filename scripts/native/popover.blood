@@ -1,0 +1,60 @@
+namespace gallery
+
+priv fn send_view_key(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, code: ui.KeyIn) {
+    w.input_with(mut s,.Key { key: code },draw,on)
+    settle_focus(mut s,mut w)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+priv fn view_cycle(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, action: ui.Id, change: bool) -> bool {
+    let .Some(old) = s.root.top_layer() else { return false }
+    if change {
+        let date = s.focus.view.dates
+        send_view_key(mut w,mut s,mut sh,.Space)
+        if s.focus.view.dates == date || w.focused() != action || w.wants_frame() { return false }
+        send_view_key(mut w,mut s,mut sh,.Space)
+        return s.focus.view.dates == date && w.focused() == action && !w.wants_frame() &&
+            s.root.top_layer() is .Some(layer) && layer == old
+    }
+    send_view_key(mut w,mut s,mut sh,.Escape)
+    if w.focused() != options_id() || s.root.top_layer() is .Some(_) || w.wants_frame() { return false }
+    send_view_key(mut w,mut s,mut sh,.Enter)
+    let .Some(next) = s.root.top_layer() else { return false }
+    next != old && w.focused() == action && !w.wants_frame()
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let action = plasma.toggle_id(ui.key("shell").child("columns").child("panel").child("fields").child("date"))
+        for compact in [false,true] {
+            for modal in [false,true] {
+                let w = ui.Scene.new<Msg>(820.0,486.0)
+                let s = State { page: FOCUS, theme: if compact { 1 } else { 0 }, compact }
+                s.focus.view = PopoverDemo { active: true,modal }
+                let sh = ui.FakeShell {}
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+                w.input_with(mut s,.Focus(options_id()),draw,on)
+                send_view_key(mut w,mut s,mut sh,.Enter)
+                let theme = if compact { "light" } else { "dark" }
+                let mode = if modal { "modal" } else { "nonmodal" }
+                for change in [false,true] {
+                    for _ in 0..20u64 { if !view_cycle(mut w,mut s,mut sh,action,change) { return 1 } }
+                    let path = if change { "toggle" } else { "reopen" }
+                    let count = 1000u64
+                    for trial in 1..6u64 {
+                        let allocations = std.perf.heap_allocs()
+                        let bytes = std.perf.heap_bytes()
+                        let start = std.perf.now_ns()
+                        for _ in 0..count { if !view_cycle(mut w,mut s,mut sh,action,change) { return 2 } }
+                        let time = (std.perf.now_ns()-start)/count
+                        let calls = std.perf.heap_allocs()-allocations
+                        let size = std.perf.heap_bytes()-bytes
+                        std.sys.Stdio.eprintln("${trial},${theme},${mode},${path},${count},${time},${calls},${size}")
+                        if calls != 0 || size != 0 { return 3 }
+                    }
+                }
+            }
+        }
+    }
+    0
+}

@@ -1,0 +1,44 @@
+namespace gallery
+
+// Compare 10 in-flight samples per trip to immediate endpoint changes.
+// A deterministic clock drives the same host update used by both galleries.
+// Includes drawing, layout and semantics. No native renderer or submission.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for compact in [false,true] {
+            for reduced in [false,true] {
+                let s = State { page: 4,compact }
+                s.update(.Motion)
+                if reduced { s.update(.MotionMode(1)) }
+                let w = ui.Scene.new<Msg>(480.0,470.0)
+                let shell = ui.FakeShell {}
+                let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+                let start = 0u64
+                let calls = 0u64
+                let bytes = 0u64
+                for i in 0..1020u64 {
+                    if i == 20 {
+                        calls = std.perf.heap_allocs()
+                        bytes = std.perf.heap_bytes()
+                        start = std.perf.now_ns()
+                    }
+                    let now = i*25_000_000
+                    if reduced || i%10 == 0 {
+                        s.update(.Outro)
+                        s.motion.advance(mut w,now)
+                    }
+                    s.motion.advance(mut w,now+25_000_000)
+                    if w.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle { return 2 }
+                    if (s.motion.slide.wakeup() is .Idle) != (reduced || i%10 == 9) { return 3 }
+                }
+                let ns = (std.perf.now_ns()-start)/1000
+                let allocs = std.perf.heap_allocs()-calls
+                let size = std.perf.heap_bytes()-bytes
+                std.sys.Stdio.eprintln("compact=${compact} reduced=${reduced} updates=1000 allocs=${allocs} bytes=${size} ns/update=${ns}")
+                if w.wants_frame() || !(w.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle) { return 4 }
+                if allocs != 0 || size != 0 { return 5 }
+            }
+        }
+    }
+    0
+}

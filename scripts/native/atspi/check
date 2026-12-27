@@ -2,11 +2,23 @@
 # A private session bus launches a separate org.a11y.Bus and registry.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
+args=()
+case "${1:-}" in
+    "") unset PLASMA_ATSPI_CAPTURE ;;
+    updates) args=(--updates) ;;
+    dark|light) export PLASMA_ATSPI_CAPTURE=$1 ;;
+    *) echo "Usage: $0 [dark|light|updates]" >&2; exit 2 ;;
+esac
 tmp=$(mktemp -d)
 trap 'rm -r -- "$tmp"' EXIT
+source scripts/blood-env
+sdk=$(plasma_sdk)
+clang -std=c23 -Wall -Wextra -Werror -I"$sdk/pkg/ui" scripts/native/atspi/entry_test.c \
+    $(pkg-config --cflags --libs atk-bridge-2.0 atk gio-2.0) -lm -o "$tmp/entries"
+G_DEBUG=fatal-warnings "$tmp/entries"
 clang -O2 -Wall -Wextra scripts/native/drive.c -o build/native/drive -lX11 -lXtst
-env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u NO_AT_BRIDGE \
+env -u DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u AT_SPI_BUS_ADDRESS -u NO_AT_BRIDGE \
     HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp" XDG_CONFIG_HOME="$tmp" \
-    XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory PLASMA_PRIVATE_XVFB=1 PLASMA_PRIVATE_ATSPI=1 \
-    xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96' dbus-run-session -- \
-    scripts/native/atspi/session
+    XDG_SESSION_TYPE=x11 GSETTINGS_BACKEND=memory GIO_USE_VFS=local PLASMA_PRIVATE_XVFB=1 PLASMA_PRIVATE_ATSPI=1 \
+    xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96 -nolisten tcp' dbus-run-session -- \
+    scripts/native/atspi/session "${args[@]}"

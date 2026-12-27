@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+exec flock "$HOME/.cache/blood-heavy.lock" cargo run --locked --offline -p plasma-gallery

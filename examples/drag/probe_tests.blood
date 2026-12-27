@@ -1,0 +1,41 @@
+namespace drag
+
+// Warm the scene first. Measure routed motion, hit tests and full scene updates.
+test "drag motion has no warmed allocations or idle redraws" {
+    provide { std.sys.Host } { assert board_probe() }
+}
+
+priv fn board_probe() -> bool needs { std.sys.Stdio } {
+    let b = Board {}
+    let w = ui.Scene.new<BoardMsg>(520.0,360.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(b,mut sh,ui.OutlineText {},board_draw)
+    let r = w.rect_of(ui.key("routes").child("plane")) ?? ui.Rect.zero()
+    std.sys.Stdio.eprintln("board x=${r.x} y=${r.y} width=${r.w} height=${r.h}")
+    w.input_with(mut b,.Down { x: r.x+64.0, y: r.y+48.0 },board_draw,board_on)
+    if b.grabbed != 1 { return false }
+    let count = 1000u64
+    let blocks = 0u64
+    let bytes = 0u64
+    let start = 0u64
+    for i in 1..(21+count) {
+        if i == 21 {
+            blocks = std.perf.heap_allocs()
+            bytes = std.perf.heap_bytes()
+            start = std.perf.now_ns()
+        }
+        let y = if i%2 == 0 { 52.0f32 } else { 140.0f32 }
+        w.input_with(mut b,.Move { x: r.x+400.0, y: r.y+y },board_draw,board_on)
+        let kind = w.step_with(b,mut sh,ui.OutlineText {},board_draw)
+        if kind is .Idle || b.drag.hover != .Some(if i%2 == 0 { 10u64 } else { 20u64 }) { return false }
+    }
+    let ns = (std.perf.now_ns()-start)/count
+    let calls = std.perf.heap_allocs()-blocks
+    let size = std.perf.heap_bytes()-bytes
+    std.sys.Stdio.eprintln("drag updates=${count} allocs=${calls} bytes=${size} ns/update=${ns}")
+    w.input_with(mut b,.Up { x: r.x+400.0, y: r.y+52.0 },board_draw,board_on)
+    let _ = w.step_with(b,mut sh,ui.OutlineText {},board_draw)
+    let idle = w.step_with(b,mut sh,ui.OutlineText {},board_draw)
+    calls == 0 && size == 0 && b.drops == 1 && idle is .Idle && !w.wants_frame() && w.next_deadline_ns() is .None
+}
+

@@ -1,0 +1,81 @@
+namespace gallery
+
+// Fixed app names make this example independent of the machine's installed apps.
+// Source indices remain stable when language, direction or filter changes.
+const APPS: [str;8] = ["Studio Monitor","Browser","Music","Chat","Recorder","Podcast Studio","Video","Maps"]
+
+@derive(Copy)
+pub struct LanguageDemo {
+    active: bool = false
+    index: u64 = 0
+    rtl: bool = false
+    app: u64 = 0
+}
+
+fn State.show_languages(mut s: State, active: bool) {
+    if active == s.language.active { return }
+    s.choosing = false
+    s.language.active = active
+    if active { s.search.prepare(APPS) } else { s.search.prepare(s.devices.view_of()) }
+}
+
+fn State.inventory_count(s: State) -> u64 {
+    if s.language.active { APPS.len() } else { s.devices.len() }
+}
+
+fn State.picker_id(s: State) -> ui.Id {
+    let root = sample_id(7)
+    if s.language.active { root.child("local").child("apps") }
+    else { root.child("choices").child("primary").child("keyboard") }
+}
+
+priv fn figure(mut v: ui.View<Msg>, id: str, title: str, value: str, caption: ui.StyleId, number: ui.StyleId) {
+    v.col(id,ui.Box { gap: 3.0 }) { mut v =>
+        v.text("title",title,caption)
+        v.text("value",value,number)
+    }
+}
+
+fn language_example(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let demo = s.language
+    let locale: plasma.Locale = match demo.index { 1 => plasma.Locale.DeDE, 2 => .PlPL, _ => .EnUS }
+    let words = locale.labels()
+    words.filter = match locale { .EnUS => "Search apps", .DeDE => "Apps suchen", .PlPL => "Szukaj aplikacji" }
+    let title = match locale { .EnUS => "Application", .DeDE => "Anwendung", .PlPL => "Aplikacja" }
+    let forms = match locale {
+        .EnUS => plasma.Plurals { one: "app", other: "apps" }
+        .DeDE => plasma.Plurals { one: "App", other: "Apps" }
+        .PlPL => plasma.Plurals { one: "aplikacja", few: "aplikacje", other: "aplikacji" }
+    }
+    let count = if s.choosing { s.search.count(APPS.len()) } else { APPS.len() }
+    let date = locale.date(std.time.Date { year: 2026, month: 12, day: 7 }) ?? ""
+    let total = locale.number(1234567,2)
+    let m = p.metrics()
+    let caption = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let text = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let accent = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.accent)
+    let scope = plasma.direction_style(mut v,if demo.rtl { .RightToLeft } else { .LeftToRight })
+    v.key(.Char { ch: 'l' },ui.Mods { cmd: true },.NextLanguage)
+    v.row("tools",ui.Box { gap: m.gap, align: .Center }) { mut v =>
+        plasma.segments(mut v,"locale",["EN","DE","PL"],demo.index,p,{ i => .Language(i) })
+        v.text("hint","Ctrl L",caption)
+        v.space()
+        plasma.toggle(mut v,"rtl","RTL",plasma.ToggleSpec { pressed: demo.rtl },p,.Mirror,"Right to left")
+    }
+    v.col("local",ui.Box { gap: m.gap, style: scope }) { mut v =>
+        v.row("summary",ui.Box { gap: m.gap, pad: ui.Insets.xy(0.0,m.stack) }) { mut v =>
+            figure(mut v,"count",match locale { .EnUS => "Results", .DeDE => "Treffer", .PlPL => "Wyniki" },
+                locale.quantity(count,forms),caption,accent)
+            figure(mut v,"date",match locale { .EnUS => "Last scan", .DeDE => "Letzter Scan", .PlPL => "Skanowanie" },
+                date,caption,text)
+            figure(mut v,"size",match locale { .EnUS => "Storage", .DeDE => "Speicher", .PlPL => "Rozmiar" },
+                "${total} MB",caption,text)
+        }
+        plasma.rule(mut v,"line",p)
+        v.text("label",title,text)
+        v.describe_heading()
+        v.describe_locale(locale.tag())
+        words.search_select_editor(mut v,"apps",title,APPS,demo.app,s.choosing,s.search,s.editor,p,
+            { e => .Select(e) },{ move change => .Filter(move change) })
+    }
+}

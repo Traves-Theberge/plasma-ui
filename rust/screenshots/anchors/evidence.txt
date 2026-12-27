@@ -1,0 +1,16 @@
+Idle 2s CPU seconds 0.02 redraws 0
+Render count 39 construction allocations ['anchors false 32', 'anchors true 48']
+base (12, 12, 96, 40) (12, 12, 96, 40)
+below (12, 12, 184, 128) (12, 12, 184, 128)
+above (12, 84, 184, 200) (12, 84, 184, 200)
+shift (256, 84, 428, 200) (256, 84, 428, 200)
+narrow (56, 84, 228, 200) (56, 84, 228, 200)
+right (256, 12, 428, 128) (256, 12, 428, 128)
+closed (344, 12, 428, 40) (344, 12, 428, 40)
+dark (256, 12, 428, 128) (256, 12, 428, 128)
+light (256, 12, 428, 128) (256, 12, 428, 128)
+contrast (256, 12, 428, 128) (256, 12, 428, 128)
+compact-contrast (256, 12, 428, 118) (256, 12, 428, 118)
+compact-dark (256, 12, 428, 118) (256, 12, 428, 118)
+compact-light (256, 12, 428, 118) (256, 12, 428, 118)
+Placement movement, flip, shift, resize, themes and scene passed

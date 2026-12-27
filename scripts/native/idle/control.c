@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 int main(int argc, char **argv) {
-    if (!getenv("PLASMA_PRIVATE_XVFB") || (argc < 2 || argc > 4)) return 1;
+    if (!getenv("PLASMA_PRIVATE_XVFB") || (argc < 2 || argc > 6)) return 1;
     Display *d = XOpenDisplay(NULL);
     if (!d) return 2;
     Window root = DefaultRootWindow(d), parent, *wins, win = None;
@@ -17,12 +17,42 @@ int main(int argc, char **argv) {
     }
     XFree(wins);
     if (!win) return 4;
-    if (argc == 4) {
+    if (argc == 5 && !strcmp(argv[2],"hold")) {
+        XSetInputFocus(d,win,RevertToParent,CurrentTime);
+        XTestFakeMotionEvent(d,-1,atoi(argv[3]),atoi(argv[4]),0);
+        XTestFakeButtonEvent(d,1,True,30);
+    } else if (argc == 5 && !strcmp(argv[2],"motion")) {
+        XTestFakeMotionEvent(d,-1,atoi(argv[3]),atoi(argv[4]),0);
+    } else if (argc == 3 && !strcmp(argv[2],"release")) {
+        XTestFakeButtonEvent(d,1,False,0);
+    } else if (argc == 3 && !strcmp(argv[2],"blur")) {
+        XSetInputFocus(d,root,RevertToParent,CurrentTime);
+    } else if (argc == 5 && (!strcmp(argv[2],"ctrl") || !strcmp(argv[2],"shift"))) {
+        KeyCode mod = XKeysymToKeycode(d,XStringToKeysym(!strcmp(argv[2],"ctrl") ? "Control_L" : "Shift_L"));
+        if (!mod) return 5;
+        XSetInputFocus(d,win,RevertToParent,CurrentTime);
+        XTestFakeKeyEvent(d,mod,True,0);
+        XTestFakeMotionEvent(d,-1,atoi(argv[3]),atoi(argv[4]),20);
+        XTestFakeButtonEvent(d,1,True,30);
+        XTestFakeButtonEvent(d,1,False,40);
+        XTestFakeKeyEvent(d,mod,False,20);
+    } else if (argc == 5 && !strcmp(argv[2],"resize")) {
+        int w = atoi(argv[3]), h = atoi(argv[4]);
+        if (w <= 0 || w > DisplayWidth(d,DefaultScreen(d)) ||
+            h <= 0 || h > DisplayHeight(d,DefaultScreen(d))) return 6;
+        XResizeWindow(d,win,(unsigned)w,(unsigned)h);
+    } else if (argc >= 4) {
+        // x y [button] for a click or wheel notch, x y endX endY for a drag.
+        int button = argc == 5 ? atoi(argv[4]) : 1;
         XSetInputFocus(d,win,RevertToParent,CurrentTime);
         XTestFakeMotionEvent(d,-1,atoi(argv[2]),atoi(argv[3]),0);
-        XTestFakeButtonEvent(d,1,True,30);
-        XTestFakeButtonEvent(d,1,False,30);
+        XTestFakeButtonEvent(d,button,True,30);
+        if (argc == 6)
+            XTestFakeMotionEvent(d,-1,atoi(argv[4]),atoi(argv[5]),100);
+        XTestFakeButtonEvent(d,button,False,60);
         XTestFakeMotionEvent(d,-1,1,1,30);
+    } else if (argc == 3 && !strcmp(argv[2],"narrow")) {
+        XResizeWindow(d,win,480,470);
     } else if (argc == 3) {
         const char *name = argv[2];
         const char *modifier = NULL;

@@ -1,0 +1,134 @@
+namespace plasma
+
+/// Stable identities only. RootView owns the single registration and opener.
+/// Use the same destination key for construction and render.
+@derive(Copy, Eq)
+pub struct Popup {
+    priv host: ui.Id
+    priv trigger: ui.Id
+    priv destination: ui.Id
+}
+
+pub fn Popup.new(host: ui.Id, trigger: ui.Id, key: str) -> Popup {
+    Popup { host,trigger,destination: if key.len == 0 { ui.Id.none() } else { host.child(key) } }
+}
+
+pub fn Popup.panel(p: Popup) -> ui.Id { p.destination.child("panel") }
+
+/// Identity for an open request emitted by the currently closed trigger.
+/// The application rechecks the current placement and enabled targets on open.
+@derive(Copy)
+pub struct PopupOpen {
+    priv popup: Popup
+    priv owner: FocusScope
+    priv generation: u64
+}
+
+pub fn Popup.request(p: Popup, root: RootView) -> PopupOpen {
+    // A trigger rendered while already open cannot queue another opening
+    // to be delivered after Close. A registered layer always has a nonzero
+    // generation, and the root refuses wraparound.
+    let generation = if root.has_panel(p.panel()) { 0u64 } else { root.generation }
+    PopupOpen { popup: p,owner: root.current(),generation }
+}
+
+/// Includes suspended registrations. Use this token when retiring an owner.
+pub fn Popup.registered(p: Popup, root: RootView) -> Option<DismissableLayer> {
+    let panel = p.panel()
+    for item in root.panels {
+        if item.layer.panel == panel && item.opener == p.trigger { return .Some(item.layer) }
+    }
+    .None
+}
+
+/// Visible for rendering. Only the top peer can accept dismissals.
+pub fn Popup.layer(p: Popup, root: RootView) -> Option<DismissableLayer> {
+    if root.depth() != 0 { return .None }
+    p.registered(root)
+}
+
+fn offered(out: Placed) -> bool {
+    let r = out.rect
+    r.w > 0.0 && r.h > 0.0 && r.x >= 0.0 && r.y >= 0.0 &&
+        std.f32.is_finite(r.right()) && std.f32.is_finite(r.bottom())
+}
+
+fn Popup.permits(p: Popup, root: RootView, request: PopupOpen) -> bool {
+    p == request.popup && request.generation == root.generation && !p.host.is_none() &&
+        !p.destination.is_none() && p.host != p.trigger && p.trigger != p.destination && p.trigger != p.panel()
+}
+
+/// Pass .None if content cannot use a reduced offer. The parent slice must
+/// reflect the surviving controls and their actual enabled states.
+pub fn Popup.open<Msg>(p: Popup, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    request: PopupOpen, offer: Option<Placed>, parent: [FocusTarget], children: [FocusTarget],
+    initial: ui.Id = ui.Id.none(), policy: OverlayPolicy = OverlayPolicy {}) -> Option<DismissableLayer> {
+    if !p.permits(root,request) { return .None }
+    let .Some(out) = offer else { return .None }
+    if !offered(out) { return .None }
+    let entry = FocusEntry { key: p.panel(), opener: p.trigger, initial }
+    root.show_overlay(mut cmds,request.owner,entry,parent,children,policy)
+}
+
+pub fn Popup.dismiss<Msg>(p: Popup, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    request: DismissRequest, parent: [FocusTarget]) -> bool {
+    let .Some(layer) = p.layer(root) else { return false }
+    layer == request.layer && root.dismiss_layer(mut cmds,request,parent)
+}
+
+/// Before removing a trigger or losing its offer, use the last committed
+/// scene. Leave focus alone if the panel is suspended or focus moved away.
+pub fn Popup.unmount<Msg>(p: Popup, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    layer: DismissableLayer, scene: ui.Scene<Msg>, parent: [FocusTarget]) -> bool {
+    let .Some(active) = p.registered(root) else { return false }
+    if layer != active { return false }
+    if root.top_layer() is .Some(top) && layer == top && !scene.focused().is_none() {
+        if scene.slab.v.decl.find(scene.focused()) is .Some(i) && contains_focus(scene,layer.panel,[],i) {
+            return root.dismiss_layer(mut cmds,layer.request(.Close),parent)
+        }
+    }
+    root.forget_overlay(layer)
+}
+
+/// Declare after the trigger in the chosen stack, in overlay paint order.
+/// Placement is in the stack's physical coordinates even when its content is RTL.
+/// Recompute it each draw. Rendering cannot open, close or refocus a panel.
+@inline
+pub fn Popup.render<Msg>(p: Popup, mut v: ui.View<Msg>, root: RootView, key: str,
+    offer: Option<Placed>, box: ui.Box, body: |mut ui.View<Msg>, move DismissableLayer, move Placed| -> ()) -> bool {
+    let .Some(layer) = p.layer(root) else { return false }
+    let .Some(out) = offer else { return false }
+    if !offered(out) || p.destination != p.host.child(key) { return false }
+    let portal = Portal { host: p.host,origin: p.trigger,owner: layer.owner }
+    let base = v.lookup_style(box.style)
+    let direction = if v.rtl() && base.direction is .Inherit { ui.Direction.RightToLeft } else { base.direction }
+    portal.position(mut v,root,key,out.layout(),true) { mut v =>
+        let style = v.style(ui.Style { overlay: true,blocks_input: true,direction,..base })
+        let panel = v.open_col("panel",ui.Box { style,w: .Fixed(out.rect.w),h: .Fixed(out.rect.h),
+            min_w: 0.0,min_h: 0.0,max_w: 0.0,max_h: 0.0,..box })
+        defer v.end(move panel)
+        body(mut v,layer,out)
+    }
+}
+
+/// Opt-in host filter for the top peer. Pass through the trigger and named
+/// branches so they can control the popup. Consume plain Escape once.
+/// Apps with nested editors may instead route Escape on the child controls.
+pub fn Popup.host<Msg>(p: Popup, mut gesture: DismissGesture, root: RootView, scene: ui.Scene<Msg>,
+    ev: ui.engine.HostEvent, branches: [ui.Id]) -> DismissRoute {
+    let escape = ev.kind == ui.engine.EV_KEY && ui.engine.mac_key(ev.a) is .Escape &&
+        ui.engine.mac_mods(ev.mods) == (ui.Mods {})
+    let .Some(layer) = root.top_layer() else {
+        // The first Escape may already have restored the opener. Do not
+        // let OS repeats of that same press activate its parent shortcut.
+        if escape && (ev.mods & ui.engine.MOD_REPEAT) != 0u32 && root.attached() &&
+            !p.trigger.is_none() && scene.focused() == p.trigger { return .Consume }
+        return .Pass
+    }
+    if !(p.layer(root) is .Some(own) && own == layer) { return .Pass }
+    if escape {
+        if (ev.mods & ui.engine.MOD_REPEAT) != 0u32 || !layer.escape { return .Consume }
+        return .Request(layer.request(.Escape))
+    }
+    gesture.host(layer,root,scene,ev,branches,p.trigger)
+}

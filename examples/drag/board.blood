@@ -1,0 +1,166 @@
+namespace drag
+
+// A standalone scene for scripts/native/build drag. IDs are stable, not slots.
+// One capture owner covers the sources and background. Pick exactly one path.
+pub struct Board {
+    drag: plasma.DragSession = plasma.DragSession {}
+    selected: u64 = 0
+    grabbed: u64 = 0
+    assigned: u64 = 0
+    dest: u64 = 0
+    drops: u64 = 0
+    dismissals: u64 = 0
+    middle: u64 = 0
+    wheel: f32 = 0.0
+    revision: u64 = 1
+    light: bool = false
+}
+
+@derive(Copy)
+pub enum BoardMsg { Input(plasma.DragInput), Theme, Reset }
+
+priv fn center(id: u64) -> ui.canvas.Pt {
+    match id {
+        1 => ui.canvas.Pt.new(64.0,48.0)
+        2 => ui.canvas.Pt.new(132.0,96.0)
+        4 => ui.canvas.Pt.new(64.0,144.0)
+        10 => ui.canvas.Pt.new(400.0,52.0)
+        _ => ui.canvas.Pt.new(400.0,140.0)
+    }
+}
+
+priv fn inside(p: ui.canvas.Pt, id: u64, radius: f32) -> bool {
+    let c = center(id)
+    let dx = p.x-c.x
+    let dy = p.y-c.y
+    dx*dx+dy*dy <= radius*radius
+}
+
+priv fn source_at(p: ui.canvas.Pt) -> Option<u64> {
+    for id in [1u64,2,4] {
+        if inside(p,id,21.0) { return .Some(id) }
+    }
+    .None
+}
+
+priv fn target_at(p: ui.canvas.Pt) -> Option<u64> {
+    if inside(p,10,30.0) { return .Some(10) }
+    if ui.Rect.new(360.0,116.0,80.0,48.0).contains(p.x,p.y) { return .Some(20) }
+    .None
+}
+
+pub fn Board.apply(mut b: Board, input: plasma.DragInput) {
+    let a = b.drag.route(input,b.revision,source_at(input.point),target_at(input.point))
+    match a {
+        .Grab(id,extend) => {
+            if extend { b.selected = b.selected ^ id }
+            else if (b.selected & id) == 0 { b.selected = id }
+            b.grabbed = if (b.selected & id) == 0 { id } else { b.selected }
+        }
+        .Background => { b.selected = 0 }
+        .Box(r) => {
+            for id in [1u64,2,4] {
+                let p = center(id)
+                if p.x >= r.x && p.x <= r.right() && p.y >= r.y && p.y <= r.bottom() {
+                    b.selected = b.selected | id
+                }
+            }
+        }
+        .BackgroundClick => b.dismissals += 1
+        .Drop(_,dest) => {
+            b.assigned = b.grabbed
+            b.dest = dest
+            b.drops += 1
+        }
+        .Middle(id) => b.middle = b.middle ^ id
+        .Wheel(_,dy) => b.wheel += dy
+        .Cancel | .None => {}
+    }
+    if !b.drag.active { b.grabbed = 0 }
+}
+
+pub fn board_on(mut b: Board, move msg: BoardMsg, move cmds: ui.Cmds<BoardMsg>) -> ui.Cmds<BoardMsg> {
+    match msg {
+        .Theme => b.light = !b.light
+        .Reset => b = Board { light: b.light }
+        .Input(e) => b.apply(e)
+    }
+    move cmds
+}
+
+priv fn outline_box(mut c: ui.canvas.Ctx, r: ui.Rect, stroke: ui.canvas.StrokeStyle) {
+    let a = ui.canvas.Pt.new(r.x,r.y)
+    let b = ui.canvas.Pt.new(r.right(),r.y)
+    let d = ui.canvas.Pt.new(r.right(),r.bottom())
+    let e = ui.canvas.Pt.new(r.x,r.bottom())
+    c.line(a,b,stroke)
+    c.line(b,d,stroke)
+    c.line(d,e,stroke)
+    c.line(e,a,stroke)
+}
+
+priv fn routes(b: Board, mut c: ui.canvas.Ctx, p: plasma.Palette) {
+    let live = b.drag.moved && b.drag.source is .Some(_)
+    let group = if live { b.grabbed } else { b.assigned }
+    let end = if live { b.drag.at } else { center(b.dest) }
+    for id in [1u64,2,4] {
+        let start = center(id)
+        if (group & id) != 0 {
+            c.quad_bezier(start,ui.canvas.Pt.new(244.0,start.y),end,
+                ui.canvas.StrokeStyle { width: 1.6, ink: plasma.ink(if live { p.accent } else { p.success }) })
+        }
+        let selected = (b.selected & id) != 0
+        c.arc(start,20.0,0.0,6.283185,ui.canvas.StrokeStyle { width: 2.0, ink: plasma.ink(if selected { p.accent } else { p.track }) })
+        c.arc(start,12.0,0.0,6.283185,ui.canvas.StrokeStyle { width: 12.0, ink: plasma.ink(if selected { p.control } else { p.background }) })
+        c.arc(start,3.0,0.0,6.283185,ui.canvas.StrokeStyle { width: 6.0, ink: plasma.ink(if (b.middle & id) != 0 { p.warning } else if selected { p.accent } else { p.muted }) })
+    }
+    for id in [10u64,20] {
+        let color = if b.drag.hover == .Some(id) { p.focus } else if b.dest == id { p.success } else { p.track }
+        let style = ui.canvas.StrokeStyle { width: 2.0, ink: plasma.ink(color) }
+        if id == 10 { c.arc(center(id),30.0,0.0,6.283185,style) }
+        else { outline_box(mut c,ui.Rect.new(360.0,116.0,80.0,48.0),style) }
+        let y = center(id).y
+        c.line(ui.canvas.Pt.new(393.0,y),ui.canvas.Pt.new(407.0,y),style)
+        c.line(ui.canvas.Pt.new(400.0,y-7.0),ui.canvas.Pt.new(400.0,y+7.0),style)
+    }
+    if b.drag.moved && !live { outline_box(mut c,b.drag.bounds(),ui.canvas.StrokeStyle { width: 1.5, ink: plasma.ink(p.focus) }) }
+}
+
+pub fn board_draw(b: Board, mut v: ui.View<BoardMsg>) {
+    let p = if b.light { plasma.Palette.light() } else { plasma.Palette {} }
+    let base = v.style(ui.Style { bg: .Some(plasma.ink(p.surface)) })
+    let title = plasma.type_style(mut v,16.0,ui.FACE_SEMIBOLD,p.text)
+    let label = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
+    let value = plasma.type_style(mut v,12.0,ui.FACE_MEDIUM,p.accent)
+    v.col("routes",ui.Box { h: .Fill, pad: ui.Insets.all(24.0), gap: 8.0, style: base }) { mut v =>
+        v.row("top",ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
+            v.text("heading","Drag and drop",title)
+            v.describe_heading()
+            v.space()
+            plasma.button(mut v,"reset","Reset",.Normal,p,.Reset)
+            plasma.button(mut v,"theme",if b.light { "Dark" } else { "Light" },.Normal,p,.Theme)
+        }
+        v.text("hint","Ctrl or Shift to select multiple sources. Drag a box to select a group.",label)
+        plasma.rule(mut v,"above",p)
+        v.canvas_static("plane",ui.Size { w: 472.0, h: 192.0 }) { mut c => routes(b,mut c,p) }
+        v.describe_image("Drag selected sources to a circle or rectangle")
+        v.on_input(|move ev| {
+            let r = ev.rect
+            if plasma.drag_input(move ev,b.drag.active) is .Some(event) {
+                let input = event
+                // Hit tests and drawing use one plane, including outside capture.
+                input.point = ui.canvas.Pt.new(input.point.x-r.x,input.point.y-r.y)
+                return .Send(BoardMsg.Input(input))
+            }
+            .Pass
+        })
+        plasma.rule(mut v,"below",p)
+        v.row("stats",ui.Box { h: .Fixed(22.0), gap: 16.0, align: .Center }) { mut v =>
+            v.text("drops","Drops  ${b.drops}",label)
+            v.text("empty","Dismissals  ${b.dismissals}",label)
+            v.text("wheel","Wheel  ${b.wheel.to_i32()}",label)
+            v.space()
+            v.text("status",if b.drag.hover is .Some(_) { "Release to drop" } else if b.drag.moved { "Esc to cancel" } else { "Ready" },value)
+        }
+    }
+}

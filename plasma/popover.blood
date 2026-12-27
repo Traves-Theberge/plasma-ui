@@ -1,0 +1,152 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum PopoverMode { Nonmodal, Modal }
+
+/// Recreate from the same IDs, key and mode while open. The root owns
+/// the registration. The application owns data and accepts each request.
+pub struct Popover {
+    priv popup: Popup
+    priv mode: PopoverMode
+    priv title: str
+    priv description: str
+}
+
+pub fn Popover.new(host: ui.Id, trigger: ui.Id, key: str, move title: str,
+    mode: PopoverMode = .Nonmodal, move description: str = "") -> Popover {
+    Popover { popup: Popup.new(host,trigger,key),mode,title: move title,description: move description }
+}
+
+pub fn Popover.panel(p: Popover) -> ui.Id { p.popup.panel() }
+pub fn Popover.close_id(p: Popover) -> ui.Id { focus_close_id(p.popup.destination) }
+
+@derive(Copy)
+pub struct PopoverOpen {
+    priv request: PopupOpen
+    priv mode: PopoverMode
+}
+
+@derive(Copy)
+pub enum PopoverEvent { Show(PopoverOpen), Dismiss(DismissRequest) }
+
+pub fn Popover.request(p: Popover, root: RootView) -> PopoverOpen {
+    PopoverOpen { request: p.popup.request(root),mode: p.mode }
+}
+
+/// Also finds a covered registration, for teardown only.
+pub fn Popover.registered(p: Popover, root: RootView) -> Option<DismissableLayer> {
+    if p.mode is .Nonmodal { return p.popup.registered(root) }
+    for frame in root.focus.frames {
+        if frame.owner.id() == p.popup.destination && frame.opener == p.popup.trigger {
+            return .Some(DismissableLayer.modal(frame.owner))
+        }
+    }
+    .None
+}
+
+pub fn Popover.layer(p: Popover, root: RootView) -> Option<DismissableLayer> {
+    if p.mode is .Nonmodal { return p.popup.layer(root) }
+    if root.current().id() != p.popup.destination { return .None }
+    p.registered(root)
+}
+
+/// Match the actual rendered path. A disabled trigger remains readable.
+pub fn Popover.trigger<Msg>(p: Popover, mut v: ui.View<Msg>, root: RootView, key: str, label: str,
+    spec: ButtonSpec, palette: Palette, send: |PopoverEvent| -> Msg) {
+    let open = p.layer(root)
+    let event = match open {
+        .Some(layer) => PopoverEvent.Dismiss(layer.request(.Close))
+        .None => PopoverEvent.Show(p.request(root))
+    }
+    let disabled = spec.disabled || p.title.len == 0 || v.scope_id().child(key) != p.popup.trigger
+    button_with(mut v,key,label,ButtonSpec { disabled,..spec },palette,send(event))
+    if open is .Some(_) { v.describe(ui.EXPANDED,"") }
+}
+
+/// The built-in Close is always available, even with no enabled body actions.
+pub fn Popover.open<Msg>(p: Popover, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    token: PopoverOpen, offer: Option<Placed>, parent: [FocusTarget], children: [FocusTarget],
+    initial: ui.Id = ui.Id.none()) -> Option<DismissableLayer> {
+    if p.title.len == 0 || p.mode != token.mode || !p.popup.permits(root,token.request) ||
+        p.registered(root) is .Some(_) { return .None }
+    let id = if focus_position(children,initial) < children.len { initial } else { p.close_id() }
+    let first = [FocusTarget { id }]
+    if p.mode is .Nonmodal {
+        return p.popup.open(mut root,mut cmds,token.request,offer,parent,first,id,OverlayPolicy { focus_outside: true })
+    }
+    let .Some(out) = offer else { return .None }
+    let serial = root.generation.wrapping_add(1u64)
+    if !offered(out) || serial == 0 || root.has_panel(p.panel()) { return .None }
+    let entry = FocusEntry { key: p.popup.destination,opener: p.popup.trigger,initial: id }
+    if !root.enter(mut cmds,token.request.owner,entry,parent,first) { return .None }
+    root.generation = serial
+    root.top_layer()
+}
+
+pub fn Popover.dismiss<Msg>(p: Popover, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    request: DismissRequest, parent: [FocusTarget]) -> bool {
+    let .Some(layer) = p.layer(root) else { return false }
+    layer == request.layer && root.dismiss_layer(mut cmds,request,parent)
+}
+
+pub fn Popover.unmount<Msg>(p: Popover, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    layer: DismissableLayer, scene: ui.Scene<Msg>, parent: [FocusTarget]) -> bool {
+    if p.mode is .Nonmodal { return p.popup.unmount(mut root,mut cmds,layer,scene,parent) }
+    let .Some(active) = p.registered(root) else { return false }
+    layer == active && root.unmount(mut cmds,active.owner,parent)
+}
+
+/// Check after routing focus changes. Empty focus on window blur is ignored.
+pub fn Popover.departure<Msg>(p: Popover, root: RootView, scene: ui.Scene<Msg>) -> Option<DismissRequest> {
+    if p.mode is .Modal { return .None }
+    let .Some(layer) = p.layer(root) else { return .None }
+    if !(root.top_layer() is .Some(top) && top == layer) { return .None }
+    // A mouse press can focus the opener before its release delivers
+    // the toggle. Closing here would turn that same click into a reopen.
+    if scene.pressed() == p.popup.trigger { return .None }
+    layer.focus(root,scene,[])
+}
+
+/// Filter before ordinary dispatch. Route a modal's first Escape through
+/// Blood so a focused child binding gets first refusal.
+pub fn Popover.host<Msg>(p: Popover, mut gesture: DismissGesture, root: RootView,
+    scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> DismissRoute {
+    if p.mode is .Modal && root.depth() != 0 {
+        let .Some(layer) = p.layer(root) else { return .Pass }
+        return gesture.host(layer,root,scene,ev,[])
+    }
+    p.popup.host(mut gesture,root,scene,ev,[])
+}
+
+/// Render in the root stack, after its persistent trigger. As with Portal,
+/// render only the current modal in the Layer plane. Recompute the offer
+/// at each size. The caller must retire an unusable offer outside draw.
+pub fn Popover.render<Msg>(p: Popover, mut v: ui.View<Msg>, root: RootView, key: str, offer: Option<Placed>,
+    palette: Palette, words: Labels, send: |PopoverEvent| -> Msg,
+    body: |mut ui.View<Msg>, move DismissableLayer, move Placed| -> ()) -> bool {
+    let .Some(layer) = p.layer(root) else { return false }
+    let .Some(out) = offer else { return false }
+    let modal = p.mode is .Modal
+    let portal = Portal { host: p.popup.host,origin: p.popup.trigger,owner: layer.owner }
+    if !offered(out) || portal.id(key) != p.popup.destination || !portal.accepts_panel(v,root,key,modal) { return false }
+    let dir = if v.rtl() { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
+    let t = palette.tokens
+    let outer = v.style(ui.Style { overlay: true,blocks_input: modal,direction: .LeftToRight,
+        bg: if modal { .Some(ui.Color.srgb(0,0,0,t.elevation.scrim)) } else { .None } })
+    let style = v.style(t.elevation.dialog.apply(ui.Style { overlay: true,blocks_input: true,direction: dir,
+        bg: .Some(ink(palette.surface)),radius: t.corners.panel,border_w: t.interaction.stroke,border: .Some(ink(palette.outline)) }))
+    let pos = out.layout()
+    let stack = v.open_col(key,ui.Box { style: outer,h: .Fill,snap: true,pad: pos.pad,align: pos.align,justify: pos.justify })
+    defer v.end(move stack)
+    let panel = v.open_col("panel",ui.Box { style,w: .Fixed(out.rect.w),h: .Fixed(out.rect.h),
+        pad: ui.Insets.all(t.space.block),gap: palette.metrics().gap })
+    defer v.end(move panel)
+    name_focus_panel(mut v,p.title,send(.Dismiss(layer.request(.Escape))))
+    words.focus_header(mut v,p.title,palette,send(.Dismiss(layer.request(.Close))))
+    if p.description.len != 0 {
+        let hint = type_style(mut v,t.type_scale.body,ui.FACE_REGULAR,palette.muted)
+        v.text_box("popover-description",p.description,.Fill,.Hug,hint)
+    }
+    body(mut v,layer,out)
+    true
+}

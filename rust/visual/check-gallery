@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+lock="$HOME/.cache/blood-heavy.lock"
+flock "$lock" cargo build --offline --locked -p plasma-gallery
+flock "$lock" python3 visual/gallery.py
+flock "$lock" python3 visual/composition.py
+flock "$lock" python3 visual/choices.py
+flock "$lock" python3 visual/ownership.py
+flock --close "$lock" python3 visual/split.py
+flock --close "$lock" python3 visual/menus.py
+flock --close "$lock" python3 visual/modal_pages.py

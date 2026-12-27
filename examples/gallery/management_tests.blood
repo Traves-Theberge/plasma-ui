@@ -112,29 +112,29 @@ test "workspace controls restore through nested cancellation, disable, deletion 
             let button = w.rect_of(target) ?? ui.Rect.zero()
             assert button.h >= 24.0 && button.bottom() <= 448.0
             let r = w.rect_of(archive) ?? ui.Rect.zero()
-            assert r.h == (if compact { 24.0f32 } else { 27.0f32 }) && r.right() <= 480.0 && r.bottom() < 448.0
+            assert r.h == (if compact { 24.0f32 } else { 28.0f32 }) && r.right() <= 480.0 && r.bottom() < 448.0
             assert std.text.contains(w.a11y.speak(projects),"Projects")
             assert std.text.contains(w.a11y.speak(restore),"dimmed")
             w.input_with(mut s,.Focus(projects),gallery.draw,gallery.on)
             navigate(mut w,mut s,.Enter)
             assert w.focused() == plasma.focus_close_id(modal) && w.focus_visible()
             assert w.a11y.node(projects) is .None && std.text.contains(w.a11y.speak(modal.child("panel")),"Manage Projects")
-            let old = s.management.scopes.current()
+            let old = s.root.current()
             navigate(mut w,mut s,.Tab,true)
             assert w.focused() == remove
             navigate(mut w,mut s,.Space)
-            assert w.focused() == plasma.confirmation_cancel_id(confirm) && s.management.scopes.depth() == 2
+            assert w.focused() == plasma.confirmation_cancel_id(confirm) && s.root.depth() == 2
             assert w.a11y.node(remove) is .None
             ui.dispatch_with(mut w,mut s,.Manage(old,.Disable),gallery.draw,gallery.on)
             ui.dispatch_with(mut w,mut s,.Page(0),gallery.draw,gallery.on)
-            assert s.page == gallery.MANAGEMENT && s.management.scopes.depth() == 2
+            assert s.page == gallery.MANAGEMENT && s.root.depth() == 2
             navigate(mut w,mut s,.Escape)
-            assert w.focused() == remove && w.focus_visible() && s.management.scopes.depth() == 1
+            assert w.focused() == remove && w.focus_visible() && s.root.depth() == 1
             navigate(mut w,mut s,.Escape)
             assert w.focused() == projects && w.focus_visible()
             navigate(mut w,mut s,.Enter)
             ui.dispatch_with(mut w,mut s,.Manage(old,.Close),gallery.draw,gallery.on)
-            assert s.management.scopes.depth() == 1
+            assert s.root.depth() == 1
             navigate(mut w,mut s,.Tab)
             assert w.focused() == disable
             navigate(mut w,mut s,.Enter)
@@ -148,7 +148,7 @@ test "workspace controls restore through nested cancellation, disable, deletion 
             navigate(mut w,mut s,.Enter)
             navigate(mut w,mut s,.Tab)
             navigate(mut w,mut s,.Enter)
-            assert w.focused() == archive && w.focus_visible() && s.management.scopes.depth() == 0
+            assert w.focused() == archive && w.focus_visible() && s.root.depth() == 0
             assert w.a11y.node(inbox) is .None && !w.wants_frame()
             navigate(mut w,mut s,.Delete)
             assert w.focused() == restore && w.focus_visible() && w.a11y.node(archive) is .None

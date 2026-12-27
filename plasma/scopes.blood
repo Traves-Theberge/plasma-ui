@@ -61,7 +61,7 @@ fn focus_position(targets: [FocusTarget], id: ui.Id) -> u64 {
 
 // Prefer the same live identity even after reorder. A disabled row keeps its
 // new position. A removed row yields its old position to its successor.
-priv fn landing(targets: [FocusTarget], id: ui.Id, slot: u64) -> ui.Id {
+fn landing(targets: [FocusTarget], id: ui.Id, slot: u64) -> ui.Id {
     let start = std.num.min<u64>(slot,targets.len)
     if !id.is_none() {
         for i in 0..targets.len {
@@ -79,6 +79,26 @@ priv fn landing(targets: [FocusTarget], id: ui.Id, slot: u64) -> ui.Id {
     ui.Id.none()
 }
 
+fn initial_target(children: [FocusTarget], initial: ui.Id) -> ui.Id {
+    if focus_position(children,initial) < children.len { initial } else { landing(children,ui.Id.none(),0) }
+}
+
+/// Validate the complete replacement before touching the old owner or
+/// posting focus. Keep the original opener and fallback slot.
+fn FocusScopes.replace<Msg>(mut s: FocusScopes, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
+    key: ui.Id, children: [FocusTarget], initial: ui.Id) -> bool {
+    if s.depth() == 0 || owner != s.current() || key.is_none() || key == s.root { return false }
+    let i = s.depth()-1
+    for j in 0..i { if s.frames[j].owner.key == key { return false } }
+    let target = initial_target(children,initial)
+    let serial = s.serial.wrapping_add(1u64)
+    if target.is_none() || serial == 0 { return false }
+    s.serial = serial
+    s.frames[i].owner = FocusScope { root: s.root, key, instance: serial }
+    cmds.focus(target)
+    true
+}
+
 /// Supply the parent's order before opening and the child's order after opening.
 /// An unavailable initial choice falls back to the first enabled child.
 pub fn FocusScopes.enter<Msg>(mut s: FocusScopes, mut cmds: ui.Cmds<Msg>, owner: FocusScope,
@@ -87,8 +107,7 @@ pub fn FocusScopes.enter<Msg>(mut s: FocusScopes, mut cmds: ui.Cmds<Msg>, owner:
     for frame in s.frames { if frame.owner.key == entry.key { return false } }
     let slot = focus_position(parent,entry.opener)
     if slot == parent.len { return false }
-    let first = focus_position(children,entry.initial)
-    let target = if first < children.len { entry.initial } else { landing(children,ui.Id.none(),0) }
+    let target = initial_target(children,entry.initial)
     if target.is_none() { return false }
     let serial = s.serial.wrapping_add(1u64)
     if serial == 0 { return false }

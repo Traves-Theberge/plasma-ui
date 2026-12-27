@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run under the Blood lock after scripts/native/build typebench.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$tmp" XDG_RUNTIME_DIR="$tmp" \
+    XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" \
+    GSETTINGS_BACKEND=memory GIO_USE_VFS=local XDG_SESSION_TYPE=x11 \
+    xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96 -nolisten tcp' \
+    timeout 45s build/native/typebench

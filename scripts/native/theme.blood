@@ -1,0 +1,41 @@
+namespace gallery
+
+// Real Appearance page, measured separately from D-Bus and storage.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for compact in [false,true] {
+            for tokens in [false,true] {
+                let s = State { theme: 3, compact, preview: 2, tokens: TokenDemo { open: tokens } }
+                let w = ui.Scene.new<Msg>(820.0,486.0)
+                let sh = ui.FakeShell {}
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+                let calls = 0u64
+                let bytes = 0u64
+                let start = 0u64
+                for i in 0..1020u64 {
+                    if i == 20 {
+                        calls = std.perf.heap_allocs()
+                        bytes = std.perf.heap_bytes()
+                        start = std.perf.now_ns()
+                    }
+                    if tokens {
+                        s.update(.Preset(i%3))
+                        if s.tokens.preset != i%3 { return 5 }
+                    } else {
+                        let reading = plasma.SystemAppearance { scheme: if i%2 == 0 { .Light } else { .Dark } }
+                        if !s.observe_appearance(reading) || s.observe_appearance(reading) { return 2 }
+                    }
+                    w.invalidate()
+                    let kind = w.step_with(s,mut sh,ui.OutlineText {},draw)
+                    if kind is .Idle { return 3 }
+                }
+                let ns = (std.perf.now_ns()-start)/1000
+                let allocs = std.perf.heap_allocs()-calls
+                let size = std.perf.heap_bytes()-bytes
+                std.sys.Stdio.eprintln("tokens=${tokens} compact=${compact} changes=1000 allocs=${allocs} bytes=${size} ns/change=${ns}")
+                if allocs != 0 || size != 0 { return 4 }
+            }
+        }
+    }
+    0
+}

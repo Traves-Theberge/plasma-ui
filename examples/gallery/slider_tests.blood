@@ -1,0 +1,124 @@
+namespace gallery.tests
+
+priv fn channel(i: u64) -> ui.Id {
+    plasma.slider_id(gallery.sample_id(gallery.SLIDER).child("bank").child("channel").index(i).child("strip").child("gain"))
+}
+
+// The generic desktop Role enum has no Slider. Check the actual range mark
+// separately from the desktop name, formatted value and fallback button role.
+priv fn has_range(w: ui.Scene<gallery.Msg>, id: ui.Id, value: f32) -> bool {
+    let .Some(index) = w.slab.v.decl.find(id) else { return false }
+    for mark in w.slab.v.decl.marks.view_of() {
+        if mark.node == index && mark.extra == ui.engine.MARK_SLIDER {
+            return mark.aux0 == std.f32.to_bits(value) && mark.aux1 == std.f32.to_bits(-60.0f32)
+                && mark.aux2 == std.f32.to_bits(0.0f32)
+        }
+    }
+    false
+}
+
+test "mixer exposes a stable name, units and slider range and skips the disabled strip" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.SLIDER, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let shell = ui.FakeShell {}
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+            let pages = ui.key("shell").child("root").child("workspace").child("sidebar").child("pages")
+            let tab = w.rect_of(pages.child("tab").index(gallery.SLIDER).child("target")) ?? ui.Rect.zero()
+            assert tab.h >= 24.0 && tab.bottom() <= 448.0
+            let voice = channel(0)
+            let locked = channel(3)
+            let balance = plasma.slider_id(gallery.sample_id(gallery.SLIDER).child("mix").child("balance"))
+            assert has_range(w,voice,-12.0) && has_range(w,locked,-36.0)
+            assert w.a11y.speak(voice) == "Voice, button, -12 dB"
+            assert w.a11y.speak(locked) == "Monitor, button, -36 dB, dimmed"
+            assert w.a11y.node(gallery.sample_id(gallery.SLIDER).child("bank").child("channel").index(0).child("strip").child("gain").child("rail")) is .None
+            let track = w.rect_of(voice) ?? ui.Rect.zero()
+            assert track.w == (if compact { 24.0f32 } else { 28.0f32 }) && track.h == 120.0
+            let pan = w.rect_of(balance) ?? ui.Rect.zero()
+            assert pan.w > 100.0 && pan.right() <= 480.0 && pan.bottom() <= 448.0
+            let r = w.rect_of(locked) ?? ui.Rect.zero()
+            assert r.right() <= 480.0 && r.h > 0.0 && w.control(locked) is .None
+            let x = r.x+r.w*0.5
+            let y = r.y+r.h*0.5
+            w.input_with(mut s,.Down { x,y },gallery.draw,gallery.on)
+            assert !w.is_dragging()
+            w.input_with(mut s,.Up { x,y },gallery.draw,gallery.on)
+            w.input_with(mut s,.Wheel { x,y,dy: 20.0 },gallery.draw,gallery.on)
+            w.input_with(mut s,.Activate { id: locked },gallery.draw,gallery.on)
+            assert w.focused() != locked && s.mixer.gain[3] == -36.0
+            let third = gallery.sample_id(gallery.SLIDER).child("bank").child("channel").index(2)
+            w.input_with(mut s,.Focus(plasma.toggle_id(third.child("mute"))),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+            assert w.focus_visible() && w.focused() == balance
+            w.input_with(mut s,.Activate { id: voice },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+            assert s.mixer.gain[0] == -11.0 && has_range(w,voice,-11.0)
+            assert w.a11y.speak(voice) == "Voice, button, -11 dB"
+            w.input_with(mut s,.Focus(voice),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Home },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+            assert has_range(w,voice,-60.0) && w.a11y.speak(voice) == "Voice, button, Silent"
+            s.update(.Reset)
+            assert s.mixer.gain[0] == -12.0 && s.mixer.balance == 0.0
+        }
+    }
+}
+
+@derive(Copy)
+priv struct RangeModel {
+    spec: plasma.SliderSpec
+    value: f32 = 0.0
+    proposed: f32 = 0.0
+    messages: u64 = 0
+}
+
+priv fn draw_range(s: RangeModel, mut v: ui.View<f32>) {
+    plasma.slider(mut v,"fader","Gain",s.value,"Gain value",s.spec,plasma.Palette {},{ n => n })
+}
+
+priv fn propose(mut s: RangeModel, move n: f32, move cmds: ui.Cmds<f32>) -> ui.Cmds<f32> {
+    s.proposed = n
+    s.messages += 1
+    move cmds
+}
+
+test "controlled slider leaves rejected proposals alone and keeps a shorter last step reachable" {
+    let s = RangeModel { spec: plasma.SliderSpec { max: 10.0, step: 3.0 }, value: 9.0 }
+    let w = ui.Scene.new<f32>(320.0,100.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_range)
+    w.input_with(mut s,.Key { key: .Tab },draw_range,propose)
+    for _ in 0..2u64 {
+        w.input_with(mut s,.Key { key: .Right },draw_range,propose)
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_range)
+        assert s.proposed == 10.0 && s.value == 9.0
+    }
+    assert s.messages == 2
+    s.value = s.proposed
+    w.input_with(mut s,.Key { key: .Left },draw_range,propose)
+    assert s.proposed == 9.0
+}
+
+test "disabled or collapsed sliders emit no messages even when activated by ID" {
+    for spec in [plasma.SliderSpec { disabled: true },plasma.SliderSpec { min: 1.0,max: 1.0 },
+        plasma.SliderSpec { min: 2.0,max: 1.0 }] {
+        let s = RangeModel { spec }
+        let w = ui.Scene.new<f32>(320.0,100.0)
+        let shell = ui.FakeShell {}
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_range)
+        let id = plasma.slider_id(ui.key("fader"))
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && w.control(id) is .None
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },draw_range,propose)
+        w.input_with(mut s,.Up { x,y },draw_range,propose)
+        w.input_with(mut s,.Wheel { x,y,dy: -40.0 },draw_range,propose)
+        w.input_with(mut s,.Activate { id },draw_range,propose)
+        w.input_with(mut s,.Key { key: .Tab },draw_range,propose)
+        w.input_with(mut s,.Key { key: .Right },draw_range,propose)
+        assert s.messages == 0 && w.focused() != id
+    }
+}

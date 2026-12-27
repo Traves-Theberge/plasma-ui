@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Optional local oracle. Run under the shared Blood lock with a full-ICU Node installation.
+cd "$(dirname "$0")/../.." || exit 1
+set -euo pipefail
+source scripts/blood-env
+export BLOOD_CC="$PWD/scripts/wgpu-cc"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+plasma_stage_gallery "$(plasma_sdk)" "$tmp"
+sed -i '/^pub fn main()/,$d' "$tmp/gallery/main.blood"
+rm "$tmp/gallery/"*_tests.blood
+cat > "$tmp/gallery/probe.blood" <<'BLOOD'
+namespace gallery
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for lang in [plasma.Locale.EnUS,.DeDE,.PlPL] {
+            for i in 0..205u64 {
+                let n = match i { 200 => 9999u64, 201 => 10000, 202 => 1000100, 203 => 1000000000000123, 204 => std.u64.MAX, _ => i }
+                let kind = match lang.cardinal(n) { .One => "one", .Few => "few", .Many => "many", .Other => "other" }
+                let value = (i.to_i64()-107)*100023i64
+                let day = std.time.civil_from_days(i.to_i64()*37+15000)
+                let date = lang.date(day) ?? ""
+                std.sys.Stdio.eprintln("${lang.tag()}|${n}|${kind}|${lang.integer(n)}|${value}|${lang.number(value,2)}|${std.time.format_date(day)}|${date}")
+            }
+        }
+    }
+    0
+}
+BLOOD
+(cd "$tmp"; blood --db "$PWD/.blood" build gallery.main --release -o compare; ./compare 2>data)
+node - "$tmp/data" <<'JS'
+const assert = require('node:assert/strict')
+const lines = require('node:fs').readFileSync(process.argv[2],'utf8').trim().split('\n')
+assert.equal(lines.length,615)
+let checks=0
+for (const row of lines) {
+ const [l,n,card,int,x,dec,iso,date]=row.split('|')
+ if (BigInt(n)<=Number.MAX_SAFE_INTEGER) { assert.equal(new Intl.PluralRules(l).select(Number(n)),card); checks++ }
+ assert.equal(new Intl.NumberFormat(l).format(BigInt(n)),int)
+ assert.equal(new Intl.NumberFormat(l,{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(x)/100),dec)
+ assert.equal(new Intl.DateTimeFormat(l,{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso+'T00:00:00Z')),date)
+ checks+=3
+}
+console.log(process.versions.icu,process.versions.cldr,lines.length,checks, 'matched')
+JS

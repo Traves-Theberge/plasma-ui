@@ -1,0 +1,10 @@
+Package {
+    name: "activation"
+    version: "0.2.0"
+    caps: [.Stdio, .Env]
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+    ]
+    entry: "activation.main"
+}

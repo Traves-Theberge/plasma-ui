@@ -1,37 +1,102 @@
 namespace gallery
 
 @derive(Copy)
-pub enum TrapEvent { Open, Close, Details(bool), Back, Start, Step(bool), Wrap(ui.Id), Done }
+pub enum TrapEvent {
+    View(ViewEvent), Place(PlaceEvent), Tip, FromTip(plasma.DismissableLayer), Open, Dismiss(plasma.DismissRequest),
+    Details(plasma.FocusScope,bool), ReviewPin(plasma.FocusScope), ApplyPin(plasma.FocusScope),
+    Start, Step(bool), Wrap(ui.Id), Done, DialogFocus(plasma.FocusScope,ui.Id)
+}
 
-@derive(Copy)
 pub struct FocusDemo {
-    modal: plasma.FocusTrap = plasma.FocusTrap.new()
-    detail: plasma.FocusTrap = plasma.FocusTrap.new()
+    view: PopoverDemo = PopoverDemo {}
+    placement: PlacementDemo = PlacementDemo {}
     inline: plasma.FocusTrap = plasma.FocusTrap.new()
+    gesture: plasma.DismissGesture = plasma.DismissGesture.new()
     workspace: bool = false
+    pinned: Option<bool> = .None
     index: u64 = 0
 }
 
-fn FocusDemo.handle(mut demo: FocusDemo, event: TrapEvent, mut cmds: ui.Cmds<Msg>) {
-    let modal = ui.key("shell").child("shortcuts")
-    if demo.detail.active() {
-        if event is .Back { demo.detail.leave(mut cmds) }
-        return
-    }
-    if demo.modal.active() {
-        if event is .Close { demo.modal.leave(mut cmds) }
-        if event is .Details(workspace) {
-            demo.workspace = workspace
-            let opener = modal.child("panel").child(if workspace { "workspace" } else { "navigation" })
-            let _ = demo.detail.enter(mut cmds,opener,plasma.focus_close_id(ui.key("shell").child("detail")))
+priv fn is_pinned(demo: FocusDemo) -> bool {
+    demo.pinned is .Some(value) && demo.workspace == value
+}
+
+fn forget_tip(mut root: plasma.RootView) {
+    if root.overlay_at(0) is .Some(tip) { let _ = root.forget_overlay(tip) }
+}
+
+fn FocusDemo.handle(mut demo: FocusDemo, mut root: plasma.RootView, event: TrapEvent, mut cmds: ui.Cmds<Msg>) {
+    if event is .View(action) { demo.view_event(mut root,action,mut cmds); return }
+    if demo.view.active { return }
+    if event is .Place(action) { demo.place(mut root,action,mut cmds); return }
+    if demo.placement.active { return }
+    let shell = ui.key("shell")
+    let modal = shell.child("shortcuts")
+    let detail = shell.child("detail")
+    let review = shell.child("pin")
+    let row = sample_id(FOCUS)
+    let strip = row.child("strip")
+    let open = row.child("open")
+    let tip = row.child("code").child("tip")
+    let card = shell.child("tip").child("card")
+    let order = [plasma.FocusTarget { id: open },plasma.FocusTarget { id: card.child("actions").child("groups") }]
+    let current = root.current()
+    if root.depth() != 0 {
+        let panel = plasma.dialog_body(modal)
+        let actions = [plasma.FocusTarget { id: plasma.focus_close_id(modal) },
+            plasma.FocusTarget { id: panel.child("navigation") },
+            plasma.FocusTarget { id: panel.child("editing"), disabled: true },
+            plasma.FocusTarget { id: panel.child("workspace") }]
+        let controls = [plasma.FocusTarget { id: plasma.focus_close_id(detail) },
+            plasma.FocusTarget { id: plasma.dialog_body(detail).child("pin") }]
+        if event is .DialogFocus(owner,id) && current == owner && current.id() == detail && demo.workspace {
+            cmds.focus(id)
+        } else if event is .Dismiss(request) {
+            let accepted = if current.id() == review { root.dismiss_layer(mut cmds,request,controls) }
+                else if current.id() == detail { detail_dialog(demo.workspace).dismiss(mut root,mut cmds,request,actions) }
+                else { root.dismiss_layer(mut cmds,request,order) }
+            if accepted { demo.gesture.cancel() }
+        } else if event is .ApplyPin(owner) && current.id() == review && root.leave(mut cmds,owner,controls) {
+            demo.gesture.cancel()
+            demo.pinned = if is_pinned(demo) { .None } else { .Some(demo.workspace) }
+        } else if event is .ReviewPin(owner) && current.id() == detail {
+            let cancel = plasma.confirmation_cancel_id(review)
+            let entry = plasma.FocusEntry { key: review, opener: controls[1].id, initial: cancel }
+            if root.enter(mut cmds,owner,entry,controls,[
+                plasma.FocusTarget { id: plasma.focus_close_id(review) },
+                plasma.FocusTarget { id: cancel },
+                plasma.FocusTarget { id: review.child("panel").child("actions").child("confirm") }
+            ]) { demo.gesture.cancel() }
+        } else if event is .Details(owner,workspace) && current.id() == modal {
+            let opener = actions[if workspace { 3u64 } else { 1u64 }].id
+            let entry = plasma.FocusEntry { key: detail, opener }
+            if root.enter(mut cmds,owner,entry,actions,controls) {
+                demo.gesture.cancel()
+                demo.workspace = workspace
+            }
         }
         return
     }
-    let row = sample_id(FOCUS)
-    let strip = row.child("strip")
-    if event is .Open {
-        let _ = demo.modal.enter(mut cmds,row.child("open"),plasma.focus_close_id(modal))
+    if event is .Dismiss(request) {
+        let _ = root.dismiss_layer(mut cmds,request,[plasma.FocusTarget { id: tip }])
+    } else if event is .Tip {
+        let entry = plasma.FocusEntry { key: card, opener: tip }
+        let _ = root.show_overlay(mut cmds,current,entry,[plasma.FocusTarget { id: tip }],[
+            plasma.FocusTarget { id: card.child("actions").child("close") },plasma.FocusTarget { id: card.child("actions").child("groups") }
+        ],plasma.OverlayPolicy { outside: false })
+    } else if event is .FromTip(source) {
+        let .Some(layer) = root.top_layer() else { return }
+        if layer != source || layer.panel != card { return }
+        let entry = plasma.FocusEntry { key: modal, opener: card.child("actions").child("groups") }
+        let _ = root.enter(mut cmds,current,entry,order,[plasma.FocusTarget { id: plasma.focus_close_id(modal) }])
+    } else if event is .Open {
+        let entry = plasma.FocusEntry { key: modal, opener: open }
+        let old = root.overlay_at(0)
+        if root.enter(mut cmds,current,entry,order,[plasma.FocusTarget { id: plasma.focus_close_id(modal) }]) {
+            if old is .Some(layer) { let _ = root.forget_overlay(layer) }
+        }
     } else if event is .Start {
+        forget_tip(mut root)
         let _ = demo.inline.enter(mut cmds,row.child("start"),strip.child("prev"))
     } else if demo.inline.active() {
         if event is .Wrap(id) && (id == strip.child("prev") || id == strip.child("done")) { cmds.focus(id) }
@@ -40,43 +105,82 @@ fn FocusDemo.handle(mut demo: FocusDemo, event: TrapEvent, mut cmds: ui.Cmds<Msg
     }
 }
 
-priv fn groups(mut v: ui.View<Msg>, p: plasma.Palette) {
-    let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
-    v.text("help","Choose a group. Escape returns to the previous view.",hint)
-    v.spacer("gap",.Fill,.Fixed(3.0))
-    plasma.button_with(mut v,"navigation","Navigation",plasma.ButtonSpec { width: .Fill },p,.Trap(.Details(false)))
-    plasma.button_with(mut v,"editing","Editing · unavailable",plasma.ButtonSpec { width: .Fill, disabled: true },p,.Trap(.Details(false)))
-    plasma.button_with(mut v,"workspace","Workspace",plasma.ButtonSpec { width: .Fill },p,.Trap(.Details(true)))
+priv fn groups(owner: plasma.FocusScope, mut v: ui.View<Msg>, p: plasma.Palette) {
+    plasma.button_with(mut v,"navigation","Navigation",plasma.ButtonSpec { width: .Fill },p,.Trap(.Details(owner,false)))
+    plasma.button_with(mut v,"editing","Editing · unavailable",plasma.ButtonSpec { width: .Fill, disabled: true },p,.Trap(.Details(owner,false)))
+    plasma.button_with(mut v,"workspace","Workspace",plasma.ButtonSpec { width: .Fill },p,.Trap(.Details(owner,true)))
 }
 
-fn focus_dialog(demo: FocusDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
-    let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
-    let key = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.accent)
-    if demo.detail.active() {
-        let title = if demo.workspace { "Workspace" } else { "Navigation" }
-        plasma.focus_trap(mut v,"detail",title,p,.Trap(.Back)) { mut v =>
+priv fn detail_dialog(workspace: bool) -> plasma.Dialog {
+    if workspace {
+        plasma.Dialog { title: "Workspace", width: 424.0, max_height: 334.0, outside: false,
+            description: "Scroll for more shortcuts. Use Close or Esc to return." }
+    } else {
+        plasma.Dialog { title: "Navigation", description: "Move between controls without a mouse." }
+    }
+}
+
+priv fn bindings(mut v: ui.View<Msg>, p: plasma.Palette, labels: [str], keys: [str]) {
+    let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+    let key = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.accent)
+    for i in 0..labels.len {
+        v.row("binding${i}",ui.Box { align: .Center }) { mut v =>
+            v.text("action",labels[i],text)
+            v.space()
+            v.text("key",keys[i],key)
+        }
+    }
+}
+
+fn focus_dialog(demo: FocusDemo, root: plasma.RootView, owner: plasma.FocusScope, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let .Some(layer) = root.top_layer() else { return }
+    let portal = plasma.Portal { host: ui.key("shell"), origin: sample_id(FOCUS).child("open"), owner }
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let pinned = is_pinned(demo)
+    if owner.id() == ui.key("shell").child("pin") {
+        let question = if demo.workspace {
+            if pinned { "Unpin Workspace?" } else { "Pin Workspace?" }
+        } else {
+            if pinned { "Unpin Navigation?" } else { "Pin Navigation?" }
+        }
+        let help = if pinned { "Remove the group from the page summary." }
+            else { "Show this group in the page summary until reset." }
+        let _ = portal.dismissable(mut v,root,"pin",question,p,plasma.Labels {},layer,
+            { r => .Trap(.Dismiss(r)) }) { mut v =>
             plasma.rule(mut v,"line",p)
-            let labels = if demo.workspace { ["New tab","Close tab","Reopen tab"] } else { ["Next control","Previous control","Leave group"] }
-            let keys = if demo.workspace { ["Ctrl T","Ctrl W","Ctrl Shift T"] } else { ["Tab","Shift Tab","Esc"] }
-            for i in 0..3u64 {
-                v.row("binding${i}",ui.Box { align: .Center }) { mut v =>
-                    v.text("action",labels[i],hint)
-                    v.space()
-                    v.text("key",keys[i],key)
-                }
+            v.text_box("help",help,.Fill,.Hug,hint)
+            plasma.actions(mut v,"actions",if pinned { "Unpin" } else { "Pin" },
+                plasma.ButtonSpec { kind: .Primary },p,.Trap(.Dismiss(layer.request(.Close))),.Trap(.ApplyPin(owner)))
+        }
+    } else if owner.id() == ui.key("shell").child("detail") {
+        let _ = detail_dialog(demo.workspace).render(mut v,root,portal,"detail",p,plasma.Labels {},
+            { r => .Trap(.Dismiss(r)) }) { mut v =>
+            if !demo.workspace {
+                bindings(mut v,p,["Next control","Previous control","Leave group"],["Tab","Shift Tab","Esc"])
+            }
+            plasma.button(mut v,"pin",if pinned { "Unpin group" } else { "Pin group" },.Normal,p,.Trap(.ReviewPin(owner)))
+            if demo.workspace {
+                plasma.rule(mut v,"line",p)
+                bindings(mut v,p,["New tab","Close tab","Reopen tab","Next tab","Previous tab","New window",
+                    "Split right","Split down","Toggle sidebar","Quick open","Find in files","Command palette"],
+                    ["Ctrl T","Ctrl W","Ctrl Shift T","Ctrl Tab","Ctrl Shift Tab","Ctrl N",
+                    "Ctrl R","Ctrl D","Ctrl B","Ctrl P","Ctrl Shift F","Ctrl Shift P"])
+                plasma.button(mut v,"back","Back to groups",.Normal,p,.Trap(.Dismiss(layer.request(.Close))))
             }
         }
     } else {
-        plasma.focus_trap(mut v,"shortcuts","Keyboard shortcuts",p,.Trap(.Close)) { mut v =>
-            groups(mut v,p)
+        let dialog = plasma.Dialog { title: "Keyboard shortcuts", description: "Choose a group. Click outside or press Esc to return." }
+        let _ = dialog.render(mut v,root,portal,"shortcuts",p,plasma.Labels {},
+            { r => .Trap(.Dismiss(r)) }) { mut v =>
+            groups(owner,mut v,p)
         }
     }
 }
 
 // LinX pairs short group headings with a quiet, right-aligned readout.
 priv fn section(mut v: ui.View<Msg>, id: str, name: str, detail: str, p: plasma.Palette) {
-    let label = plasma.type_style(mut v,11.0,ui.FACE_MEDIUM,p.accent)
-    let value = plasma.type_style(mut v,11.0,ui.FACE_REGULAR,p.muted)
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    let value = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,p.muted)
     v.row(id,ui.Box { align: .Center }) { mut v =>
         v.text("name",name,label)
         v.describe_heading()
@@ -85,17 +189,28 @@ priv fn section(mut v: ui.View<Msg>, id: str, name: str, detail: str, p: plasma.
     }
 }
 
-fn focus_example(demo: FocusDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
-    let heading = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.text)
-    let hint = plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.muted)
-    let mono = plasma.type_style(mut v,12.0,ui.FACE_MONO,p.text)
-    let block = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: 5.0 })
+// Keep the tip clear of the shortcut opener and its help at narrow widths.
+priv fn short_tip<Msg>(mut v: ui.View<Msg>) -> bool { v.width() < 768.0 }
+
+fn focus_example(demo: FocusDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let narrow = short_tip(mut v)
+    let visible = root.overlay_count() != 0
+    let tight = visible && narrow
+    let heading = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.text)
+    let block = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: p.tokens.corners.panel })
     let gap = if p.density is .Compact { 8.0f32 } else { 12.0f32 }
     v.spacer("top",.Fill,.Fixed(gap))
     v.col("sample",ui.Box { gap }) { mut v =>
-        section(mut v,"modal","MODAL","2 groups available",p)
+        let summary = match demo.pinned {
+            .Some(true) => "Pinned · Workspace"
+            .Some(false) => "Pinned · Navigation"
+            .None => "2 groups available"
+        }
+        section(mut v,"modal","DIALOG STACK",if visible { "" } else { summary },p)
         v.text("title","Keyboard shortcuts",heading)
-        v.text_box("help","Tab skips disabled actions. Escape goes back one level.",.Fill,.Hug,hint)
+        v.text_box("help",if tight { "Tab skips Editing.\nEsc goes back." } else if visible { "Choose a group to pin. Esc goes back." } else { "Open Workspace to try scrolling. Esc goes back one level." },.Fill,.Hug,hint)
         plasma.button(mut v,"open","Open shortcuts",.Primary,p,.Trap(.Open))
         plasma.rule(mut v,"line",p)
         let position = ["01 / 03","02 / 03","03 / 03"]
@@ -104,7 +219,7 @@ fn focus_example(demo: FocusDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
         v.text("item",actions[demo.index],heading)
         v.text_box("tip","Tab cycles through the group. Done or Escape returns to Browse.",.Fill,.Hug,hint)
         if demo.inline.active() {
-            v.row("strip",ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            v.row("strip",ui.Box { gap: p.tokens.space.related, align: .Center }) { mut v =>
                 let first = v.scope_id().child("prev")
                 let last = v.scope_id().child("done")
                 plasma.button(mut v,"prev","Previous",.Normal,p,.Trap(.Step(false)))
@@ -117,12 +232,112 @@ fn focus_example(demo: FocusDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
         } else {
             plasma.button(mut v,"start","Browse",.Normal,p,.Trap(.Start))
         }
-        section(mut v,"code","USAGE","Blood",p)
-        v.col("snippet",ui.Box { style: block, gap: 3.0, pad: ui.Insets.all(10.0) }) { mut v =>
-            v.text_box("call","plasma.focus_trap(mut v, \"shortcuts\",",.Fill,.Hug,mono)
-            v.text_box("args","    \"Keyboard shortcuts\", p, .Trap(.Close)) { mut v =>",.Fill,.Hug,mono)
-            v.text("body","    groups(mut v, p)",mono)
+        v.row("code",ui.Box { align: .Center }) { mut v =>
+            if !narrow {
+                v.text("name","PORTAL",plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent))
+                v.describe_heading()
+            }
+            v.space()
+            plasma.button_with(mut v,"popover","Popover",plasma.ButtonSpec { width: .Fixed(80.0),kind: .Quiet },p,.Trap(.View(.Start)))
+            v.spacer("gap",.Fixed(gap),.Fixed(1.0))
+            plasma.button(mut v,"placement","Placement",.Quiet,p,.Trap(.Place(.Start)))
+            v.spacer("between",.Fixed(gap),.Fixed(1.0))
+            if root.overlay_at(0) is .Some(layer) {
+                plasma.button(mut v,"tip","Hide tip",.Normal,p,.Trap(.Dismiss(layer.request(.Close))))
+                v.describe(ui.EXPANDED,"")
+            } else {
+                plasma.button(mut v,"tip","Show tip",.Normal,p,.Trap(.Tip))
+            }
+        }
+        v.col("snippet",ui.Box { style: block, gap: p.tokens.space.tight, pad: ui.Insets.all(p.tokens.space.group) }) { mut v =>
+            v.text_box("call","let dialog = plasma.Dialog {",.Fill,.Hug,mono)
+            v.text_box("args","    title: \"Workspace\",",.Fill,.Hug,mono)
+            v.text_box("body",if narrow { "    max_height: 334.0,\n    outside: false" } else { "    max_height: 334.0, outside: false" },.Fill,.Hug,mono)
             v.text("end","}",mono)
+        }
+    }
+}
+
+fn focus_tip(root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let .Some(layer) = root.overlay_at(0) else { return }
+    let tight = short_tip(mut v)
+    let origin = sample_id(FOCUS).child("code").child("tip")
+    let portal = plasma.Portal { host: ui.key("shell"), origin, owner: root.current() }
+    let place = plasma.PortalLayout { align: .End, justify: .Start, pad: ui.Insets { top: 50.0, right: p.tokens.space.block } }
+    let style = v.style(p.tokens.elevation.dialog.apply(ui.Style {
+        overlay: true, blocks_input: true, bg: .Some(plasma.ink(p.control)), radius: p.tokens.corners.panel,
+        border: .Some(plasma.ink(p.outline)), border_w: p.tokens.interaction.stroke }))
+    let title = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.accent)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+    let width = if tight { 160.0f32 } else { 234.0f32 }
+    let inner = plasma.Container.new(width-2.0*p.tokens.space.block)
+    let gap = p.tokens.space.related
+    let _ = portal.render(mut v,root,"tip",place) { mut v =>
+        v.col("card",ui.Box { style, w: .Fixed(width), gap, pad: ui.Insets.all(p.tokens.space.block) }) { mut v =>
+            v.text("title","Keyboard tip",title)
+            v.describe_heading()
+            v.text_box("hint",if tight { "Esc returns focus." } else { "Shift + Tab moves focus back. Escape returns to Show tip." },.Fill,.Hug,hint)
+            let flow = plasma.Adaptive { row_min: 192.0, row_gap: gap, column_gap: gap }
+            inner.adaptive(mut v,"actions",flow) { mut v,_ =>
+                plasma.button(mut v,"close","Dismiss tip",.Normal,p,.Trap(.Dismiss(layer.request(.Close))))
+                v.on_key(.Escape,ui.Mods {},.Trap(.Dismiss(layer.request(.Escape))))
+                plasma.button(mut v,"groups","See groups",.Quiet,p,.Trap(.FromTip(layer)))
+                v.on_key(.Escape,ui.Mods {},.Trap(.Dismiss(layer.request(.Escape))))
+            }
+        }
+    }
+}
+
+/// Include offscreen actions in the keyboard order of the long example.
+pub fn dialog_key(mut s: State, mut scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    let owner = s.root.current()
+    if !s.focus.workspace || owner.id() != ui.key("shell").child("detail") || mods.ctrl || mods.cmd || mods.opt { return false }
+    if key is .Tab {
+        let body = plasma.dialog_body(owner.id())
+        let order = [plasma.FocusTarget { id: plasma.focus_close_id(owner.id()) },
+            plasma.FocusTarget { id: body.child("pin") },plasma.FocusTarget { id: body.child("back") }]
+        if plasma.dialog_tab(mut scene,s.root,owner,order,mods.shift) is .Some(id) {
+            ui.dispatch_with(mut scene,mut s,.Trap(.DialogFocus(owner,id)),draw,on)
+            return true
+        }
+    } else if !mods.shift && (key is .PageUp || key is .PageDown) {
+        let _ = plasma.dialog_page(mut scene,s.root,owner,key is .PageUp)
+        return true
+    }
+    false
+}
+
+/// Intercept only the active modal or popup. Keep the placement controls
+/// live while the popup moves. Ordinary tip clicks still pass through.
+pub fn filter_layer(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    if s.page == 8 {
+        if s.root.depth() > 0 { return s.alert.host(mut s.focus.gesture,s.root,mut scene,ev) }
+        s.focus.gesture.cancel()
+        return plasma.alert_repeat(ev) && (scene.focused() == alert_opener(false) || scene.focused() == alert_opener(true))
+    }
+    if s.page != FOCUS { return false }
+    if s.focus.view.active { return filter_options(mut s,mut scene,ev) }
+    if s.root.depth() == 0 {
+        if !s.focus.placement.active { return false }
+        let sample = sample_id(FOCUS)
+        let branches = [sample.child("heading"),sample.child("side"),sample.child("align")]
+        match example_popup().host(mut s.focus.gesture,s.root,scene,ev,branches) {
+            .Pass => return false
+            .Consume => return true
+            .Request(r) => {
+                ui.dispatch_with(mut scene,mut s,.Trap(.Place(.Hide(r))),draw,on)
+                return true
+            }
+        }
+    }
+    let .Some(layer) = s.root.top_layer() else { return false }
+    if ev.kind == ui.engine.EV_KEY && dialog_key(mut s,mut scene,ui.engine.mac_key(ev.a),ui.engine.mac_mods(ev.mods)) { return true }
+    match s.focus.gesture.host(layer,s.root,scene,ev,[]) {
+        .Pass => false
+        .Consume => true
+        .Request(r) => {
+            ui.dispatch_with(mut scene,mut s,.Trap(.Dismiss(r)),draw,on)
+            true
         }
     }
 }

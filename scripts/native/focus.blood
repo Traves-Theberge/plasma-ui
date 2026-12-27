@@ -8,18 +8,18 @@ priv fn press(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, code: ui
 
 priv fn cycle(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, modal: bool) -> bool {
     press(mut w,mut s,mut sh,.Enter)
-    if modal != s.focus.modal.active() || modal == s.focus.inline.active() { return false }
+    if modal != (s.root.depth() > 0) || modal == s.focus.inline.active() { return false }
     press(mut w,mut s,mut sh,.Tab,true)
     press(mut w,mut s,mut sh,.Tab)
     press(mut w,mut s,mut sh,.Tab)
     if modal {
         press(mut w,mut s,mut sh,.Enter)
-        if !s.focus.detail.active() { return false }
+        if s.root.depth() != 2 { return false }
         press(mut w,mut s,mut sh,.Tab)
         press(mut w,mut s,mut sh,.Escape)
     }
     press(mut w,mut s,mut sh,.Escape)
-    !s.focus.modal.active() && !s.focus.inline.active() && !s.focus.detail.active()
+    s.root.depth() == 0 && !s.focus.inline.active()
 }
 
 pub fn main() -> u8 {
@@ -27,7 +27,7 @@ pub fn main() -> u8 {
         for modal in [true,false] {
             let s = State { page: FOCUS }
             let timer = DemoClock {}
-            if timer.advance(mut s,1) || timer.wait_ms(1) != IDLE_MS { return 1 }
+            if timer.advance(mut s,1) || timer.interval.wakeup().wait_ms(1,IDLE_MS) != IDLE_MS { return 1 }
             let w = ui.Scene.new<Msg>(820.0,486.0)
             let sh = ui.FakeShell {}
             let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)

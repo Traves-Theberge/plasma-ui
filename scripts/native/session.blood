@@ -15,7 +15,7 @@ pub fn main() -> u8 {
         s.update(.ToggleDemo)
         // Check the real initial deadline before driving ticks directly.
         let timer = DemoClock {}
-        if timer.advance(mut s,1) || timer.wait_ms(1) != 450 { return 1 }
+        if timer.advance(mut s,1) || timer.interval.wakeup().wait_ms(1,IDLE_MS) != 450 { return 1 }
         for _ in 0..20u64 {
             ui.dispatch_with(mut scene,mut s,.DemoTick(0),draw,advance)
             let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw)

@@ -1,0 +1,103 @@
+namespace gallery
+
+@derive(Copy)
+pub struct Mixer {
+    gain: [f32;4] = [-12.0,-26.0,-18.0,-36.0]
+    muted: [bool;4] = [false,true,false,false]
+    balance: f32 = 0.0
+}
+
+priv fn gain_label(n: f32) -> str {
+    if n == -60.0 { "Silent" } else { "${n.to_i32()} dB" }
+}
+
+// A static signal for the example, independent of the host clock or devices.
+priv fn level_of(m: Mixer, i: u64) -> f32 {
+    if m.muted[i] { 0.0 } else { (60.0+m.gain[i])/60.0 }
+}
+
+fn slider_example(m: Mixer, mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
+    let tight = width < 480.0
+    let compact = p.density is .Compact
+    let gap = if compact || tight { 6.0f32 } else { 9.0f32 }
+    let length = if compact || tight { 120.0f32 } else { 144.0f32 }
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let text = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let mono = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.text)
+    let readout = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.accent)
+    let block = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: p.tokens.corners.panel })
+    v.col("sample",ui.Box { gap }) { mut v =>
+        v.row("heading",ui.Box { h: .Fixed(28.0), gap: p.tokens.space.inline_gap, align: .Center }) { mut v =>
+            v.text("title","CHANNEL GAIN",label)
+            v.describe_heading()
+            if !tight { v.text("range","−60 to 0 dB",hint) }
+            v.space()
+            v.text("mix","OUTPUT",label)
+            let mix = std.num.max<f32>(level_of(m,0),std.num.max<f32>(level_of(m,1),level_of(m,2)))
+            let pct = std.f32.round(mix*100.0).to_u32()
+            plasma.level(mut v,"out",mix,plasma.LevelSpec { length: if tight { 76.0 } else { 112.0 }, thickness: 6.0 },
+                p,"Output level","${pct}%")
+        }
+        v.row("bank",ui.Box {}) { mut v =>
+            let names = ["Voice","Music","Game","Monitor"]
+            let mute = ["Mute voice","Mute music","Mute game","Mute monitor"]
+            for i in 0..4u64 {
+                let locked = i == 3
+                let value = m.gain[i]
+                let display = gain_label(value)
+                v.col_at("channel",i,ui.Box { w: .Fill, align: .Center, gap: p.tokens.space.stack }) { mut v =>
+                    v.text("name",names[i],if locked { hint } else { text })
+                    v.decorative()
+                    let spec = plasma.SliderSpec { vertical: true, min: -60.0, max: 0.0, step: 1.0, length, disabled: locked }
+                    v.row("strip",ui.Box { gap: p.tokens.space.stack, align: .Center, justify: .Center }) { mut v =>
+                        let signal = level_of(m,i)
+                        let meters = plasma.LevelSpec { vertical: true, length: plasma.slider_travel(spec.length), thickness: 3.0,
+                            peak: if signal > 0.0 { .Some(signal+0.06) } else { .None },
+                            hold: if signal > 0.0 { .Some(signal+0.12) } else { .None } }
+                        v.spacer("inset",.Fixed(8.0),.Fixed(1.0))
+                        plasma.slider(mut v,"gain",names[i],value,display,spec,p,{ n => .Gain(i,n) })
+                        v.row("pair",ui.Box { w: .Hug, gap: p.tokens.space.mini }) { mut v =>
+                            plasma.level(mut v,"left",signal,meters,p)
+                            let right = signal*0.91
+                            plasma.level(mut v,"right",right,plasma.LevelSpec { peak: if right > 0.0 { .Some(right+0.05) } else { .None },
+                                hold: .None, ..meters },p)
+                        }
+                    }
+                    v.text("value",if locked { "Locked" } else { display },if locked { hint } else { readout })
+                    v.decorative()
+                    let button = plasma.ToggleSpec { pressed: m.muted[i], disabled: locked, width: .Fixed(58.0) }
+                    plasma.toggle(mut v,"mute","Mute",button,p,.Mute(i),mute[i])
+                }
+            }
+        }
+        plasma.rule(mut v,"divider",p)
+        v.row("mix",ui.Box { align: .Center, gap: p.tokens.space.group }) { mut v =>
+            v.text("label","Balance",text)
+            v.decorative()
+            let n = m.balance.to_i32()
+            let display = if n == 0 { "Center" } else if n < 0 { "L ${-n}" } else { "R ${n}" }
+            plasma.slider(mut v,"balance","Balance",m.balance,display,
+                plasma.SliderSpec { length: width-142.0, min: -50.0, max: 50.0, step: 1.0 },p,{ value => .Balance(value) })
+            v.space()
+            v.text("value",display,readout)
+            v.decorative()
+        }
+        v.text_box("hint",if tight { "Drag or scroll. Use arrows, Home or End." }
+            else { "Drag or scroll to adjust. Arrow keys move one step. Home and End jump to the limits." },.Fill,.Hug,hint)
+        v.col("code",ui.Box { gap: p.tokens.space.seam, pad: ui.Insets.xy(8.0,5.0), style: block }) { mut v =>
+            if tight {
+                v.text("gain","plasma.slider(mut v, key, name, value,",mono)
+                v.text("value","    text, spec, p, change)",mono)
+                v.text("mute","plasma.toggle(mut v, id, label,",mono)
+                v.text("action","    button, p, .Mute(i))",mono)
+                v.text("level","plasma.level(mut v, k, n, meter, p)",mono)
+            } else {
+                v.text_box("spec","let spec = plasma.SliderSpec { vertical: true, min: -60.0, max: 0.0, step: 1.0 }",.Fill,.Hug,mono)
+                v.text_box("draw","plasma.slider(mut v, \"gain\", name, value, display, spec, p, { n => .Gain(i,n) })",.Fill,.Hug,mono)
+                v.text_box("mute","plasma.toggle(mut v, \"mute\", \"Mute\", button, p, .Mute(i), mute[i])",.Fill,.Hug,mono)
+                v.text_box("level","plasma.level(mut v, \"left\", signal, meters, p)",.Fill,.Hug,mono)
+            }
+        }
+    }
+}

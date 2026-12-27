@@ -58,7 +58,7 @@ The matching Blood source explains the gate.
 
 - `pkg/ui/linux/ui_linux.h` probes for optional headers. In `shell_linux.c`, `UI_LINUX_A11Y_ENABLED` defaults to zero independently. Both conditions must pass before the capability, updates or announcements are enabled.
 - `pkg/ui/window/shell.blood` checks the capability before forwarding the scene. `pkg/ui/linux/a11y_linux.c` connects to the session bus. It lacks the accessibility bus handshake, registered accessible objects and complete `siiva{sv}` event payloads specified in the host source.
-- Leave the stock capability off. Forcing the flag would advertise a tree a screen reader cannot query. The [separate diagnostic adapter](filtering.md#linux-screen-reader-boundary) exercises registration and external queries. Screen-reader output and Orca interoperability remain unverified.
+- Leave the stock capability off. Forcing the flag would advertise a tree a screen reader cannot query. The later [opt-in Linux package](semantics.md#linux-package-verification) provides separate delivery and has passed private Orca tests.
 
 **Measured keyboard and contrast checks.** Blood previously drew an outer ring at the switch rail or checkbox mark using the window's fixed Dark text color. Light surfaces nearly hid it. Switches, checkboxes and sidebar links now use the palette outline on the full target. Swatches use the contrasting foreground inside their edge. [Private window captures](screenshots/native/README.md) show the differences. Native tests checked exact border pixels after Tab, End, Enter and Escape in both themes, including a long French device name. Scene tests cover Shift+Tab, locked controls, modal wrapping, cancellation and restoration in both densities and all three themes.
 

@@ -1,0 +1,103 @@
+namespace plasma
+
+/// Start and End are logical inline edges. Above and Below never mirror.
+@derive(Copy, Eq)
+pub enum Edge { Below, Above, Start, End }
+
+@derive(Copy)
+pub struct Placement {
+    edge: Edge = .Below
+    align: InlineAlign = .Start
+    direction: ui.Direction = .LeftToRight
+    gap: f32 = 0.0
+    inset: ui.Insets = ui.Insets.zero()
+    scale: f32 = 1.0
+}
+
+@derive(Copy)
+pub struct Placed {
+    rect: ui.Rect
+    edge: Edge
+    flipped: bool
+    shifted: bool
+    shrunk: bool
+}
+
+priv fn valid_position(n: f32) -> bool { n >= -ui.MAX_LAYOUT_F32 && n <= ui.MAX_LAYOUT_F32 }
+
+priv fn positive_length(n: f32) -> bool { n > 0.0 && n <= ui.MAX_LAYOUT_F32 }
+
+priv fn valid_box(r: ui.Rect) -> bool {
+    valid_position(r.x) && valid_position(r.y) && positive_length(r.w) && positive_length(r.h) &&
+        r.right() > r.x && r.bottom() > r.y
+}
+
+priv fn opposite(edge: Edge) -> Edge {
+    match edge { .Below => .Above, .Above => .Below, .Start => .End, .End => .Start }
+}
+
+// Snap the cross-axis origin on the host grid. An exact boundary wins
+// over rounding, even when no physical pixel falls inside the interval.
+priv fn snap_between(n: f32, lo: f32, hi: f32, scale: f32) -> f32 {
+    let pixel = std.f64.round(n.to_f64()*scale.to_f64())
+    std.num.max<f32>(lo,std.num.min<f32>(hi,(pixel/scale.to_f64()).to_f32()))
+}
+
+/// All inputs are logical points in one coordinate space. Keep the preferred
+/// edge on ties. Preserve the gap and never cover the visible trigger.
+/// A reduced offer must be reflowed or scrolled by the caller.
+@budget(max_heap_allocs: 0)
+pub fn Placement.place(p: Placement, anchor: ui.Rect, viewport: ui.Rect, size: ui.Size) -> Option<Placed> {
+    if !valid_box(anchor) || !valid_box(viewport) || !positive_length(size.w) || !positive_length(size.h) ||
+        !positive_length(p.scale) { return .None }
+    let left = viewport.x+ui.nonneg_f32(p.inset.left)
+    let top = viewport.y+ui.nonneg_f32(p.inset.top)
+    let right = viewport.right()-ui.nonneg_f32(p.inset.right)
+    let bottom = viewport.bottom()-ui.nonneg_f32(p.inset.bottom)
+    if right <= left || bottom <= top || anchor.x >= right || anchor.y >= bottom ||
+        anchor.right() <= left || anchor.bottom() <= top { return .None }
+
+    // Work in main/cross coordinates so all four edges use the same policy.
+    let vertical = p.edge is .Above || p.edge is .Below
+    let rtl = p.direction is .RightToLeft
+    let forward = if vertical { p.edge is .Below } else { (p.edge is .End) != rtl }
+    let gap = ui.nonneg_f32(p.gap)
+    let before = (if vertical { anchor.y-top } else { anchor.x-left })-gap
+    let after = (if vertical { bottom-anchor.bottom() } else { right-anchor.right() })-gap
+    let want = if vertical { size.h } else { size.w }
+    let preferred = if forward { after } else { before }
+    let alternate = if forward { before } else { after }
+    let flipped = preferred < want && alternate > preferred
+    let length = std.num.min<f32>(want,if flipped { alternate } else { preferred })
+    if length <= 0.0 { return .None }
+    let main = if forward != flipped {
+        (if vertical { anchor.bottom() } else { anchor.right() })+gap
+    } else {
+        (if vertical { anchor.y } else { anchor.x })-gap-length
+    }
+    let lo = if vertical { left } else { top }
+    let hi = if vertical { right } else { bottom }
+    let breadth = std.num.min<f32>(hi-lo,if vertical { size.w } else { size.h })
+    let cross = if vertical { inline_x(p.direction,anchor,breadth,p.align) }
+        else { inline_x(.LeftToRight,ui.Rect.new(anchor.y,0.0,anchor.h,0.0),breadth,p.align) }
+    let shifted = cross < lo || cross > hi-breadth
+    let start = snap_between(cross,lo,hi-breadth,p.scale)
+    let rect = if vertical { ui.Rect.new(start,main,breadth,length) } else { ui.Rect.new(main,start,length,breadth) }
+    .Some(Placed { rect, edge: if flipped { opposite(p.edge) } else { p.edge },
+        flipped, shifted, shrunk: rect.w < size.w || rect.h < size.h })
+}
+
+/// Use the committed scene, never a probe draw. Refresh after a scene step
+/// if the origin, viewport or host scale changed. Insets are window-relative.
+@budget(max_heap_allocs: 0)
+pub fn Placement.at<Msg>(p: Placement, scene: ui.Scene<Msg>, id: ui.Id, size: ui.Size) -> Option<Placed> {
+    let .Some(anchor) = scene.rect_of(id) else { return .None }
+    let vp = scene.vp()
+    p.place(anchor,ui.Rect.new(0.0,0.0,vp.w,vp.h),size)
+}
+
+/// For a stack at the coordinate origin. Use rect.w and rect.h on the panel.
+/// Keep the positioning column physical LTR even for a mirrored trigger.
+pub fn Placed.layout(result: Placed) -> PortalLayout {
+    PortalLayout { align: .Start, justify: .Start, pad: ui.Insets { left: result.rect.x,top: result.rect.y } }
+}

@@ -1,0 +1,102 @@
+namespace layers
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let window = ui.Window.open(472.0,334.0,"Plasma UI · Layers",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let _ = window.set_min_size(472.0,334.0)
+        let scene = ui.Scene.new<BoardMsg>(472.0,334.0)
+        let board = Board {}
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        scene.invalidate()
+        loop {
+            let kind = scene.step_host_with(board,mut window,board_draw)
+            if !(kind is .Idle) || window.has_pending_submit() {
+                let active = scene.wants_frame()
+                let _ = window.present(mut scene,kind,active)
+            }
+            if !window.poll_inputs_with(2000,mut events,mut scene,mut board,ui.OutlineText {},board_draw,board_on) { break }
+        }
+    }
+    0
+}
+
+pub struct Board {
+    root: plasma.RootView = plasma.RootView.new(ui.key("window"))
+    light: bool = false
+}
+
+@derive(Copy)
+pub enum BoardMsg { Open, Theme, Peer, Hide(plasma.DismissableLayer), Replace(plasma.FocusScope), Details(plasma.FocusScope), Close(plasma.FocusScope) }
+
+pub fn board_on(mut b: Board, move msg: BoardMsg, move cmds: ui.Cmds<BoardMsg>) -> ui.Cmds<BoardMsg> {
+    let shell = ui.key("shell")
+    let modal = shell.child("modal")
+    let detail = shell.child("detail")
+    let opener = shell.child("content").child("open")
+    let tools = shell.child("content").child("tools")
+    let parent = [plasma.FocusTarget { id: opener },plasma.FocusTarget { id: tools.child("peer") }]
+    let buttons = [plasma.FocusTarget { id: plasma.focus_close_id(modal) },
+        plasma.FocusTarget { id: modal.child("panel").child("actions").child("details") },
+        plasma.FocusTarget { id: modal.child("panel").child("actions").child("replace") }]
+    let current = b.root.current()
+    if b.root.depth() == 0 {
+        if msg is .Peer {
+            let _ = b.root.show_overlay(mut cmds,current,plasma.FocusEntry { key: tools.child("hide"), opener: parent[1].id },
+                parent,[plasma.FocusTarget { id: tools.child("hide") }])
+        }
+        if msg is .Hide(layer) {
+            let _ = b.root.dismiss_layer(mut cmds,layer.request(.Close),parent)
+        }
+        if msg is .Theme { b.light = !b.light }
+        if msg is .Open {
+            let _ = b.root.enter(mut cmds,current,plasma.FocusEntry { key: modal, opener },parent,buttons)
+        }
+    } else if msg is .Replace(owner) {
+        let _ = b.root.replace_dialog(mut cmds,owner,detail,[plasma.FocusTarget { id: plasma.focus_close_id(detail) }],ui.Id.none())
+    } else if msg is .Details(owner) {
+        let _ = b.root.enter(mut cmds,owner,plasma.FocusEntry { key: detail, opener: buttons[1].id },
+            buttons,[plasma.FocusTarget { id: plasma.focus_close_id(detail) }])
+    } else if msg is .Close(owner) {
+        if b.root.depth() == 2 { let _ = b.root.leave(mut cmds,owner,buttons) }
+        else { let _ = b.root.leave(mut cmds,owner,parent) }
+    }
+    move cmds
+}
+
+pub fn board_draw(b: Board, mut v: ui.View<BoardMsg>) {
+    let theme = plasma.Theme { mode: if b.light { .Light } else { .Dark } }
+    b.root.render(mut v,"shell",theme,plasma.SystemAppearance {}) { mut v,move p,move plane =>
+        if plane is .Content {
+            let base = v.style(ui.Style { bg: .Some(plasma.ink(p.background)) })
+            v.col("content",ui.Box { h: .Fill, pad: ui.Insets.all(16.0), gap: 8.0, style: base }) { mut v =>
+                plasma.button_with(mut v,"open","Open dialog",plasma.ButtonSpec { kind: .Primary, width: .Fixed(136.0) },p,.Open)
+                plasma.button_with(mut v,"theme","Theme",plasma.ButtonSpec { width: .Fixed(136.0) },p,.Theme)
+                v.row("tools",ui.Box { h: .Fixed(28.0), gap: 8.0 }) { mut v =>
+                    plasma.button_with(mut v,"peer","Show panel",plasma.ButtonSpec { width: .Fixed(136.0) },p,.Peer)
+                    if b.root.overlay_at(0) is .Some(layer) {
+                        plasma.button_with(mut v,"hide","Close panel",plasma.ButtonSpec { width: .Fixed(136.0) },p,.Hide(layer))
+                    }
+                }
+            }
+        }
+        if plane is .Layer(owner) {
+            let portal = plasma.Portal { host: ui.key("shell"), origin: ui.key("shell").child("content").child("open"), owner }
+            let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+            if owner.id() == ui.key("shell").child("modal") {
+                let _ = portal.trap(mut v,b.root,"modal","Focus trap",p,.Close(owner)) { mut v =>
+                    v.text_box("help","Tab stays inside this dialog.",.Fill,.Fixed(17.0),hint)
+                    v.row("actions",ui.Box { h: .Fixed(28.0), gap: 8.0 }) { mut v =>
+                        plasma.button_with(mut v,"details","Details",plasma.ButtonSpec { width: .Fixed(160.0) },p,.Details(owner))
+                        plasma.button_with(mut v,"replace","Replace",plasma.ButtonSpec { width: .Fill },p,.Replace(owner))
+                    }
+                }
+            } else {
+                let _ = portal.trap(mut v,b.root,"detail","Details",p,.Close(owner)) { mut v =>
+                    v.text_box("help","Escape returns to the opener.",.Fill,.Fixed(17.0),hint)
+                }
+            }
+        }
+    }
+}

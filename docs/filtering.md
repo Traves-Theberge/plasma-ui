@@ -45,7 +45,7 @@ The [idle audit](idle.md) changed the gallery's host loop. The allocation probe 
 
 **Measured on the stock host.** With the D-Bus development headers present, [the stock probe](../scripts/native/check-a11y) observed `UI_CAP_A11Y=0` again. Calling the dormant adapter directly produced an `Announcement` with signature `sii` on the session bus. [The host source](native.md#linux-accessibility) explains why forcing its feature flag cannot provide an accessible tree. The normal launcher keeps that gate closed. The ordinary gallery has no direct ELF dependency on ATK, the ATK bridge, GObject or GLib.
 
-**Diagnostic build only.** The [test adapter](../scripts/native/atspi/adapter.c) replaces the Linux adapter in a temporary SDK copy. It maps Blood node IDs, parent links, labels, values, roles, flags, removals and focus to ATK objects. The standard ATK bridge registers the application. The staged shell pumps GLib on the UI thread. Its poll timeout is capped at 8 ms in the private experiment so requests can arrive while the window is idle. This increases idle wakeups and is excluded from the release measurements. A production host would integrate bus readiness into its actual wait set.
+**Historical diagnostic build.** This trial replaced the Linux adapter in a temporary SDK copy. The original private experiment polled GLib every 8 ms. The [current Linux package](semantics.md#linux-package-verification) uses public SDK interfaces and event-driven waits. It remains optional.
 
 **Measured with a separate process.** The test started an isolated D-Bus session and explicitly launched the accessibility bus and registry because automatic activation of the launcher failed with permission denied in the private session. The [Python client](../scripts/native/atspi/client.py) checked that the accessibility bus address differed from the session bus address. It used libatspi to discover the application and frame. Only the XTest driver supplied input. No reader queried Blood's in-process scene.
 
@@ -59,7 +59,7 @@ The [idle audit](idle.md) changed the gallery's host loop. The allocation probe 
 
 **Measured event delivery.** Both private runs passed the five checkpoints. Libatspi reported focus and checked-state changes plus child additions and removals. On the second run an independent GIO connection also received `StateChanged` and `ChildrenChanged` on the accessibility bus. Both carried the full `siiva{sv}` signature. This verifies those event types only.
 
-**Limits of this earlier run.** The [semantics follow-up](semantics.md#external-client) added priority-aware announcements, mixed states and a [private assistive action path](semantics.md#assistive-activation). The original test proves a read-only path to an external AT-SPI client on this private host. It does not prove spoken output with Orca. The experiment supports one window, uses first-seen order and maps switches to check boxes. It still lacks the text and caret interfaces, general geometry and reordering. It is excluded from Plasma, the ordinary gallery and Input Overlay.
+**Limits of this earlier run.** The [semantics follow-up](semantics.md#external-client) added priority-aware announcements, mixed states and a [private assistive action path](semantics.md#assistive-activation). The original test proves a read-only path to an external AT-SPI client on this private host. It does not prove spoken output with Orca. That version supported one window, used first-seen order and mapped switches to check boxes. The [field follow-up](semantics.md#unicode-field-access) added read access to text, selection and caret. The [Orca pass](semantics.md#window-lifecycle-and-orca-speech) subsequently checked traversal, geometry and speech. The diagnostic bridge remains excluded from Plasma, the ordinary gallery and Input Overlay.
 
 ## Repeat locally
 
@@ -77,8 +77,8 @@ python3 scripts/native/report.py --check-filter build/native/alloc.log
 flock "$lock" scripts/native/build plain
 flock "$lock" scripts/native/run capture
 flock "$lock" scripts/native/check-a11y
-flock "$lock" scripts/native/build atspi
+flock "$lock" ./run.sh --accessible --build
 flock "$lock" scripts/native/atspi/check
 ```
 
-The captures and native logs land under ignored `build/native/`. The private adapter requires the diagnostic build and test environment. The wrappers leave the SDK checkout, desktop and consumer untouched.
+The captures and native logs land under ignored `build/native/`. The reader tests use the opt-in build and a private display. The wrappers leave the SDK checkout, desktop and consumer untouched.

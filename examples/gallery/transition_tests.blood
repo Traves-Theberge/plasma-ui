@@ -1,0 +1,140 @@
+namespace gallery
+
+test "transitions arm on demand, coalesce early polls and settle exactly once" {
+    let t = plasma.Transition.rest(false)
+    assert t.value() == 0.0 && t.wakeup() is .Idle
+    assert !t.advance(false,.Panel,.Full,0) && t.wakeup() is .Idle
+    assert !t.advance(true,.Panel,.Full,10)
+    assert t.wakeup().wait_ms(10,500) == 17
+    assert !t.advance(true,.Panel,.Full,10_000_010)
+    assert t.wakeup().wait_ms(10_000_010,500) == 7
+    assert t.advance(true,.Panel,.Full,125_000_010) && t.value() == 0.5
+    assert !t.advance(true,.Panel,.Full,5) && t.value() == 0.5
+    assert t.advance(true,.Panel,.Full,249_000_010)
+    assert t.wakeup().wait_ms(249_000_010,500) == 1
+    assert t.advance(true,.Panel,.Full,250_000_010)
+    assert t.value() == 1.0 && t.wakeup() is .Idle
+    assert !t.advance(true,.Control,.Full,500_000_010) && t.wakeup() is .Idle
+}
+
+test "reversals sample between frames, retrace the curve and support a new speed" {
+    let t = plasma.Transition.rest(true)
+    assert !t.advance(false,.Panel,.Full,0)
+    assert t.advance(false,.Panel,.Full,120_000_000)
+    assert t.advance(true,.Panel,.Full,125_000_000) && t.value() == 0.5
+    assert t.advance(true,.Panel,.Full,187_500_000) && t.value() == 0.84375
+    assert !t.advance(false,.Control,.Full,187_500_000)
+    assert t.advance(false,.Control,.Full,218_750_000) && t.value() == 0.5
+    assert t.advance(false,.Control,.Full,281_250_000)
+    assert t.value() == 0.0 && t.wakeup() is .Idle
+    assert !t.advance(true,.Control,.Full,300_000_000)
+    assert !t.advance(false,.Control,.Full,300_000_000) && t.wakeup() is .Idle
+}
+
+test "cancellation and reduced motion clear all pending work, even between samples" {
+    for pref in [ui.MotionPref.Reduced,ui.MotionPref.Instant] {
+        let t = plasma.Transition.rest(false)
+        assert t.advance(true,.Panel,pref,0) && t.wakeup() is .Idle
+        assert !t.advance(false,.Control,.Full,1)
+        assert t.advance(false,.Control,.Full,62_500_001) && t.value() == 0.5
+        assert t.advance(false,.Control,pref,62_500_002)
+        assert t.wakeup() is .Idle && t.value() == 0.0
+        assert !t.advance(false,.Control,.Full,125_000_001)
+        assert !t.advance(true,.Panel,.Full,150_000_001)
+        assert !t.cancel(false) && t.wakeup() is .Idle
+        assert !t.advance(true,.Panel,.Full,200_000_001)
+        assert t.cancel(true) && t.value() == 1.0 && t.wakeup() is .Idle
+    }
+}
+
+test "late and saturated clocks cannot leave an animation running" {
+    let t = plasma.Transition.rest(false)
+    assert !t.advance(true,.Control,.Full,10)
+    assert t.advance(true,.Control,.Full,9_000_000_000) && t.wakeup() is .Idle
+    assert !t.advance(false,.Panel,.Full,std.u64.MAX-1)
+    assert t.wakeup().wait_ms(std.u64.MAX-1,10) == 1
+    assert t.advance(false,.Panel,.Full,std.u64.MAX)
+    assert t.value() == 0.0 && t.wakeup() is .Idle
+}
+
+test "loop selection and keyboard focus commit before presentation and survive reversal" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = State { page: 4, theme, compact, query: "Motion" }
+            assert s.matches(4)
+            let w = ui.Scene.new<Msg>(480.0,470.0)
+            let shell = ui.FakeShell {}
+            let header = ui.key("shell").child("root").child("workspace").child("pane").child("header")
+            let toggle = plasma.toggle_id(header.child("motion"))
+            let graphic = sample_id(4).child("wave")
+            let button = sample_id(4).child("outro").child("control")
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+            w.input_with(mut s,.Focus(toggle),draw,on)
+            w.input_with(mut s,.Key { key: .Enter },draw,on)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+            assert s.motion.active && w.focused() == toggle && w.focus_visible()
+            let wave = w.rect_of(graphic) ?? ui.Rect.zero()
+            assert wave.w > 250.0 && wave.right() <= 480.0 && wave.bottom() <= 448.0
+            assert w.a11y.node(graphic) is .None
+            w.input_with(mut s,.Focus(button),draw,on)
+            w.input_with(mut s,.Key { key: .Space },draw,on)
+            s.motion.advance(mut w,0)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+            assert s.motion.outro && s.motion.slide.value() == 0.0 && s.motion.slide.wakeup().wait_ms(0,50) == 17
+            let name = w.a11y.speak(button)
+            assert std.text.contains(name,"Loop outro, switch") && std.text.contains(name,"checked")
+            s.motion.advance(mut w,125_000_000)
+            assert !(w.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle)
+            assert s.motion.slide.value() == 0.5 && w.a11y.speak(button) == name
+            assert w.focused() == button && w.focus_visible()
+            w.input_with(mut s,.Key { key: .Enter },draw,on)
+            s.motion.advance(mut w,125_000_000)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+            assert !s.motion.outro && s.motion.slide.value() == 0.5 && w.focused() == button
+            assert !std.text.contains(w.a11y.speak(button),"checked")
+            s.motion.advance(mut w,250_000_000)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+            assert s.motion.slide.value() == 0.0 && s.motion.slide.wakeup() is .Idle
+            assert w.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle && !w.wants_frame()
+        }
+    }
+}
+
+test "a mode change settles a live slide and navigation disarms the demo" {
+    let s = State { page: 4 }
+    s.update(.Motion)
+    let w = ui.Scene.new<Msg>(820.0,486.0)
+    let shell = ui.FakeShell {}
+    let prefs = sample_id(4).child("tools").child("pref")
+    let button = sample_id(4).child("outro").child("control")
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+    let r = w.rect_of(button) ?? ui.Rect.zero()
+    let x = r.x+20.0
+    let y = r.y+r.h*0.5
+    w.input_with(mut s,.Down { x,y },draw,on)
+    w.input_with(mut s,.Up { x,y },draw,on)
+    s.motion.advance(mut w,0)
+    s.motion.advance(mut w,125_000_000)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+    assert s.motion.outro && s.motion.slide.value() == 0.5
+    w.input_with(mut s,.Focus(plasma.segment_id(prefs,0)),draw,on)
+    for i in [1u64,2,0] {
+        w.input_with(mut s,.Key { key: .Right },draw,on)
+        s.motion.advance(mut w,125_000_001)
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+        assert s.motion.mode == i && w.focused() == plasma.segment_id(prefs,i)
+        assert w.motion.pref == s.motion.preference() && w.focus_visible()
+        assert s.motion.slide.value() == 1.0 && s.motion.slide.wakeup().wait_ms(125_000_001,90) == 90
+    }
+    for step in 0..3u64 {
+        s.update(.Page(4))
+        if !s.motion.active { s.update(.Motion) }
+        s.update(.Outro)
+        s.motion.advance(mut w,150_000_000)
+        assert !(s.motion.slide.wakeup() is .Idle)
+        s.update(match step { 0 => .Reset, 1 => .Motion, _ => .Page(3) })
+        s.motion.advance(mut w,200_000_000)
+        assert s.motion.slide.wakeup() is .Idle && !s.motion.outro
+        assert s.motion.active == (step == 0)
+    }
+}

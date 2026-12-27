@@ -1,0 +1,63 @@
+namespace plasma
+
+/// A parent's offer in logical points. Width excludes the resolved padding.
+/// Use the same offer for layout decisions and for the box that consumes it.
+@derive(Copy)
+pub struct Container {
+    priv inner: f32
+    priv pad: ui.Insets
+}
+
+priv fn length_or_zero(n: f32) -> f32 {
+    if n > 0.0 && std.f32.is_finite(n) { n } else { 0.0 }
+}
+
+/// Resolve the left inset first, then the right against the remaining space.
+/// A malformed or exhausted offer leaves no horizontal room.
+pub fn Container.new(offered: f32, padding: ui.Insets = ui.Insets.zero()) -> Container {
+    let width = length_or_zero(offered)
+    let left = std.num.min<f32>(width,length_or_zero(padding.left))
+    let right = std.num.min<f32>(width-left,length_or_zero(padding.right))
+    Container { inner: width-left-right,
+        pad: ui.Insets { left, right, top: length_or_zero(padding.top), bottom: length_or_zero(padding.bottom) } }
+}
+
+pub fn Container.width(c: Container) -> f32 { c.inner }
+
+pub fn Container.padding(c: Container) -> ui.Insets { c.pad }
+
+/// Compare logical space before pixel alignment. Invalid thresholds stack.
+pub fn Container.fits(c: Container, minimum: f32) -> bool {
+    minimum > 0.0 && c.inner >= minimum
+}
+
+/// Align an interior edge relative to the physical pixel grid. Supply the
+/// content origin in logical points. Adjacent spans share a single edge.
+/// The parent's outer edges remain exact, including fractional remainders.
+pub fn Container.edge(c: Container, offset: f32, scale: f32, origin: f32 = 0.0) -> f32 {
+    let x = std.num.min<f32>(length_or_zero(offset),c.inner)
+    if x == 0.0 || x == c.inner || length_or_zero(scale) == 0.0 || !std.f32.is_finite(origin) { return x }
+    let pixel = std.f64.round((origin.to_f64()+x.to_f64())*scale.to_f64())
+    let local = pixel/scale.to_f64()-origin.to_f64()
+    if local <= 0.0 { 0.0 } else if local >= c.inner.to_f64() { c.inner } else { local.to_f32() }
+}
+
+/// Minimum inner width for a row, including gaps between children.
+@derive(Copy)
+pub struct Adaptive {
+    row_min: f32
+    row_gap: f32 = 0.0
+    column_gap: f32 = 0.0
+}
+
+/// Fill the parent's offer and keep one key and one declaration order across
+/// axis changes. Children receive the chosen axis and own their own sizing.
+@inline
+pub fn Container.adaptive<Msg>(c: Container, mut v: ui.View<Msg>, key: str, spec: Adaptive,
+    body: |mut ui.View<Msg>, Axis| -> ()) {
+    let row = c.fits(spec.row_min)
+    let box = ui.Box { pad: c.pad, gap: length_or_zero(if row { spec.row_gap } else { spec.column_gap }) }
+    let group = if row { v.open_row(key,box) } else { v.open_col(key,box) }
+    defer v.end(move group)
+    body(mut v,if row { .Horizontal } else { .Vertical })
+}

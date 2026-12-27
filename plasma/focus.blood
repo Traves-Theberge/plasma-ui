@@ -43,16 +43,21 @@ pub fn focus_close_id(id: ui.Id) -> ui.Id { id.child("panel").child("header").ch
 // Return the open groups so callers can render directly without capturing
 // another view callback in a closure alongside the mutable view.
 fn open_focus_layer<Msg>(mut v: ui.View<Msg>, key: str, title: str, p: Palette,
-    move escape: Msg) -> (ui.Group,ui.Group) {
-    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0,0,0,0.52)) })
-    let panel = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ink(p.surface)),
-        radius: 8.0, border: .Some(ink(p.outline)), border_w: 1.0 })
-    let outer = v.open_col(key,ui.Box { style: scrim, h: .Fill, snap: true, align: .Center, justify: .Center, pad: ui.Insets.all(10.0) })
-    let inner = v.open_col("panel",ui.Box { max_w: 368.0, style: panel, pad: ui.Insets.all(16.0), gap: if p.density is .Compact { 5.0 } else { 6.0 } })
+    move escape: Msg, max_width: f32 = 368.0, max_height: f32 = 0.0) -> (ui.Group,ui.Group) {
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0,0,0,p.tokens.elevation.scrim)) })
+    let panel = v.style(p.tokens.elevation.dialog.apply(ui.Style { overlay: true, blocks_input: true, bg: .Some(ink(p.surface)),
+        radius: p.tokens.corners.dialog, border: .Some(ink(p.outline)), border_w: p.tokens.interaction.stroke }))
+    let outer = v.open_col(key,ui.Box { style: scrim, h: .Fill, snap: true, align: .Center, justify: .Center, pad: ui.Insets.all(p.tokens.space.group) })
+    let inner = v.open_col("panel",ui.Box { max_w: max_width, max_h: max_height, style: panel, pad: ui.Insets.all(p.tokens.space.panel),
+        gap: p.metrics().panel_gap })
+    name_focus_panel(mut v,title,move escape)
+    (move outer,move inner)
+}
+
+fn name_focus_panel<Msg>(mut v: ui.View<Msg>, title: str, move escape: Msg) {
     v.describe_dialog()
     v.describe(0u8,title)
     v.key(.Escape,ui.Mods {},move escape)
-    (move outer,move inner)
 }
 
 /// Render last in a viewport stack. Close is always available, even when the
@@ -60,14 +65,31 @@ fn open_focus_layer<Msg>(mut v: ui.View<Msg>, key: str, title: str, p: Palette,
 @inline
 pub fn focus_trap<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, title: str, p: Palette,
     move dismiss: Msg, body: |mut ui.View<Msg>| -> ()) {
-    let heading = type_style(mut v,15.0,ui.FACE_SEMIBOLD,p.text)
-    let (scrim,panel) = open_focus_layer(mut v,key,title,p,dismiss.clone())
+    let words = Labels {}
+    words.focus_trap(mut v,key,title,p,move dismiss,body)
+}
+
+@inline
+pub fn Labels.focus_trap<Msg: std.Clone>(words: Labels, mut v: ui.View<Msg>, key: str, title: str, p: Palette,
+    move dismiss: Msg, body: |mut ui.View<Msg>| -> ()) {
+    words.trap_actions(mut v,key,title,p,dismiss.clone(),move dismiss,body)
+}
+
+@inline
+fn Labels.trap_actions<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, title: str, p: Palette,
+    move escape: Msg, move close: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let (scrim,panel) = open_focus_layer(mut v,key,title,p,move escape)
     defer v.end(move scrim)
     defer v.end(move panel)
-    v.row("header",ui.Box { gap: 8.0, align: .Center }) { mut v =>
+    words.focus_header(mut v,title,p,move close)
+    body(mut v)
+}
+
+fn Labels.focus_header<Msg>(words: Labels, mut v: ui.View<Msg>, title: str, p: Palette, move close: Msg) {
+    let heading = type_style(mut v,p.tokens.type_scale.heading,ui.FACE_SEMIBOLD,p.text)
+    v.row("header",ui.Box { gap: p.metrics().gap, align: .Center }) { mut v =>
         v.text_box("title",title,.Fill,.Hug,heading)
         v.describe_heading()
-        button(mut v,"close","Close",.Normal,p,move dismiss)
+        button(mut v,"close",words.close,.Normal,p,move close)
     }
-    body(mut v)
 }

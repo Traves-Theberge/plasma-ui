@@ -1,0 +1,66 @@
+namespace gallery
+
+// Runs with a private GPU window for real resource ownership and uploads.
+// Timed frames rebuild the scene with outline fonts and do not present.
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, plasma.typeset.Host } {
+        let window = ui.Window.open(480.0,470.0,"Type probe",.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let scratch = plasma.typeset.Scratch.new()
+        let title = plasma.typeset.Label.new()
+        defer { let _ = title.close(mut window) }
+        let other = ui.Window.open(480.0,470.0,"Other window",.Dark,ui.SurfaceMode.Standard {})
+        if !other.is_open() { return 3 }
+        defer other.close()
+        let standard = plasma.typeset.Spec { width: 280.0, size: 20.0, color: 0xffffff }
+        for scale in [1.0f32,1.5,2.0] {
+            for text in [LAUNCH,MIXED,PARAGRAPH] {
+                let spec = plasma.typeset.Spec { scale, ..standard }
+                let .Some(m) = plasma.typeset.measure(text,spec) else { return 4 }
+                if m.missing != 0 || m.truncated != (text == PARAGRAPH) { return 5 }
+                if !(title.prepare(mut scratch,mut window,text,spec) is .Updated) { return 6 }
+                if title.metrics() != .Some(m) { return 7 }
+                if !(title.prepare(mut scratch,mut window,text,spec) is .Unchanged) { return 8 }
+                if !(title.prepare(mut scratch,mut other,text,spec) is .WrongWindow) || title.close(mut other) { return 9 }
+                let too_small = plasma.typeset.Spec { width: 1.0, ..spec }
+                if !(title.prepare(mut scratch,mut window,text,too_small) is .TooNarrow) { return 10 }
+                if title.metrics() != .Some(m) { return 11 }
+            }
+        }
+        if !title.close(mut window) || title.metrics() is .Some { return 12 }
+        for compact in [false,true] {
+            let s = State { compact, page: 5 }
+            defer s.typography.close(mut window)
+            s.update(.Typography)
+            let scene = ui.Scene.new<Msg>(480.0,470.0)
+            let shell = ui.FakeShell {}
+            for change in [false,true] {
+                let calls = 0u64
+                let bytes = 0u64
+                let start = 0u64
+                let count = if change { 100u64 } else { 1000u64 }
+                for i in 0..count+20 {
+                    if i == 20 {
+                        calls = std.perf.heap_allocs()
+                        bytes = std.perf.heap_bytes()
+                        start = std.perf.now_ns()
+                    }
+                    if change { s.update(.TextWrap) }
+                    let updated = s.prepare_text(mut window,scene)
+                    if i >= 20 && change != updated { return 13 }
+                    scene.invalidate()
+                    if scene.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle { return 14 }
+                    if scene.slab.v.decl.images.len() != 3 || s.typography.failed { return 15 }
+                }
+                let ns = (std.perf.now_ns()-start)/count
+                let allocs = std.perf.heap_allocs()-calls
+                let size = std.perf.heap_bytes()-bytes
+                std.sys.Stdio.eprintln("compact=${compact} change=${change} count=${count} allocs=${allocs} bytes=${size} ns/update=${ns}")
+                if allocs != 0 || size != 0 { return 16 }
+                if scene.wants_frame() || !(scene.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle) { return 17 }
+            }
+        }
+    }
+    0
+}

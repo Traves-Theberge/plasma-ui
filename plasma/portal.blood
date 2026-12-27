@@ -1,0 +1,91 @@
+namespace plasma
+
+/// A controlled destination in a window's root stack. The origin is a
+/// persistent node in the base scene, even for a nested modal. The owner
+/// is the lifetime token captured when the surface became active.
+@derive(Copy)
+pub struct Portal {
+    host: ui.Id
+    origin: ui.Id
+    owner: FocusScope
+}
+
+/// Placement within the host. Style and size belong to the inner surface.
+@derive(Copy)
+pub struct PortalLayout {
+    align: ui.Align = .Center
+    justify: ui.Justify = .Center
+    pad: ui.Insets = ui.Insets.all(0.0)
+}
+
+pub fn Portal.id(portal: Portal, key: str) -> ui.Id { portal.host.child(key) }
+
+// Only the host may declare the destination, after the origin. The two
+// checks share a single pass over existing IDs. No per-frame registry.
+priv fn Portal.accepts<Msg>(portal: Portal, v: ui.View<Msg>, root: RootView, key: str, modal: bool, local: bool = false) -> bool {
+    if !root.owns(portal.owner) || portal.origin.is_none() || key.len == 0 { return false }
+    if v.open.len() == 0 || (!local && v.open.len() != 1) || v.scope_id() != portal.host || portal.host == portal.origin { return false }
+    let top = v.open[v.open.len()-1].to_u64()
+    if !(v.decl.kind[top] is .Stack) || v.decl.id[top] != portal.host { return false }
+    let id = portal.id(key)
+    if modal {
+        if root.depth() == 0 || portal.owner.id() != id { return false }
+    } else if root.depth() != 0 { return false }
+    let found = false
+    for i in top+1..v.node_count() {
+        if v.decl.id[i] == id { return false }
+        if v.decl.id[i] == portal.origin { found = true }
+    }
+    found
+}
+
+/// Call last in the Content plane. The full-window positioning column
+/// passes through input. The body declares the actual panel and controls.
+@inline
+pub fn Portal.render<Msg>(portal: Portal, mut v: ui.View<Msg>, root: RootView,
+    key: str, layout: PortalLayout, body: |mut ui.View<Msg>| -> ()) -> bool {
+    portal.position(mut v,root,key,layout,false,body)
+}
+
+// A popup can also intentionally stay inside a bounded local stack. It
+// retains that host's clip. Ordinary portals still require the window root.
+@inline
+fn Portal.position<Msg>(portal: Portal, mut v: ui.View<Msg>, root: RootView,
+    key: str, layout: PortalLayout, local: bool, body: |mut ui.View<Msg>| -> ()) -> bool {
+    if !portal.accepts(v,root,key,false,local) { return false }
+    // A resolved popup rectangle is already mirrored by Placement.
+    let style = v.style(ui.Style { overlay: true, blocks_input: false,
+        direction: if local { .LeftToRight } else { .Inherit } })
+    let surface = v.open_col(key,ui.Box { style, h: .Fill, align: layout.align,
+        justify: layout.justify, pad: layout.pad, snap: true })
+    defer v.end(move surface)
+    body(mut v)
+    true
+}
+
+/// Call in the active Layer plane. Reuse the accessible viewport barrier
+/// and existing control paths. RootView.enter/leave own focus and lifetime.
+@inline
+pub fn Portal.trap<Msg: std.Clone>(portal: Portal, mut v: ui.View<Msg>, root: RootView,
+    key: str, title: str, p: Palette, move dismiss: Msg, body: |mut ui.View<Msg>| -> ()) -> bool {
+    if !portal.accepts(v,root,key,true) { return false }
+    focus_trap(mut v,key,title,p,move dismiss,body)
+    true
+}
+
+/// Keep Escape separate from the explicit Close action. Validate requests
+/// against the current layer in the update handler before leaving the root.
+@inline
+pub fn Portal.dismissable<Msg>(portal: Portal, mut v: ui.View<Msg>, root: RootView,
+    key: str, title: str, p: Palette, words: Labels, layer: DismissableLayer,
+    send: |DismissRequest| -> Msg, body: |mut ui.View<Msg>| -> ()) -> bool {
+    if !portal.accepts(v,root,key,true) || layer.owner != portal.owner ||
+        layer.panel != portal.id(key).child("panel") { return false }
+    words.trap_actions(mut v,key,title,p,send(layer.request(.Escape)),send(layer.request(.Close)),body)
+    true
+}
+
+// Popover shares the window-root and origin checks with ordinary portals.
+fn Portal.accepts_panel<Msg>(portal: Portal, v: ui.View<Msg>, root: RootView, key: str, modal: bool) -> bool {
+    portal.accepts(v,root,key,modal)
+}

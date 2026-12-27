@@ -7,11 +7,27 @@ trap 'rm -rf -- "$tmp"' EXIT
 inc="$PWD/build/wgpu-native/include"
 if [[ ! -e $inc/webgpu/webgpu.h ]]; then inc="$HOME/git/blood-lab/tools/wgpu-native/include"; fi
 src=scripts/native/idle
-clang -Wall -Wextra -Werror -O2 -fPIC -shared -I"$inc" "$src/count.c" -ldl -pthread -o "$tmp/count.so"
+runner=(dbus-run-session -- python3 -Bu "$src/check.py")
+probe=()
+mode=
+case ${1:-} in
+    --bridge|--no-bus)
+        mode=$1
+        shift
+        probe=(-DPLASMA_ATSPI_HEAP)
+        export PLASMA_PRIVATE_ATSPI=1
+        if [[ $mode == --bridge ]]; then
+            runner=(dbus-run-session -- scripts/native/atspi/session --idle)
+        else
+            runner=(python3 -Bu "$src/check.py")
+        fi
+        ;;
+esac
+clang -Wall -Wextra -Werror -O2 "${probe[@]}" -fPIC -shared -I"$inc" "$src/count.c" -ldl -pthread -o "$tmp/count.so"
 clang -Wall -Wextra -Werror -O2 "$src/control.c" -lX11 -lXtst -o "$tmp/control"
 env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY -u DBUS_SESSION_BUS_ADDRESS -u AT_SPI_BUS_ADDRESS \
     -u BLOOD_OVERLAY_MODE -u BLOOD_OVERLAY_THEME -u PLASMA_GPU_TIMING \
     HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp" XDG_CONFIG_HOME="$tmp" \
-    XDG_SESSION_TYPE=x11 PLASMA_PRIVATE_XVFB=1 \
+    XDG_SESSION_TYPE=x11 PLASMA_PRIVATE_XVFB=1 PLASMA_BRIDGE_TEST="$mode" \
     xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96 -nolisten tcp' \
-    dbus-run-session -- python3 -Bu "$src/check.py" "$@"
+    "${runner[@]}" "$@"

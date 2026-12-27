@@ -1,0 +1,176 @@
+namespace gallery
+
+@derive(Copy)
+pub enum PlaceEvent { Start, Back, Show(plasma.PopupOpen,Option<plasma.Placed>), Hide(plasma.DismissRequest), Move(plasma.DismissableLayer), Left, Right, Up, Down, Side(u64), Align(u64), Mirror }
+
+@derive(Copy)
+pub struct PlacementDemo {
+    active: bool = false
+    rtl: bool = false
+    right: bool = false
+    bottom: bool = false
+    side: u64 = 0
+    align: u64 = 0
+}
+
+fn example_popup() -> plasma.Popup {
+    let board = sample_id(FOCUS).child("board")
+    plasma.Popup.new(board,board.child("origin").child("anchor"),"surface")
+}
+
+fn FocusDemo.place(mut demo: FocusDemo, mut root: plasma.RootView, action: PlaceEvent, mut cmds: ui.Cmds<Msg>) {
+    if root.depth() != 0 { return }
+    let sample = sample_id(FOCUS)
+    let base = sample.child("board")
+    let trigger = base.child("origin").child("anchor")
+    let popup = example_popup()
+    let parent = [plasma.FocusTarget { id: trigger }]
+    if action is .Start && !demo.placement.active {
+        forget_tip(mut root)
+        demo.inline = plasma.FocusTrap.new()
+        demo.placement = PlacementDemo { active: true }
+        cmds.focus(trigger)
+        return
+    }
+    if !demo.placement.active { return }
+    match action {
+        .Start => ()
+        .Back => {
+            forget_tip(mut root)
+            demo.gesture.cancel()
+            demo.placement = PlacementDemo {}
+            cmds.focus(sample.child("code").child("placement"))
+        }
+        .Show(request,offer) => {
+            let actions = popup.panel().child("actions")
+            let _ = popup.open(mut root,mut cmds,request,offer,parent,[
+                plasma.FocusTarget { id: actions.child("move") },
+                plasma.FocusTarget { id: actions.child("close") }
+            ])
+        }
+        .Hide(request) => {
+            if popup.dismiss(mut root,mut cmds,request,parent) { demo.gesture.cancel() }
+        }
+        .Move(source) => {
+            let .Some(layer) = popup.layer(root) else { return }
+            if layer != source { return }
+            // Visit adjacent corners, preserving one axis per move.
+            let right = demo.placement.right
+            demo.placement.right = demo.placement.bottom
+            demo.placement.bottom = !right
+        }
+        .Left => demo.placement.right = false
+        .Right => demo.placement.right = true
+        .Up => demo.placement.bottom = false
+        .Down => demo.placement.bottom = true
+        .Side(i) => if i < 4 {
+            demo.placement.side = i
+            cmds.focus(plasma.segment_id(sample.child("side").child("values"),i))
+        }
+        .Align(i) => if i < 3 {
+            demo.placement.align = i
+            cmds.focus(plasma.segment_id(sample.child("align").child("values"),i))
+        }
+        .Mirror => demo.placement.rtl = !demo.placement.rtl
+    }
+}
+
+priv fn place_keys(mut v: ui.View<Msg>, open: Option<plasma.DismissableLayer>) {
+    v.on_key(.Left,ui.Mods {},.Trap(.Place(.Left)))
+    v.on_key(.Right,ui.Mods {},.Trap(.Place(.Right)))
+    v.on_key(.Up,ui.Mods {},.Trap(.Place(.Up)))
+    v.on_key(.Down,ui.Mods {},.Trap(.Place(.Down)))
+    if open is .Some(layer) {
+        v.on_key(.Escape,ui.Mods {},.Trap(.Place(.Hide(layer.request(.Escape)))))
+    } else { v.on_key(.Escape,ui.Mods {},.Trap(.Place(.Back))) }
+}
+
+priv fn edge_name(edge: plasma.Edge, rtl: bool) -> str {
+    match edge {
+        .Above => "Above", .Below => "Below"
+        .Start => if rtl { "Right" } else { "Left" }
+        .End => if rtl { "Left" } else { "Right" }
+    }
+}
+
+priv fn card(mut v: ui.View<Msg>, root: plasma.RootView, offer: Option<plasma.Placed>, rtl: bool, p: plasma.Palette) {
+    let style = v.style(p.tokens.elevation.dialog.apply(ui.Style {
+        bg: .Some(plasma.ink(p.control)),radius: p.tokens.corners.panel,
+        border: .Some(plasma.ink(p.outline)),border_w: p.tokens.interaction.stroke }))
+    let box = ui.Box { style,gap: p.tokens.space.inline_gap,pad: ui.Insets.all(p.tokens.space.block) }
+    let _ = example_popup().render(mut v,root,"surface",offer,box) { mut v,move layer,move placed =>
+        let title = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+        let accent = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+        let status = if placed.flipped && placed.shifted { "Flip + shift" } else if placed.flipped { "Flipped" }
+            else if placed.shifted { "Shifted" } else { "Preferred" }
+        v.row("status",ui.Box { align: .Center }) { mut v =>
+            v.text("edge",edge_name(placed.edge,rtl),title)
+            v.describe_heading()
+            v.space()
+            v.text("change",status,accent)
+        }
+        v.row("actions",ui.Box { align: .Center,gap: p.tokens.space.related }) { mut v =>
+            plasma.button_with(mut v,"move","Move",plasma.ButtonSpec { width: .Fill },p,.Trap(.Place(.Move(layer))))
+            place_keys(mut v,.Some(layer))
+            plasma.button_with(mut v,"close","Close",plasma.ButtonSpec { width: .Fill },p,.Trap(.Place(.Hide(layer.request(.Close)))))
+            place_keys(mut v,.Some(layer))
+        }
+    }
+}
+
+fn placement_example(demo: PlacementDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette, width: f32, scale: f32) {
+    let m = p.metrics()
+    let gap = m.gap
+    let label = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let title = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let ground = v.style(ui.Style { bg: .Some(plasma.ink(p.background)),radius: p.tokens.corners.panel })
+    let side = [plasma.Edge.Below,.Above,.Start,.End]
+    let align = [plasma.InlineAlign.Start,.Center,.End]
+    let spec = plasma.Placement { edge: side[demo.side],align: align[demo.align],gap,scale,
+        inset: ui.Insets.all(p.tokens.space.block),direction: if demo.rtl { .RightToLeft } else { .LeftToRight } }
+    let board = ui.Rect.new(0.0,0.0,width,212.0)
+    let margin = p.tokens.space.block
+    let anchor = ui.Rect.new(if demo.right { width-84.0-margin } else { margin },
+        if demo.bottom { board.h-m.control-margin } else { margin },84.0,m.control)
+    let popup = example_popup()
+    let open = popup.layer(root)
+    let offer = spec.place(anchor,board,ui.Size { w: 172.0,h: 52.0+m.control })
+    v.spacer("top",.Fill,.Fixed(gap))
+    v.col("sample",ui.Box { gap }) { mut v =>
+        v.row("heading",ui.Box { align: .Center,gap }) { mut v =>
+            v.text("name","POPUP PLACEMENT",title)
+            v.describe_heading()
+            v.space()
+            plasma.toggle(mut v,"rtl","RTL",plasma.ToggleSpec { pressed: demo.rtl },p,.Trap(.Place(.Mirror)),"Right to left")
+            plasma.button(mut v,"back","Back",.Quiet,p,.Trap(.Place(.Back)))
+        }
+        v.row("side",ui.Box { align: .Center }) { mut v =>
+            v.text("name","Edge",label)
+            v.space()
+            plasma.segments(mut v,"values",["Below","Above",edge_name(.Start,demo.rtl),edge_name(.End,demo.rtl)],
+                demo.side,p,{ i => .Trap(.Place(.Side(i))) })
+        }
+        v.row("align",ui.Box { align: .Center }) { mut v =>
+            v.text("name","Align",label)
+            v.space()
+            plasma.segments(mut v,"values",["Start","Center","End"],demo.align,p,{ i => .Trap(.Place(.Align(i))) })
+        }
+        v.stack("board",ui.Box { style: ground,h: .Fixed(board.h) }) { mut v =>
+            v.col("origin",ui.Box { h: .Fill,pad: ui.Insets { left: anchor.x,top: anchor.y } }) { mut v =>
+                let toggle = match open {
+                    .Some(layer) => PlaceEvent.Hide(layer.request(.Close))
+                    .None => PlaceEvent.Show(popup.request(root),offer)
+                }
+                plasma.button_with(mut v,"anchor","Anchor",plasma.ButtonSpec { kind: .Primary,width: .Fixed(anchor.w) },
+                    p,.Trap(.Place(toggle)))
+                if open is .Some(_) { v.describe(ui.EXPANDED,"") }
+                place_keys(mut v,open)
+            }
+            if open is .Some(_) { card(mut v,root,offer,demo.rtl,p) }
+        }
+        v.text_box("keys","Arrows move. Esc or click outside to close.",.Fill,.Hug,hint)
+        v.text_box("code","popup.render(mut v, root, key, offer, box)",.Fill,.Hug,
+            plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.muted))
+    }
+}

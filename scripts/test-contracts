@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Invoke under the shared Blood lock. All input stays in the private Xvfb session.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python3 -B scripts/native/theme/test_budgets.py
+for host in plain accessible; do
+    scripts/native/build "$host"
+done
+scripts/native/theme/check --contracts

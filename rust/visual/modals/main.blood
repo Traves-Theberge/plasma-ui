@@ -1,0 +1,105 @@
+namespace modals
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let window = ui.Window.open(472.0,334.0,"Plasma UI · Parity",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let _ = window.set_min_size(472.0,334.0)
+        let scene = ui.Scene.new<Msg>(472.0,334.0)
+        let board = State {}
+        let clock = AlertClock {}
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        scene.invalidate()
+        loop {
+            clock.advance(mut board,mut scene,std.perf.now_ns())
+            let kind = scene.step_host_with(board,mut window,draw)
+            if !(kind is .Idle) || window.has_pending_submit() {
+                let active = scene.wants_frame()
+                let _ = window.present(mut scene,kind,active)
+            }
+            let count = window.poll_window(if board.alert.pending() is .Some(_) { 100 } else { 2000 },mut events,mut scene,ui.OutlineText {})
+            for i in 0..count {
+                if filter_board(mut board,mut scene,events[i]) { continue }
+                if !window.route_event_with(events[i],mut scene,mut board,draw,on) { return 0 }
+            }
+        }
+    }
+    0
+}
+pub struct FocusDemo {
+    workspace: bool = true
+    gesture: plasma.DismissGesture = plasma.DismissGesture.new()
+}
+pub struct State {
+    root: plasma.RootView = plasma.RootView.new(ui.key("window"))
+    focus: FocusDemo = FocusDemo {}
+    alert: plasma.AlertState = plasma.AlertState.new()
+    clearing: bool = false
+    retrying: bool = false
+    decision: u64 = 0
+    mode: u64 = 0
+    dense: bool = false
+    pinned: bool = false
+}
+@derive(Copy)
+pub enum TrapMsg { DialogFocus(plasma.FocusScope,ui.Id),Dismiss(plasma.DismissRequest), ReviewPin(plasma.FocusScope) }
+@derive(Copy)
+pub enum Msg {
+    Theme,Density,Open,Review,ClearHistory,Trap(TrapMsg),Alert(plasma.AlertRequest),ClearResult(plasma.AlertTicket,bool)
+}
+fn alert_opener(clear: bool) -> ui.Id { ui.key("shell").child("tools").child(if clear { "clear" } else { "test" }) }
+fn origin() -> ui.Id { ui.key("shell").child("tools").child("open") }
+fn filter_board(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    if s.root.current().id() == ui.key("shell").child("review") {
+        return s.alert.host(mut s.focus.gesture,s.root,mut scene,ev)
+    }
+    if plasma.alert_repeat(ev) && (scene.focused() == alert_opener(true) || scene.focused() == alert_opener(false)) { return true }
+    if s.root.current().id() != ui.key("shell").child("detail") { return false }
+    if ev.kind == ui.engine.EV_KEY && dialog_key(mut s,mut scene,ui.engine.mac_key(ev.a),ui.engine.mac_mods(ev.mods)) { return true }
+    let .Some(layer) = s.root.top_layer() else { return false }
+    match s.focus.gesture.host(layer,s.root,scene,ev,[]) {
+        .Pass => false
+        .Consume => true
+        .Request(r) => {
+            ui.dispatch_with(mut scene,mut s,.Trap(.Dismiss(r)),draw,on)
+            true
+        }
+    }
+}
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let key = ui.key("shell").child("detail")
+    let order = [plasma.FocusTarget { id: origin() }]
+    if msg is .Open {
+        let current = s.root.current()
+        let _ = s.root.enter(mut cmds,current,plasma.FocusEntry { key,opener: origin() },order,
+            [plasma.FocusTarget { id: plasma.focus_close_id(key) }])
+    } else if msg is .Trap(action) {
+        if action is .Dismiss(r) { let _ = detail_dialog(true).dismiss(mut s.root,mut cmds,r,order) }
+        if action is .DialogFocus(owner,id) && s.root.owns(owner) { cmds.focus(id) }
+        if action is .ReviewPin(owner) && s.root.owns(owner) { s.pinned = !s.pinned }
+    } else if msg is .Theme { s.mode = (s.mode+1)%3 }
+    else if msg is .Density { s.dense = !s.dense }
+    else { alert_event(mut s,msg,mut cmds) }
+    move cmds
+}
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let theme = plasma.Theme { mode: match s.mode { 1 => .Light, 2 => .HighContrast, _ => .Dark },
+        density: if s.dense { .Compact } else { .Regular } }
+    s.root.render(mut v,"shell",theme,plasma.SystemAppearance {}) { mut v,move p,move plane =>
+        if plane is .Content {
+            let bg = v.style(ui.Style { bg: .Some(plasma.ink(p.background)) })
+            v.col("tools",ui.Box { h: .Fill,pad: ui.Insets.all(16.0),gap: 8.0,style: bg }) { mut v =>
+                let spec = plasma.ButtonSpec { width: .Fixed(136.0) }
+                plasma.button_with(mut v,"open","Workspace",spec,p,.Open)
+                plasma.button_with(mut v,"test","Start test",spec,p,.Review)
+                plasma.button_with(mut v,"clear","Clear history",spec,p,.ClearHistory)
+                plasma.button_with(mut v,"theme","Theme",spec,p,.Theme)
+                plasma.button_with(mut v,"density","Density",spec,p,.Density)
+            }
+        } else if plane is .Layer(owner) {
+            if owner.id() == ui.key("shell").child("review") { show_alert(s,owner,mut v,p) }
+            else { workspace(s,owner,mut v,p) }
+        }
+    }
+}

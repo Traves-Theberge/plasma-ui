@@ -35,6 +35,15 @@ if git cat-file -e "$rev:examples/gallery/package.blood" 2>/dev/null; then
 else
     git archive "$rev" gallery | tar -x -C "$work/consumer"
 fi
+extra=""
+if grep -q 'name: "plasma.typeset"' "$work/consumer/gallery/package.blood"; then
+    git archive "$rev" linux/typeset | tar -x -C "$work/consumer"
+    extra=', "linux/typeset"'
+    if [[ ${2:-} == --native ]]; then
+        mkdir -p "$work/source"
+        cp -R "$work/consumer/linux" "$work/source/"
+    fi
+fi
 cd "$work/consumer"
 if [[ ${2:-} == --native ]]; then
     mkdir -p "$work/source/examples"
@@ -42,7 +51,7 @@ if [[ ${2:-} == --native ]]; then
 fi
 sed -i "s|Dep { name: \"plasma\" }|Dep { name: \"plasma\", source: .Git { url: \"$work/plasma.git\", $selector, path: \"plasma\" } }|" gallery/package.blood
 cat >workspace.blood <<WORKSPACE
-Workspace { toolchain: "$BLOOD_TOOLCHAIN", members: ["gallery"] }
+Workspace { toolchain: "$BLOOD_TOOLCHAIN", members: ["gallery"$extra] }
 WORKSPACE
 blood pkg lock
 blood --frozen pkg fetch --offline
@@ -61,10 +70,7 @@ if [[ ${2:-} == --native ]]; then
     cd "$work/source"
     mkdir "$work/native"
     plasma_stage_gallery "$src" "$work/native"
-    if [[ -z ${BLOOD_CC:-} && ( -f "$root/build/wgpu-native/include/webgpu/webgpu.h" ||
-          -f "$HOME/git/blood-lab/tools/wgpu-native/include/webgpu/webgpu.h" ) ]]; then
-        export BLOOD_CC="$root/scripts/wgpu-cc"
-    fi
+    export BLOOD_CC="${BLOOD_CC:-$root/scripts/wgpu-cc}"
     cd "$work/native"
     blood --db "$PWD/.blood" build gallery.main --release -o "$work/demo"
     "$root/scripts/native/idle/run" --gallery "$work/demo" --seconds 3

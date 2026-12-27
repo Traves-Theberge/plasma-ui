@@ -8,7 +8,7 @@ pub fn main() -> u8 {
         for page in [2u64,5,6] {
             let s = State { page }
             let timer = DemoClock {}
-            if timer.advance(mut s,1) || timer.wait_ms(1) != IDLE_MS { return 3 }
+            if timer.advance(mut s,1) || timer.interval.wakeup().wait_ms(1,IDLE_MS) != IDLE_MS { return 3 }
             let w = ui.Scene.new<Msg>(820.0,486.0)
             let sh = ui.FakeShell {}
             let live = plasma.Announcements.new()

@@ -1,0 +1,46 @@
+namespace gallery
+
+priv fn send_key(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, code: ui.KeyIn) {
+    w.input_with(mut s,.Key { key: code },draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+priv fn move_cycle(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, action: ui.Id) -> bool {
+    for key in [ui.KeyIn.Right,.Down,.Left,.Up] {
+        send_key(mut w,mut s,mut sh,key)
+        if w.focused() != action || w.wants_frame() { return false }
+    }
+    s.root.overlay_count() == 1 && !s.focus.placement.right && !s.focus.placement.bottom
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let origin = sample_id(FOCUS).child("code").child("placement")
+        let board = sample_id(FOCUS).child("board")
+        let action = board.child("surface").child("panel").child("actions").child("move")
+        for compact in [false,true] {
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let s = State { page: FOCUS, theme: if compact { 1 } else { 0 }, compact }
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            w.input_with(mut s,.Focus(origin),draw,on)
+            send_key(mut w,mut s,mut sh,.Enter)
+            send_key(mut w,mut s,mut sh,.Enter)
+            for _ in 0..20u64 { if !move_cycle(mut w,mut s,mut sh,action) { return 1 } }
+            let theme = if compact { "light" } else { "dark" }
+            let count = 1000u64
+            for trial in 1..6u64 {
+                let allocations = std.perf.heap_allocs()
+                let bytes = std.perf.heap_bytes()
+                let start = std.perf.now_ns()
+                for _ in 0..count { if !move_cycle(mut w,mut s,mut sh,action) { return 2 } }
+                let time = (std.perf.now_ns()-start)/count
+                let calls = std.perf.heap_allocs()-allocations
+                let size = std.perf.heap_bytes()-bytes
+                std.sys.Stdio.eprintln("${trial},${theme},${count},${time},${calls},${size}")
+                if calls != 0 || size != 0 { return 3 }
+            }
+        }
+    }
+    0
+}

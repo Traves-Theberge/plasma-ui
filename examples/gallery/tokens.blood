@@ -1,0 +1,85 @@
+namespace gallery
+
+@derive(Copy)
+pub struct TokenDemo {
+    open: bool = false
+    preset: u64 = 2
+    mute: [bool;2] = [true,true]
+    solo: [bool;2] = [false,false]
+}
+
+pub fn TokenDemo.palette(demo: TokenDemo, p: plasma.Palette) -> plasma.Palette {
+    let t = p.tokens.clone()
+    if demo.preset == 1 {
+        t.space.inline_gap = 4.0
+        t.corners.control = 0.0
+        t.corners.panel = 0.0
+        t.interaction.stroke = 2.0
+    } else if demo.preset == 2 {
+        t.type_scale.body = 13.0
+        t.space.inline_gap = 10.0
+        t.corners.control = 9.0
+        t.corners.panel = 12.0
+        t.elevation.card = plasma.Shadow { blur: 8.0, dy: 2.0, alpha: 0.18 }
+        t.interaction.stroke = 2.0
+        t.interaction.selected_mix = 0.08
+    }
+    p.with_tokens(t)
+}
+
+priv fn token_sample(demo: TokenDemo, mut v: ui.View<Msg>, p: plasma.Palette, i: u64) {
+    let title = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let note = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,p.muted)
+    let style = plasma.card_style(mut v,p)
+    let preset = if i == 0 { 0u64 } else { demo.preset }
+    let metrics = ["12 pt text   ·   8 gap   ·   4 radius","12 pt text   ·   4 gap   ·   0 radius","13 pt text   ·   10 gap   ·   9 radius"]
+    let pad = if p.density is .Compact { p.tokens.space.inline_gap } else { p.tokens.space.block }
+    v.col_at("sample",i,ui.Box { style, pad: ui.Insets.all(pad), gap: p.tokens.space.group }) { mut v =>
+        v.row("head",ui.Box { align: .Center }) { mut v =>
+            v.text("name",if i == 0 { "Inherited" } else { "Local" },title)
+            v.describe_heading()
+            v.space()
+            v.text("metrics",metrics[preset],note)
+        }
+        v.row("strip",ui.Box { gap: p.tokens.space.inline_gap, align: .Center }) { mut v =>
+            plasma.toggle(mut v,"mute","Mute",plasma.ToggleSpec { pressed: demo.mute[i] },p,
+                .SampleMute(i),if i == 0 { "Mute inherited" } else { "Mute local" })
+            plasma.toggle(mut v,"solo","Solo",plasma.ToggleSpec { pressed: demo.solo[i] },p,
+                .SampleSolo(i),if i == 0 { "Solo inherited" } else { "Solo local" })
+            plasma.toggle(mut v,"arm","Arm",plasma.ToggleSpec { disabled: true },p,
+                .Unavailable,if i == 0 { "Arm inherited" } else { "Arm local" })
+            v.space()
+            plasma.button(mut v,"clear","Clear",.Primary,p,.SampleClear(i))
+            v.describe(0u8,if i == 0 { "Inherited" } else { "Local" })
+        }
+    }
+}
+
+fn token_example(demo: TokenDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let compact = p.density is .Compact
+    let gap = if compact { p.tokens.space.inline_gap } else { p.tokens.space.block }
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let code = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.text)
+    let block = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), radius: p.tokens.corners.code })
+    v.col("tokens",ui.Box { gap, pad: ui.Insets.xy(0.0,gap) }) { mut v =>
+        v.row("style",ui.Box { align: .Center }) { mut v =>
+            v.text("name","LOCAL STYLE",label)
+            v.describe_heading()
+            v.space()
+            plasma.segments(mut v,"preset",["Inherit","Square","Soft"],demo.preset,p,{ i => .Preset(i) })
+        }
+        v.col("samples",ui.Box { gap, style: block, pad: ui.Insets.all(gap) }) { mut v =>
+            token_sample(demo,mut v,p,0)
+            token_sample(demo,mut v,demo.palette(p),1)
+        }
+        v.text("snippet","BLOOD",label)
+        v.col("code",ui.Box { style: block, gap: p.tokens.space.mini, pad: ui.Insets.all(gap) }) { mut v =>
+            v.text("start","let t = p.tokens.clone()",code)
+            if demo.preset != 0 {
+                v.text("corner",if demo.preset == 1 { "t.corners.control = 0.0" } else { "t.corners.control = 9.0" },code)
+                v.text("gap",if demo.preset == 1 { "t.space.inline_gap = 4.0" } else { "t.space.inline_gap = 10.0" },code)
+            }
+            v.text("scope","let local = p.with_tokens(t)",code)
+        }
+    }
+}

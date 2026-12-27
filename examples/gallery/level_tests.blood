@@ -1,0 +1,44 @@
+namespace gallery.tests
+
+test "sample meters are passive and output is read only without per-channel announcements" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: gallery.SLIDER, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let root = gallery.sample_id(gallery.SLIDER)
+            let out = root.child("heading").child("out")
+            assert w.a11y.speak(out) == "Output level, image, 80%, read-only"
+            let r = w.rect_of(out) ?? ui.Rect.zero()
+            assert w.control(out) is .None && r.w == 76.0 && r.h == 6.0 && r.right() <= 480.0
+            let .Some(node) = w.slab.v.decl.find(out) else { assert false; return }
+            let found = false
+            for mark in w.slab.v.decl.marks.view_of() {
+                if mark.node != node { continue }
+                assert mark.extra != ui.engine.MARK_LIVE_POLITE
+                if mark.extra == ui.engine.MARK_RANGE {
+                    found = true
+                    assert mark.aux0 == std.f32.to_bits(0.8f32)
+                }
+            }
+            assert found
+            let strip = root.child("bank").child("channel").index(0).child("strip")
+            let gain = w.rect_of(plasma.slider_id(strip.child("gain"))) ?? ui.Rect.zero()
+            let pair = strip.child("pair")
+            let left = pair.child("left")
+            let right = pair.child("right")
+            let l = w.rect_of(left) ?? ui.Rect.zero()
+            let other = w.rect_of(right) ?? ui.Rect.zero()
+            assert l.w == 3.0 && l.h == 104.0 && l.right() < other.x
+            assert l.h == plasma.slider_travel(gain.h) && l.y == other.y && l.h == other.h
+            assert l.y-gain.y == plasma.SLIDER_END_INSET && gain.bottom()-l.bottom() == plasma.SLIDER_END_INSET
+            assert w.a11y.node(left) is .None && w.a11y.node(right) is .None
+            assert w.control(left) is .None && w.control(right) is .None
+            ui.dispatch_with(mut w,mut s,.Mute(0),gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert w.a11y.speak(out) == "Output level, image, 70%, read-only"
+            assert !w.wants_frame() && w.next_deadline_ns() is .None
+        }
+    }
+}

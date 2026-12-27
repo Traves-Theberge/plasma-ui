@@ -1,0 +1,74 @@
+namespace accessible
+
+@derive(Copy)
+struct Host {
+    schedule: plasma.WindowSchedule
+    timer: gallery.DemoClock = gallery.DemoClock {}
+    presents: u64 = 0
+}
+
+// Each gallery uses identical control IDs in a separate native window.
+// Only this fixture bounds the two independent window waits to alternate turns.
+fn step(mut window: ui.Window, mut bridge: plasma.atspi.Bridge, mut state: gallery.State,
+        mut scene: ui.Scene<gallery.Msg>, mut host: Host, cap: u64) -> bool needs { ui.WindowHost, plasma.atspi.Host } {
+    bridge.pump()
+    host.schedule.invalidate(host.timer.advance(mut state,std.perf.now_ns()))
+    let _ = host.schedule.begin(mut scene)
+    let kind = scene.step_host_with(state,mut window,gallery.draw)
+    let active = scene.wants_frame()
+    let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active }
+    if host.schedule.take_present(frame) {
+        host.presents += 1
+        let _ = window.present(mut scene,kind,active)
+    }
+    bridge.publish(window,scene,!(kind is .Idle))
+    let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+    let delay = host.schedule.wakeup(host.timer.interval.wakeup()).wait_ms(std.perf.now_ns(),cap)
+    let n = window.poll_window(bridge.wait_ms(delay),mut events,mut scene,ui.OutlineText {})
+    for i in 0..n {
+        bridge.observe(events[i])
+        if !window.route_event_with(events[i],mut scene,mut state,gallery.draw,gallery.on) { return false }
+    }
+    true
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, plasma.atspi.Host } {
+        let a = ui.Window.open(820.0,486.0,"First",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !a.is_open() { return 2 }
+        defer a.close()
+        let b = ui.Window.open(820.0,486.0,"Second",ui.tokens.Theme.Light,ui.SurfaceMode.Standard {})
+        if !b.is_open() { return 3 }
+        defer b.close()
+        let first = plasma.atspi.Bridge.open(a,"Plasma UI","First")
+        defer first.close()
+        let second = plasma.atspi.Bridge.open(b,"Plasma UI","Second")
+        defer second.close()
+        let sa = gallery.State { root: plasma.RootView.new(ui.key("first")) }
+        let sb = gallery.State { root: plasma.RootView.new(ui.key("second")), theme: 1, compact: true }
+        defer sb.root.close()
+        let va = ui.Scene.new<gallery.Msg>(820.0,486.0)
+        let vb = ui.Scene.new<gallery.Msg>(820.0,486.0)
+        let left = Host { schedule: plasma.WindowSchedule.new() }
+        let right = Host { schedule: plasma.WindowSchedule.new() }
+        let steps = 0u64
+        let independent = false
+        loop {
+            let ticks = sa.ticks
+            let presents = right.presents
+            if !step(mut a,mut first,mut sa,mut va,mut left,10) { break }
+            if !step(mut b,mut second,mut sb,mut vb,mut right,10) { return 4 }
+            if right.presents != presents { steps = 0 }
+            else if sa.ticks != ticks {
+                steps += 1
+                if steps >= 2 { independent = true }
+            }
+        }
+        if !independent { return 5 }
+        sa.root.close()
+        first.close()
+        a.close()
+        while step(mut b,mut second,mut sb,mut vb,mut right,2000) {}
+        0
+    }
+}

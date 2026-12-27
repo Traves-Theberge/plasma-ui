@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Run under the shared Blood lock after building accessible and windows.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+# This private session cannot autostart host services or reach the user's bus.
+cat >"$tmp/bus.conf" <<BUS
+<busconfig>
+  <type>session</type><listen>unix:tmpdir=$tmp</listen><auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/>
+  </policy>
+</busconfig>
+BUS
+clang -O2 -Wall -Wextra -Werror scripts/native/idle/control.c -o "$tmp/control" -lX11 -lXtst
+run() {
+    env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$tmp" XDG_RUNTIME_DIR="$tmp" \
+        XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" \
+        PLASMA_PRIVATE_ATSPI=1 ATSPI_LIBEXEC="${ATSPI_LIBEXEC:-/usr/libexec}" \
+        GSETTINGS_BACKEND=memory GIO_USE_VFS=local "$@"
+}
+session=(dbus-run-session --config-file="$tmp/bus.conf" -- python3 -Bu scripts/native/atspi/platform_checks.py)
+if [[ ${1:-all} != wayland ]]; then
+    run XDG_SESSION_TYPE=x11 PLASMA_PRIVATE_XVFB=1 xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96 -nolisten tcp' "${session[@]}"
+fi
+if [[ ${1:-all} != x11 ]]; then
+    run XDG_SESSION_TYPE=wayland QT_FORCE_STDERR_LOGGING=1 "${session[@]}"
+fi

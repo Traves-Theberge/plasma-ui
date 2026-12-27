@@ -1,0 +1,3 @@
+Idle 2s CPU seconds 0.02 redraws 0
+Render count 67 construction allocations ['columns 0 22', 'columns 0 66', 'columns 0 69', 'columns 1 70']
+29 paired popover states passed, including panel bounds, Tab departure, wrapping, outside rejection and scene labels

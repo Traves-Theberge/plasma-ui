@@ -14,25 +14,25 @@ priv fn cycle(mut w: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell, path: Pa
         press(mut w,mut s,mut sh,.Delete)
     } else {
         press(mut w,mut s,mut sh,.Enter)
-        if s.management.scopes.depth() != 1 { return false }
+        if s.root.depth() != 1 { return false }
         if path is .Disable {
             press(mut w,mut s,mut sh,.Tab)
             press(mut w,mut s,mut sh,.Enter)
         } else {
             press(mut w,mut s,mut sh,.Tab,true)
             press(mut w,mut s,mut sh,.Enter)
-            if s.management.scopes.depth() != 2 { return false }
+            if s.root.depth() != 2 { return false }
             if path is .Cancel {
                 press(mut w,mut s,mut sh,.Escape)
-                if s.management.scopes.depth() != 1 { return false }
+                if s.root.depth() != 1 { return false }
                 press(mut w,mut s,mut sh,.Escape)
-                return s.management.scopes.depth() == 0
+                return s.root.depth() == 0
             }
             press(mut w,mut s,mut sh,.Tab)
             press(mut w,mut s,mut sh,.Enter)
         }
     }
-    if w.focused() != successor || s.management.scopes.depth() != 0 { return false }
+    if w.focused() != successor || s.root.depth() != 0 { return false }
     press(mut w,mut s,mut sh,.Tab,true)
     press(mut w,mut s,mut sh,.Enter)
     s.management.views[0] is .Live
@@ -42,7 +42,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let s = State { page: MANAGEMENT }
         let timer = DemoClock {}
-        if timer.advance(mut s,1) || timer.wait_ms(1) != IDLE_MS { return 1 }
+        if timer.advance(mut s,1) || timer.interval.wakeup().wait_ms(1,IDLE_MS) != IDLE_MS { return 1 }
         let w = ui.Scene.new<Msg>(820.0,486.0)
         let sh = ui.FakeShell {}
         let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)

@@ -1,0 +1,99 @@
+namespace plasma
+
+/// A periodic deadline on the host's monotonic nanosecond clock.
+/// Owned and polled by the host. No timer thread or message queue.
+@derive(Copy)
+pub struct Interval {
+    priv due: u64 = 0
+    priv period: u64 = 0
+}
+
+pub fn Interval.new() -> Interval { Interval {} }
+
+/// Replace any earlier deadline. A zero period or an unrepresentable first
+/// deadline disarms the interval. The first tick is one period from now.
+pub fn Interval.start(mut t: Interval, now_ns: u64, period_ns: u64) {
+    if period_ns == 0 || period_ns > std.u64.MAX-now_ns {
+        t.cancel()
+        return
+    }
+    t.period = period_ns
+    t.due = now_ns+period_ns
+}
+
+pub fn Interval.cancel(mut t: Interval) { t = Interval {} }
+
+pub fn Interval.wakeup(t: Interval) -> ui.Wakeup {
+    if t.period == 0 { .Idle } else { .At { deadline_ns: t.due } }
+}
+
+/// Coalesce missed periods into one tick, retaining the original phase.
+/// Skip forward in constant time, including after a long suspension.
+pub fn Interval.poll(mut t: Interval, now_ns: u64) -> bool {
+    if t.period == 0 || now_ns < t.due { return false }
+    let remaining = t.period-(now_ns-t.due)%t.period
+    if remaining > std.u64.MAX-now_ns { t.cancel() }
+    else { t.due = now_ns+remaining }
+    true
+}
+
+/// Keep one schedule per surface. New and remapped surfaces need one refresh.
+/// The host still owns visibility, input dispatch and the scene's own events.
+@derive(Copy)
+pub struct WindowSchedule {
+    priv shown: bool = true
+    priv dirty: bool = true
+    priv active: bool = false
+}
+
+pub fn WindowSchedule.new(visible: bool = true) -> WindowSchedule {
+    WindowSchedule { shown: visible }
+}
+
+pub fn WindowSchedule.visible(s: WindowSchedule) -> bool { s.shown }
+
+pub fn WindowSchedule.set_visible(mut s: WindowSchedule, visible: bool) {
+    if visible && !s.shown { s.dirty = true }
+    s.shown = visible
+}
+
+/// Accumulate independent changes. An unchanged observation cannot clear one.
+pub fn WindowSchedule.invalidate(mut s: WindowSchedule, changed: bool = true) {
+    if changed { s.dirty = true }
+}
+
+/// Call just before stepping the visible scene. False skips visual work.
+/// Input, host callbacks and service deadlines still run while hidden.
+pub fn WindowSchedule.begin<Msg>(mut s: WindowSchedule, mut scene: ui.Scene<Msg>) -> bool {
+    if !s.shown { return false }
+    if s.dirty {
+        scene.invalidate()
+        s.dirty = false
+    }
+    true
+}
+
+/// Per-step facts from the scene and host, independent of visual timers.
+@derive(Copy)
+pub struct FrameRequest {
+    kind: ui.engine.FrameKind = .Idle
+    pending: bool = false
+    active: bool = false
+}
+
+/// Call once after stepping. Forward changes to the host's frame request
+/// even on the transition back to idle. A pending submit is independent.
+pub fn WindowSchedule.take_present(mut s: WindowSchedule, frame: FrameRequest) -> bool {
+    if !s.shown { return false }
+    let submit = !(frame.kind is .Idle) || frame.pending || frame.active != s.active
+    s.active = frame.active
+    submit
+}
+
+/// Pass fresh wakeups each time through the loop. Join results from several
+/// windows before converting to milliseconds, so cancellation is immediate.
+pub fn WindowSchedule.wakeup(s: WindowSchedule, visual: ui.Wakeup = .Idle, service: ui.Wakeup = .Idle) -> ui.Wakeup {
+    if !s.shown { return service }
+    if s.dirty { return .Now }
+    visual.join(service)
+}
