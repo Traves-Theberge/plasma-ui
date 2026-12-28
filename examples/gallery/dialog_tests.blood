@@ -161,7 +161,7 @@ priv fn footer_demo(s: gallery.State, mut v: ui.View<gallery.Msg>) {
     v.button("open","Open",.Flip)
     let portal = plasma.Portal { host,origin: host.child("open"),owner: s.root.current() }
     let p = plasma.Palette {}
-    let dialog = plasma.Dialog { title: "Review", max_height: 250.0 }
+    let dialog = plasma.Dialog { title: "Review", description: "Review these items before applying your changes.", max_height: 250.0 }
     assert dialog.with_footer(mut v,s.root,portal,"review",p,plasma.Labels {},{ _ => .Flip },{ mut v =>
         for i in 0..12u64 { v.button("item${i}","Review item",.Flip) }
     },{ mut v => v.button("apply","Apply",.Flip) })
@@ -184,11 +184,38 @@ test "footer actions join the modal order without scrolling back to the top" {
     w.input_with(mut s,.Focus(close.id),footer_demo,gallery.on)
     assert plasma.dialog_page(mut w,s.root,owner,false)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
+    let first = plasma.FocusTarget { id: plasma.dialog_body(key).child("item0") }
+    let last = plasma.FocusTarget { id: plasma.dialog_body(key).child("item11") }
+    let order = [close,origin,first,last,apply]
+    assert plasma.dialog_tab(mut w,s.root,owner,order,false) is .Some(id) && id == first.id
+    w.input_with(mut s,.Focus(first.id),footer_demo,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
+    assert w.scroll_of(plasma.dialog_body(key)) == 0.0
+    assert plasma.dialog_tab(mut w,s.root,owner,order,false) is .Some(id) && id == last.id
+    w.input_with(mut s,.Focus(last.id),footer_demo,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
     let at = w.scroll_of(plasma.dialog_body(key))
     assert at > 0.0
-    assert plasma.dialog_tab(mut w,s.root,owner,[close,origin,apply],false) is .Some(id) && id == apply.id
+    assert plasma.dialog_tab(mut w,s.root,owner,order,false) is .Some(id) && id == apply.id
     w.input_with(mut s,.Focus(apply.id),footer_demo,gallery.on)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
     assert w.focused() == apply.id && w.scroll_of(plasma.dialog_body(key)) == at
     assert std.text.contains(w.a11y.speak(apply.id),"Apply")
+    assert plasma.dialog_tab(mut w,s.root,owner,order,true) is .Some(id) && id == last.id
+    w.input_with(mut s,.Focus(last.id),footer_demo,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
+    assert w.scroll_of(plasma.dialog_body(key)) == at
+    assert plasma.dialog_tab(mut w,s.root,owner,order,true) is .Some(id) && id == first.id
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
+    assert w.scroll_of(plasma.dialog_body(key)) == 0.0
+    for h in [160.0f32,180.0,200.0] {
+        w.input_with(mut s,.Resize { width: 320.0, height: h },footer_demo,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
+        let panel = w.rect_of(key.child("panel")) ?? ui.Rect.zero()
+        let body = w.rect_of(plasma.dialog_body(key)) ?? ui.Rect.zero()
+        let action = w.rect_of(apply.id) ?? ui.Rect.zero()
+        assert body.h >= 28.0 && body.bottom() <= action.y
+        assert action.h > 0.0 && action.bottom() <= panel.bottom() && panel.bottom() <= h
+        assert plasma.dialog_page(mut w,s.root,owner,false)
+    }
 }

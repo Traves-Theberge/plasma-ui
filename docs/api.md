@@ -272,7 +272,7 @@ See the [working gallery](../examples/gallery/focus.blood), [checks](dialog.md) 
 
 Use `Dialog.with_footer` with the same arguments as `Dialog.render`, followed by a second view callback for the footer. The header and footer stay visible as the body scrolls. Keep the footer short enough to leave room for content at the smallest supported height. The gallery shows a shortcut count and pin status in **Focus trap → Open shortcuts → Workspace**.
 
-Place actions directly inside the footer and append their IDs to the dialog focus order. For a button keyed `apply`, use `plasma.dialog_footer(owner.id()).child("apply")`. Moving focus into the footer preserves the body's scroll position. Close returns the viewport to the top. The [tests](../examples/gallery/dialog_tests.blood) cover a fixed summary and a focusable footer action.
+Put one action in the footer or group several in a nested row. Append their full IDs to the dialog focus order. Below 200 logical points of panel height the description scrolls with the body to reserve one control height for the viewport. For a button keyed `apply`, use `plasma.dialog_footer(owner.id()).child("apply")`. Moving focus into the footer preserves the body's scroll position. Close returns the viewport to the top. The [tests](../examples/gallery/dialog_tests.blood) cover a fixed summary and a focusable footer action.
 
 ## Alert Dialog
 
