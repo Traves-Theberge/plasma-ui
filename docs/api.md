@@ -765,6 +765,14 @@ The [sample import](loading.md) demonstrates the same API at regular and compact
 | Shimmer | `shimmer(mut v,key,size,phase,reduced,p)` | Draws a bounded highlight over a decorative placeholder. Reduced motion leaves a solid shape. |
 | Shared timing | `LoadingClock.new()`, `advance(running,now_ns)`, `wakeup()`, `phase()` | At most one change per 40 ms tick. Pass false to cancel and reset the phase. |
 
+## Switch motion
+
+Open **Switch → Motion** and change **Loop outro**. The switch reports its new checked state immediately. The knob travels over 125 ms while the loop region moves over 250 ms. Reduced and instant preferences settle both immediately.
+
+To animate a switch, initialize `Transition.rest(checked)`, advance it with `.Control`, the user's motion preference and monotonic nanoseconds, then pass `position: .Some(knob.value())` in `SwitchSpec`. Invalidate when the value changes and join `knob.wakeup()` with the host's other deadlines, including on the first tick. Omit the position for immediate changes. Values clamp to the rail and nonfinite positions fall back to the checked endpoint.
+
+See the [gallery](../examples/gallery/motion.blood) and [geometry and accessibility tests](../examples/gallery/transition_tests.blood).
+
 ## Controlled Toggle
 
 The [local Toggle trial](slider.md#mute-toggle) shares the Slider gallery page. The application owns a boolean and decides how to update it. Changing the label to describe the opposite action would change the accessible name. Keep it stable, using the optional name to distinguish repeated buttons.
