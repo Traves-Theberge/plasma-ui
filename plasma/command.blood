@@ -125,6 +125,11 @@ priv fn CommandPalette.search(mut c: CommandPalette, move query: str) {
     c.due = true
 }
 
+// A command past the limit is not drawn, so it cannot be highlighted or run.
+priv fn CommandPalette.drawn(c: CommandPalette, limit: u64) -> u64 {
+    if c.cursor < std.num.min<u64>(c.rows.len(),std.num.max<u64>(1,limit)) { c.cursor } else { NO_ROW }
+}
+
 // Walk the drawn rows only. Wrap at both ends and skip disabled commands.
 priv fn CommandPalette.step(c: CommandPalette, from: u64, forward: bool, limit: u64) -> u64 {
     let n = std.num.min<u64>(c.rows.len(),std.num.max<u64>(1,limit))
@@ -175,6 +180,7 @@ pub fn CommandPalette.handle<Msg>(mut c: CommandPalette, mut root: RootView, mut
     if !c.is_open(root) || !root.owns(event.owner) { return .None }
     let layer = DismissableLayer.modal(event.owner)
     let run = NO_ROW
+    c.cursor = c.drawn(spec.limit)
     match move event.act {
         .Query(text) => c.search(move text)
         .Type(text) => { c.search("${c.query}${text}"); cmds.focus(c.filter_id()) }
@@ -195,6 +201,7 @@ pub fn CommandPalette.handle<Msg>(mut c: CommandPalette, mut root: RootView, mut
         .Run(i) => if i < c.open_to.len() && c.open_to[i] { run = i }
         .Dismiss(request) => if root.dismiss_layer(mut cmds,request,parent) { c.forget() }
     }
+    c.cursor = c.drawn(spec.limit)
     if run == NO_ROW || !root.dismiss_layer(mut cmds,layer.request(.Close),parent) { return .None }
     c.forget()
     .Some(run)
@@ -298,17 +305,18 @@ pub fn CommandPalette.render<Msg>(c: CommandPalette, mut v: ui.View<Msg>, root: 
         }
     }
     // Focus stays in the field, so say what Up and Down reached.
-    c.speak(mut v,commands,words)
+    c.speak(mut v,commands,c.drawn(spec.limit),words)
     true
 }
 
-priv fn CommandPalette.speak<Msg>(c: CommandPalette, mut v: ui.View<Msg>, commands: [Command], words: Labels) {
+priv fn CommandPalette.speak<Msg>(c: CommandPalette, mut v: ui.View<Msg>, commands: [Command], at: u64, words: Labels) {
     let hidden = v.style(ui.Style { color: .Some(ui.Color.clear()) })
-    let said = words.empty.clone()
-    if c.current() is .Some(i) {
+    let said = if c.rows.len() == 0 { words.empty.clone() } else { "0 ${words.of} ${c.rows.len()}" }
+    if at != NO_ROW {
+        let i = c.rows[at]
         said = commands[i].label.clone()
         if commands[i].hint.len != 0 { said.push(", "); said.push(commands[i].hint) }
-        said.push(", ${c.cursor+1} ${words.of} ${c.rows.len()}")
+        said.push(", ${at+1} ${words.of} ${c.rows.len()}")
     }
     v.text_box("said",said,.Fill,.Fixed(1.0),hidden)
     v.describe_live_polite()
@@ -350,14 +358,14 @@ priv fn CommandPalette.row<Msg>(c: CommandPalette, mut v: ui.View<Msg>, owner: F
     v.stack_at("command",i,ui.Box { h: .Fixed(p.metrics().control) }) { mut v =>
         v.button_box("target",commands[i].label,.Fill,.Fill,style,send(CommandEvent { owner,act: .Run(i) }))
         let place = "${at+1} ${words.of} ${c.rows.len()}"
-        v.describe(ui.SELECTABLE | (if active { ui.SELECTED } else { 0u8 }) | (if off { ui.DISABLED } else { 0u8 }),
+        v.describe(if off { ui.DISABLED } else if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },
             if commands[i].hint.len != 0 { "${commands[i].hint}, ${place}" } else { place })
         v.on_input(|move e| match e.kind {
             .Move => if active || off { .Pass } else { .Send(send(CommandEvent { owner,act: .Point(i) })) }
             // A pressed row holds focus. Keys and letters go back to the field.
             .Key { key,repeat } => match key {
                 .Down | .Up | .PageDown | .PageUp => .Send(send(CommandEvent { owner,act: .Step(key) }))
-                .Tab => .Send(send(CommandEvent { owner,act: .Field }))
+                .Tab | .Backspace => .Send(send(CommandEvent { owner,act: .Field }))
                 .Enter => if repeat { .Take } else { .Pass }
                 _ => .Pass
             }

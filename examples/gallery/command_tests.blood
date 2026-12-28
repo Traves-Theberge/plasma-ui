@@ -293,3 +293,22 @@ test "a long list draws only its limit and the rest is reached by typing" {
     w.input_with(mut s,.Key { key: .Enter,mods: ui.Mods {} },large_draw,large_on)
     assert s.ran == 2750 && s.root.depth() == 0
 }
+
+test "enter does not run a command that the limit leaves out" {
+    let list: Vec<plasma.Command> = []
+    for i in 0..30u64 { list.push(plasma.Command { label: "Item ${i}",disabled: i < 20 }) }
+    let s = Large { root: plasma.RootView.new(ui.key("large")),palette: plasma.CommandPalette.new(ui.key("host"),"all"),list: move list,ran: 99 }
+    let w = ui.Scene.new<LargeMsg>(700.0,500.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},large_draw)
+    w.input_with(mut s,.Activate { id: ui.key("host").child("open") },large_draw,large_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},large_draw)
+    assert w.rect_of(s.palette.command_id(19)) is .Some(_) && w.rect_of(s.palette.command_id(20)) is .None
+    let said = ui.key("host").child("all").child("panel").child("said")
+    assert std.text.contains(w.a11y.speak(said),"0 of 30")
+    for key in [ui.KeyIn.Enter,.Down,.Enter] { w.input_with(mut s,.Key { key,mods: ui.Mods {} },large_draw,large_on) }
+    assert s.ran == 99 && s.root.depth() == 1 && s.palette.current() is .None
+    w.input_with(mut s,.Commit { text: "25" },large_draw,large_on)
+    w.input_with(mut s,.Key { key: .Enter,mods: ui.Mods {} },large_draw,large_on)
+    assert s.ran == 25 && s.root.depth() == 0
+}
