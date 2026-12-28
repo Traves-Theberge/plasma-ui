@@ -17,7 +17,7 @@ pub fn draw(mut v: ui.View<Msg>, unit: u64, p: plasma.Palette) {
 
 ## API and states
 
-`segments` takes the group key, an ordered slice of labels, a zero-based selection, the palette and an index-to-message function. An empty slice draws nothing. Keep the selected index valid when the list changes. There is no disabled-item argument.
+`segments` takes the group key, an ordered slice of labels, a zero-based selection, the palette and an index-to-message function. An empty slice draws nothing. An invalid index leaves every button unselected. For two items `choice` uses a Boolean for the second option. There is no disabled-item argument.
 
 ## Keyboard
 

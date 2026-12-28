@@ -18,7 +18,7 @@ pub fn draw(mut v: ui.View<Msg>, auto: bool, locked: bool, p: plasma.Palette) {
 
 ## API and states
 
-`switch_row` takes a key, label, detail, `SwitchSpec`, palette and message. `checked` and `disabled` default to false. Height `0.0` follows density. Update the Boolean on `.Flip` and draw again. `setting` omits the detail and uses an enabled switch.
+`switch_row` takes a key, label, detail, `SwitchSpec`, palette and message. `checked` and `disabled` default to false. Height `0.0` follows density. A positive height respects the [minimum for the row](../../plasma/density.blood). `setting_row` takes a detail and optional availability. Standalone sizes and alternate label placement are unavailable. Update the Boolean on `.Flip` and draw again. `setting` omits the detail and uses an enabled switch.
 
 ## Keyboard
 

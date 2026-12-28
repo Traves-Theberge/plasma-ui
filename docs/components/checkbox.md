@@ -31,7 +31,7 @@ pub fn draw(mut v: ui.View<Msg>, count: u64, total: u64, p: plasma.Palette) {
 
 ## Accessibility
 
-Blood 0.0.24 exposes a switch with a text value for mixed state. There is no separate checkbox role or native mixed flag. Check the spoken value with your bridge.
+Blood 0.0.24 uses switch semantics. Checked sets the checked bit, unchecked adds localized text and mixed adds the literal `mixed`. There is no separate checkbox role or native mixed flag. Check the spoken value with your bridge.
 
 **Use** the number of selectable rows to derive the state. **Avoid** counting unavailable rows that the action cannot change.
 
