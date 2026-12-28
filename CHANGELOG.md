@@ -8,6 +8,7 @@ This is a short record of changes that affect Blood applications. The [activity 
 
 - [Tooltip, Hover Card, Sheet, Drawer](docs/api.md#hover-surfaces-and-side-panels) and [toast notifications](docs/api.md#notifications).
 - [Menus](docs/api.md#menu) open from a button, a split button or a right click.
+- [Command palette](docs/api.md#command-palette) that finds an action by any word of its name.
 - [Table and Data Table](docs/api.md#table) with keyboard cells, sorting and a scrolling window of rows.
 - [Calendar, Date Picker, Time Field and inline editing](docs/api.md#calendar).
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.

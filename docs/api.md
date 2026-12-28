@@ -7,7 +7,7 @@ This guide targets [Plasma 0.2.0 on Blood 0.0.25](consumer.md#verified-git-depen
 | Appearance | [aspect ratio](../plasma/aspect_ratio.blood), [button](../plasma/button.blood), [button group](../plasma/button_group.blood), [card](../plasma/card.blood), [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [group box](../plasma/group_box.blood), [icon](../plasma/icon.blood), [layout](../plasma/layout.blood), [separator](../plasma/separator.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood), [typography](../plasma/typography.blood), [visually hidden](../plasma/visually_hidden.blood) |
 | Content and inputs | [activity](../plasma/activity.blood), [avatar](../plasma/avatar.blood), [badge](../plasma/badge.blood), [calendar](../plasma/calendar.blood), [check selection](../plasma/check_selection.blood), [date](../plasma/date.blood), [description list](../plasma/description_list.blood), [drag](../plasma/drag.blood), [editable](../plasma/editable.blood), [empty](../plasma/empty.blood), [field](../plasma/field.blood), [form](../plasma/form.blood), [forms](../plasma/forms.blood), [image](../plasma/image.blood), [inline alert](../plasma/inline_alert.blood), [input](../plasma/input.blood), [input group](../plasma/input_group.blood), [item](../plasma/item.blood), [kbd](../plasma/kbd.blood), [keyboard drag](../plasma/keyboard_drag.blood), [label](../plasma/label.blood), [level](../plasma/level.blood), [link](../plasma/link.blood), [loading clock](../plasma/loading_clock.blood), [localization](../plasma/localization.blood), [number input](../plasma/number_input.blood), [progress](../plasma/progress.blood), [radio](../plasma/radio.blood), [selection](../plasma/selection.blood), [settings row](../plasma/settings_row.blood), [shimmer](../plasma/shimmer.blood), [skeleton](../plasma/skeleton.blood), [slider](../plasma/slider.blood), [spinner](../plasma/spinner.blood), [switch](../plasma/switch.blood), [table](../plasma/table.blood), [tag](../plasma/tag.blood), [textarea](../plasma/textarea.blood), [toggle](../plasma/toggle.blood), [toggle group](../plasma/toggle_group.blood) |
 | Focus and host | [announcements](../plasma/announcements.blood), [focus](../plasma/focus.blood), [keyboard](../plasma/keyboard.blood), [root](../plasma/root.blood), [schedule](../plasma/schedule.blood), [scopes](../plasma/scopes.blood), [slot](../plasma/slot.blood) |
-| Layers | [alert](../plasma/alert.blood), [dialog](../plasma/dialog.blood), [dialog surface](../plasma/dialog_surface.blood), [drawer](../plasma/drawer.blood), [hover card](../plasma/hover_card.blood), [layer](../plasma/layer.blood), [menu](../plasma/menu.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [sheet](../plasma/sheet.blood), [shortcut sheet](../plasma/shortcut_sheet.blood), [stack](../plasma/stack.blood), [toast](../plasma/toast.blood), [toast queue](../plasma/toast_queue.blood), [tooltip](../plasma/tooltip.blood) |
+| Layers | [alert](../plasma/alert.blood), [command](../plasma/command.blood), [dialog](../plasma/dialog.blood), [dialog surface](../plasma/dialog_surface.blood), [drawer](../plasma/drawer.blood), [hover card](../plasma/hover_card.blood), [layer](../plasma/layer.blood), [menu](../plasma/menu.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [sheet](../plasma/sheet.blood), [shortcut sheet](../plasma/shortcut_sheet.blood), [stack](../plasma/stack.blood), [toast](../plasma/toast.blood), [toast queue](../plasma/toast_queue.blood), [tooltip](../plasma/tooltip.blood) |
 
 The package has no entry point, declares `caps: []` and exports no native callbacks.
 
@@ -1218,6 +1218,37 @@ plasma.search_select(mut v, "devices", "Keyboard", names, selected, open,
 ### Confirmation
 
 For a modal review, draw `confirmation` last inside a window-sized `v.stack`. On open, call `cmds.focus(plasma.confirmation_cancel_id(id))` with the dialog's scoped ID. Blood confines Tab to the panel and the scrim blocks background clicks. Escape sends cancel. Remove the dialog and restore the opener's focus on either outcome. Guard background actions in the model, and act only on a valid explicit acceptance. The [management example](../examples/gallery/management.blood) uses this helper. For cancellable work, failure and Retry, see [Alert Dialog](#alert-dialog).
+
+## Command palette
+
+Open **Keyboard navigation → Commands** in the gallery and press Ctrl+K. Type `zoom`, `note find` or `duplicate`.
+
+```blood
+let commands = [
+    plasma.Command { group: "NOTE",label: "New note",hint: "Ctrl+N",words: "add create" },
+    plasma.Command { group: "VIEW",label: "Zoom in",hint: "Ctrl+=" },
+]
+let palette = plasma.CommandPalette.new(host,"commands") // Keep in application state.
+let _ = s.palette.open(mut s.root,mut cmds,commands,opener,order)
+```
+
+- A command has a `label`, an optional `group`, a `hint` that shows its shortcut and extra `words` that are searched but not shown. The hint does not bind a key. Keep the commands of one group together.
+- Call `open` from the handler that owns `Cmds`, for a button or for `plasma.shortcuts`. The `opener` gets focus back on closing. `order` is the focus order it belongs to.
+- Draw with `s.palette.render(mut v,root,commands,spec,p,words,send)` in the root's Layer plane. Pass the list it was opened with. `CommandSpec` holds the title, the field's name, the size and the most rows to draw at once.
+- Handle every event with `s.palette.handle(mut root,mut cmds,spec,ev,order)`. It returns the index of the command to run. The palette has already closed, so the command can move focus or open a dialog.
+- Pass each host event to `s.palette.host(root,scene,event,send)` before ordinary dispatch. The first result says whether to stop, the second is a message to send. After each scene step send the result of `s.palette.settle(root,mut scene)` back to `handle`.
+- Every typed word has to appear in the name, group or extra words, in any order. Names that begin with the text come first, then names with a word that begins with it, then other names, then the rest. An empty field lists everything under its group headings.
+
+| Key | Result |
+|---|---|
+| Down, Up | Highlight the next or previous command. Wraps, and skips disabled commands. |
+| Tab, Shift+Tab | The same. Focus stays in the field. |
+| Page Down, Page Up | Move eight commands, up to the last or first one. |
+| Home, End, Left, Right | Move the caret in the field. |
+| Enter | Run the highlighted command. A key held from opening the palette does nothing. |
+| Escape | Close and return to the opener. |
+
+Focus stays in the field, so a polite live region says the highlighted command, its shortcut and its position. Each command is also a named button with its state. Blood 0.0.25 cannot link a field to its highlighted option.
 
 ## Overlay examples
 

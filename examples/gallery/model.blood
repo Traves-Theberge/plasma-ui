@@ -20,6 +20,7 @@ pub enum Msg {
     Tabs(plasma.NavEvent), TabsActivation,
     Table(plasma.TableEvent),
     Menus(MenusEvent),
+    Commands(CommandsEvent),
     Calendar(plasma.CalendarEvent), DateInput(plasma.DateEdit), Rename(plasma.EditRequest),
     Motion, MotionMode(u64), Outro,
     Typography, TextSize(u64), TextWrap,
@@ -87,6 +88,7 @@ pub struct State {
     value: str = "linux-gaming"
     clicks: u64 = 0
     menus: MenusDemo = MenusDemo {}
+    commands: CommandsDemo = CommandsDemo {}
     checked: bool = true
     ignored: bool = false
     profile: u64 = 0
@@ -172,6 +174,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
         .Menus(_) => () // Opening and closing change focus. See on.
         .DateInput(_) | .Rename(_) | .Calendar(_) | .Tabs(_) | .Table(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
         .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
+        .Commands(_) => () // Opening and closing change focus. See on.
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
         .Balance(n) => if s.page == SLIDER { s.mixer.balance = n }
@@ -193,6 +196,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             forget_tip(mut s.root)
             s.menus = MenusDemo {}
             if i != OVERLAY { stop(mut s); s.configuring = false }
+            s.commands = CommandsDemo {}
             s.choosing = false
             if i != 4 { s.motion = MotionDemo {} }
             if i != 5 { s.typography.open = false }
@@ -317,7 +321,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             9 => if s.loading.active { s.loading = LoadingDemo { active: true } } else if s.media.active { s.media = MediaDemo { active: true } } else { s.sample = 0 }
             11 => { forget_tip(mut s.root); s.focus = FocusDemo {} }
             12 => s.management.reset()
-            13 => s.keys = KeyboardDemo {}
+            13 => if s.commands.active { s.commands = CommandsDemo { active: true } } else { s.keys = KeyboardDemo {} }
             14 => s.mixer = Mixer {}
             _ => {
                 stop(mut s)
@@ -366,7 +370,7 @@ pub fn State.matches(s: State, i: u64) -> bool {
     (i == 4 && std.text.contains("motion transition animation settings row",q)) ||
     (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter",q)) ||
     (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin shortcut sheet",q)) ||
-    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus drag and drop",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
+    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus drag and drop command palette search actions",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
 }
 
 pub fn State.preferences(s: State) -> plasma.Theme {
