@@ -76,10 +76,11 @@ pub fn Bridge.wait_ms(mut b: Bridge, max_ms: u64) -> u64 needs { Host, ui.Window
 priv const TOGGLE_ROLE: u8 = 254u8
 priv const ALERT_ROLE: u8 = 253u8
 priv const BUSY_LABEL: u8 = 252u8
+priv const TAB_ROLE: u8 = 251u8
 
 // Blood emits the full tree and changed subsequences in declaration order.
 // Walk them together instead of searching the full scene for each button.
-priv fn identify_toggle(d: ui.engine.Decl, mut node: ui.engine.A11yNode, mut cursor: u64) {
+priv fn identify_button(d: ui.engine.Decl, mut node: ui.engine.A11yNode, mut cursor: u64) {
     if node.role != ui.engine.Role.Button.raw() { return }
     let id = ui.Id { bits: node.id }
     while cursor < d.len() && d.id[cursor] != id { cursor += 1 }
@@ -92,6 +93,11 @@ priv fn identify_toggle(d: ui.engine.Decl, mut node: ui.engine.A11yNode, mut cur
     if id == scope.child("control") && d.id[cursor] == scope.child("plasma-toggle-face") {
         node.role = TOGGLE_ROLE
         node.value_len = 0u32
+    }
+    // The selected state already says which page is current, so the position
+    // in the value stays.
+    if id == scope.child("target") && d.id[cursor] == scope.child("plasma-tab") {
+        node.role = TAB_ROLE
     }
 }
 
@@ -201,7 +207,7 @@ pub fn Bridge.publish<Msg>(mut b: Bridge, window: ui.Window, scene: ui.Scene<Msg
         b.notes.clear()
         let cursor = 0u64
         for i in 0..b.nodes.len() {
-            identify_toggle(scene.slab.v.decl,mut b.nodes[i],mut cursor)
+            identify_button(scene.slab.v.decl,mut b.nodes[i],mut cursor)
             name_dialog(scene,mut b.nodes[i],b.bytes.view_of())
             let note = split_note(scene,mut b.nodes[i],b.bytes.view_of())
             b.notes.push(note)

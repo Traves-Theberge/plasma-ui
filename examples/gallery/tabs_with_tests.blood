@@ -1,0 +1,154 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct TabsProbe {
+    focus: plasma.RovingFocus = plasma.RovingFocus {}
+    selected: u64 = 0
+    count: u64 = 4
+    vertical: bool = false
+    rtl: bool = false
+    automatic: bool = false
+}
+
+priv fn page_id() -> ui.Id { ui.key("page") }
+priv fn strip_id() -> ui.Id { page_id().child("tabs") }
+priv fn before_id() -> ui.Id { page_id().child("before") }
+priv fn after_id() -> ui.Id { page_id().child("after") }
+
+priv fn group(s: TabsProbe) -> plasma.KeyGroup {
+    plasma.KeyGroup { before: before_id(), after: after_id(), axis: if s.vertical { .Vertical } else { .Horizontal },
+        rtl: s.rtl, activate_on_focus: s.automatic }
+}
+
+priv fn tab_names(count: u64) -> Vec<str> {
+    let all = ["General","Devices","Accounts","Advanced"]
+    let out: Vec<str> = []
+    for i in 0..count { out.push(all[i].clone()) }
+    out
+}
+
+// The first and last tabs are disabled, so both ends have to be skipped.
+priv const OFF: [bool;4] = [true,false,false,true]
+
+priv fn draw_tabs(s: TabsProbe, mut v: ui.View<plasma.NavEvent>) {
+    let p = plasma.Palette {}
+    let dir = if s.rtl { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
+    let style = plasma.direction_style(mut v,dir,ui.Style {})
+    v.col("page",ui.Box { gap: 6.0, style }) { mut v =>
+        let labels = tab_names(s.count)
+        plasma.button(mut v,"before","Before",.Normal,p,plasma.NavEvent.Enter(false))
+        plasma.group_entry(mut v,group(s),{ e => e })
+        plasma.tabs_with(mut v,"tabs",labels.view_of(),s.selected,group(s),OFF,p,{ e => e })
+        plasma.button(mut v,"after","After",.Normal,p,plasma.NavEvent.Enter(true))
+        plasma.group_entry(mut v,group(s),{ e => e })
+        plasma.tab_panel(mut v,"panel",labels.view_of(),s.selected) { mut v =>
+            v.text("body","Settings",plasma.type_style(mut v,12.0,ui.FACE_REGULAR,p.text))
+        }
+    }
+}
+
+priv fn turn_tabs(mut s: TabsProbe, move event: plasma.NavEvent, move cmds: ui.Cmds<plasma.NavEvent>) -> ui.Cmds<plasma.NavEvent> {
+    if plasma.tab_nav(mut s.focus,mut cmds,group(s),strip_id(),s.count,s.selected,OFF,event) is .Some(i) { s.selected = i }
+    cmds
+}
+
+priv fn draw_step(mut w: ui.Scene<plasma.NavEvent>, s: TabsProbe) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_tabs)
+}
+
+priv fn tab_press(mut w: ui.Scene<plasma.NavEvent>, mut s: TabsProbe, move code: ui.KeyIn, shift: bool = false) {
+    w.input_with(mut s,.Key { key: code,mods: ui.Mods { shift } },draw_tabs,turn_tabs)
+    draw_step(mut w,s)
+}
+
+test "tabs_with is one Tab stop, skips disabled ends and switches by mode, in both axes and directions" {
+    for mode in 0..8u64 {
+        let s = TabsProbe { selected: 2, vertical: mode%2 == 1, rtl: mode%4 > 1, automatic: mode > 3 }
+        let w = ui.Scene.new<plasma.NavEvent>(480.0,320.0)
+        draw_step(mut w,s)
+        let next = if s.vertical { ui.KeyIn.Down } else if s.rtl { ui.KeyIn.Left } else { ui.KeyIn.Right }
+        let prev = if s.vertical { ui.KeyIn.Up } else if s.rtl { ui.KeyIn.Right } else { ui.KeyIn.Left }
+        // Before, then into the group on the selected tab.
+        tab_press(mut w,mut s,.Tab)
+        assert w.focused() == before_id()
+        tab_press(mut w,mut s,.Tab)
+        assert w.focused() == plasma.tab_id(strip_id(),2) && s.selected == 2
+        // Past the disabled last tab, round to the first enabled one.
+        tab_press(mut w,mut s,next)
+        assert w.focused() == plasma.tab_id(strip_id(),1)
+        assert s.selected == (if s.automatic { 1u64 } else { 2u64 })
+        tab_press(mut w,mut s,prev)
+        assert w.focused() == plasma.tab_id(strip_id(),2)
+        tab_press(mut w,mut s,.Home)
+        assert w.focused() == plasma.tab_id(strip_id(),1)
+        tab_press(mut w,mut s,.End)
+        assert w.focused() == plasma.tab_id(strip_id(),2)
+        tab_press(mut w,mut s,.Home)
+        tab_press(mut w,mut s,.Enter)
+        assert s.selected == 1
+        // Out both ways, and back.
+        tab_press(mut w,mut s,.Tab)
+        assert w.focused() == after_id()
+        tab_press(mut w,mut s,.Tab,true)
+        assert w.focused() == plasma.tab_id(strip_id(),1)
+        tab_press(mut w,mut s,.Tab,true)
+        assert w.focused() == before_id()
+    }
+}
+
+test "a selected or remembered tab that has gone is replaced by the first enabled one" {
+    let s = TabsProbe { selected: 2 }
+    let w = ui.Scene.new<plasma.NavEvent>(480.0,320.0)
+    draw_step(mut w,s)
+    tab_press(mut w,mut s,.Tab)
+    tab_press(mut w,mut s,.Tab)
+    tab_press(mut w,mut s,.Tab)
+    assert w.focused() == after_id()
+    s.count = 2
+    draw_step(mut w,s)
+    tab_press(mut w,mut s,.Tab,true)
+    assert w.focused() == plasma.tab_id(strip_id(),1)
+}
+
+test "tabs_with names its state, marks the selected tab on the panel side and names the panel" {
+    for mode in 0..2u64 {
+        let rtl = mode == 1
+        let s = TabsProbe { selected: 1, vertical: true, rtl }
+        let w = ui.Scene.new<plasma.NavEvent>(480.0,320.0)
+        draw_step(mut w,s)
+        assert w.a11y.speak(plasma.tab_id(strip_id(),1)) == "Devices, button, 2 of 4, selected"
+        assert w.a11y.node(plasma.tab_id(strip_id(),0)) is .Some(n) && (n.flags & ui.DISABLED) != 0u8
+        let tab = w.rect_of(plasma.tab_id(strip_id(),1)) ?? ui.Rect.zero()
+        let other = w.rect_of(plasma.tab_id(strip_id(),2)) ?? ui.Rect.zero()
+        let line = w.rect_of(strip_id().child("tab1").child("mark").child("line")) ?? ui.Rect.zero()
+        assert tab.w >= 24.0 && tab.w == other.w && line.w == 2.0
+        if rtl { assert line.x < tab.x+tab.w*0.5 } else { assert line.x > tab.x+tab.w*0.5 }
+        assert w.a11y.node(page_id().child("panel").child("tab-panel-name")) is .Some(h) && h.role is .Heading
+    }
+}
+
+test "Tab and Shift+Tab enter on the selected tab, also after the arrows have moved away from it" {
+    for mode in 0..4u64 {
+        let s = TabsProbe { selected: 2, vertical: mode%2 == 1, rtl: mode > 1 }
+        let w = ui.Scene.new<plasma.NavEvent>(480.0,320.0)
+        draw_step(mut w,s)
+        let next = if s.vertical { ui.KeyIn.Down } else if s.rtl { ui.KeyIn.Left } else { ui.KeyIn.Right }
+        tab_press(mut w,mut s,.Tab)
+        // Forward, from the control before the list.
+        tab_press(mut w,mut s,.Tab)
+        assert w.focused() == plasma.tab_id(strip_id(),2)
+        tab_press(mut w,mut s,next)
+        assert w.focused() == plasma.tab_id(strip_id(),1) && s.selected == 2
+        tab_press(mut w,mut s,.Tab)
+        assert w.focused() == after_id()
+        // Backward, from the control after the list.
+        tab_press(mut w,mut s,.Tab,true)
+        assert w.focused() == plasma.tab_id(strip_id(),2)
+        tab_press(mut w,mut s,next)
+        tab_press(mut w,mut s,.Tab,true)
+        assert w.focused() == before_id()
+        tab_press(mut w,mut s,.Tab)
+        assert w.focused() == plasma.tab_id(strip_id(),2) && s.selected == 2
+    }
+}

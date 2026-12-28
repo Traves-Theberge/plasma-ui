@@ -251,7 +251,7 @@ Build scrolling, virtualization and keyboard collections before toolbar and menu
 | Drag and drop | F | PARTIAL | [Captured in-window gestures](gestures.md) cover stable IDs, group and box selection, target feedback and cancellation. [LinX Sound Map](gestures.md#linx-sound-map-trial) verified both layouts and tested list changes in the shared model. Add typed transfers, external files, accessible keyboard alternatives and main gallery coverage. |
 | Collapsible | G B S R | MISSING | Provide controlled disclosure with expanded state. |
 | Accordion | G B S R | MISSING | Compose single and multiple disclosure sections with focus navigation. |
-| Tabs | G B S R | PARTIAL | [Horizontal tabs](api.md) pick on every arrow, Home and End. Add linked tab panels, a tab role, one Tab stop, vertical orientation and manual activation. |
+| Tabs | G B S R | PARTIAL | [`tabs_with`](api.md#tabs) is one Tab stop in both orientations and writing directions, with manual or automatic activation and a named panel. Orca has not heard it, Blood 0.0.24 has no tab panel role, and the pinned `tabs` has no tab role. |
 | Toolbar | G R | MISSING | Group actions with roving focus, labels and overflow. |
 
 #### 5.3 Menus

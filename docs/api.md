@@ -535,6 +535,8 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `choice(key, labels, second, p, pick)` | Two labels and a boolean callback. Retained for 0.1 clients. |
 | `segments(key, labels, selected, p, pick)` | One zero-based `u64` selection from a slice of labels. Each option has its own focus stop and position. Left and Right pick adjacent options with wraparound. Empty lists render nothing. Out-of-range selections highlight nothing. Labels should fit one row. |
 | `tabs(key, labels, selected, p, pick)` | Page tabs with a line under the current one, on the caller's background. Left and Right wrap and follow the layout direction, Home and End jump, and each move picks at once. The caller draws the page and focuses `tab_id(group, index)` after a pick. Each tab is its own focus stop. Empty lists render nothing. |
+| `tabs_with(key, labels, selected, group, disabled, p, send)` | [Tabs that are one Tab stop](#tabs), horizontal or vertical, with manual or automatic activation. |
+| `tab_panel(key, labels, index, body)` | The page behind a tab, named after it. |
 | `setting(key, label, checked, p, move msg)` | Single-line row following density in the working tree. Pass 42 explicitly to `setting_row` to preserve the former height. |
 | `setting_row(key, label, detail, checked, height, p, move msg, availability = .Enabled)` | The height is a minimum. Zero follows density. Labels and descriptions wrap alongside the switch. Pass `.Disabled` as the optional `Availability` argument to lock the whole row, including its label and switch. It preserves the checked value and help text, skips focus and suppresses activation. |
 | `switch_row(key, label, detail, spec, p, move msg)` | `SwitchSpec` takes `checked`, `disabled` and `height`. Zero height follows density. The switch exposes its detail and state even when disabled. |
@@ -551,6 +553,39 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `activity(key, label, unit, samples, p, plot_width = 0.0)` | Responsive bar chart of the most recent 40 unsigned 64-bit samples. Text exposes the latest and peak values. An empty list shows “No samples”. |
 
 Message factories such as `pick` run when the view is built. Keep them free of side effects. Activation delivers a prepared message. Always recheck application permissions and device availability before starting a session.
+
+## Tabs
+
+Use `tabs` for a short horizontal row where every arrow may switch the page at once and each tab can be its own Tab stop. Use `tabs_with` when the set should be one Tab stop, run vertically, skip disabled tabs or wait for Enter before switching.
+
+`tabs_with` takes the `KeyGroup` described under [Keyboard navigation](#keyboard-navigation). Its `axis` sets the layout, `activate_on_focus` picks automatic or manual activation, and `before` and `after` name the neighbors, which need `group_entry` as usual. Keep one `plasma.RovingFocus {}` and the selected index in application state. `disabled` follows the labels and missing entries are enabled.
+
+The [gallery example](../examples/gallery/tabs.blood) compiles this:
+
+```blood
+// In view code. `strip` is the ID of the scope holding `v`, then "tabs".
+plasma.group_entry(mut v,group,send)   // after the neighbor before the tabs
+plasma.tabs_with(mut v,"tabs",labels,selected,group,disabled,p,send)
+plasma.tab_panel(mut v,"panel",labels,selected) { mut v =>
+    v.text("body","Settings for this section.",text)
+}
+
+// In the input handler that owns Cmds.
+if plasma.tab_nav(mut focus,mut cmds,group,strip,4,selected,disabled,event) is .Some(i) {
+    selected = i
+}
+```
+
+| Input | Behavior |
+| --- | --- |
+| Tab or Shift+Tab from a neighbor | Enters on the selected tab, or the remembered or first enabled one. |
+| Tab or Shift+Tab on a tab | Leaves the set. |
+| Left and Right | Move across a horizontal set, reversing in right to left. |
+| Up and Down | Move along a vertical set. |
+| Home and End | Go to the first or last enabled tab. |
+| Enter and Space | Select the focused tab. |
+
+A vertical set carries its accent bar on the side toward the panel and aligns labels to the start edge. Both follow the layout direction. Blood 0.0.24 has no tab, tab list or tab panel role. Without the Linux bridge a tab reads as a button with its position, and `tab_panel` names the page with a clear heading one point tall. The [optional Linux bridge](#optional-linux-screen-reader-bridge) maps each tab to a page tab role. Screen-reader speech for this set is not yet checked.
 
 ## Level indicators
 
