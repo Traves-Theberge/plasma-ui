@@ -20,7 +20,7 @@ pub fn draw(mut v: ui.View<Msg>, root: plasma.RootView,
 
 ## API and states
 
-`Popover.new` takes the host and trigger IDs, destination key, title, mode and description. Mode defaults to `.Nonmodal` and description to empty. The trigger sends `.Show` or `.Dismiss`. Supply a current placement and enabled focus targets when accepting a request.
+`Popover.new` takes the host and trigger IDs, destination key, title, mode and description. Mode defaults to `.Nonmodal` and description to empty. The trigger sends `.Show` or `.Dismiss`. Supply a current placement and enabled targets on open. Before ordinary dispatch call `Popover.host`. Route only `.Pass` onward. After focus changes call `Popover.departure` for nonmodal panels and process any dismissal request.
 
 ## Keyboard
 
@@ -32,7 +32,7 @@ pub fn draw(mut v: ui.View<Msg>, root: plasma.RootView,
 
 ## Accessibility
 
-Pass the actual trigger ID for `options`. The heading names the panel. Use the separate description for guidance. On opening, an unavailable initial target falls back to Close.
+The trigger disables itself if the title is empty or the supplied ID differs from `v.scope_id().child("options")`. The heading names the panel. Use the separate description for guidance. On opening, an unavailable initial target falls back to Close.
 
 **Use** the same owner and mode through resize. **Avoid** restoring focus to the trigger when someone has deliberately tabbed to another control.
 

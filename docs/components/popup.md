@@ -16,7 +16,7 @@ pub fn request(root: plasma.RootView, host: ui.Id,
 
 ## API and states
 
-`Popup.new` takes host ID, trigger ID and a nonempty destination key. Keep that key for `render`. Capture `request(root)` at activation. `open` needs the request, current placement, parent and child targets, optional initial target and overlay policy. Missing placement leaves the panel closed.
+`Popup.new` takes host ID, trigger ID and a nonempty destination key. Keep that key for `render`. Capture `request(root)` at activation. `open` needs the request, current placement, parent and child targets, optional initial target and overlay policy. Missing placement leaves the panel closed. Drawing alone does not handle Escape or outside clicks. Call `Popup.host` before ordinary dispatch and send `.Request` to the handler. Only `.Pass` continues.
 
 ## Keyboard
 

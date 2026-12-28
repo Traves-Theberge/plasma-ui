@@ -28,7 +28,7 @@ pub fn allow(root: plasma.RootView, current: plasma.DismissableLayer,
 
 ## Accessibility
 
-Keep the scrim out of the tab order. Inspect the initial press and matching release. Let `.Pass` continue, stop on `.Consume` or `.Request`, and recheck the top panel before closing.
+Keep the scrim out of the tab order. Use `DismissGesture.host` to inspect the initial press and matching release. Let `.Pass` continue, stop on `.Consume` or `.Request`, and recheck the top panel before closing.
 
 **Use** the original request in the message handler. **Avoid** passing a vetoed outside click through to controls underneath.
 

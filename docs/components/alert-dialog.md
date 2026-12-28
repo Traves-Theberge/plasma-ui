@@ -22,7 +22,7 @@ pub fn draw(mut v: ui.View<Msg>, root: plasma.RootView,
 
 ## API and states
 
-Set `title`, `description` and `action`. `destructive` and `disabled` default to false. Customize `pending`, `failure` and `retry` for the operation. Keep `AlertState.new()` in the host. `open` establishes the owner. `handle` can start work with a ticket. Pass that ticket to `finish` on completion.
+Set `title`, `description` and `action`. `destructive` and `disabled` default to false. Customize `pending`, `failure` and `retry` for the operation. All six strings require non-whitespace text, including the failure and retry labels. Keep `AlertState.new()` in the host. `open` establishes the owner. `handle` can start work with a ticket. Pass that ticket to `finish` on completion.
 
 ## Keyboard
 
@@ -34,7 +34,7 @@ Set `title`, `description` and `action`. `destructive` and `disabled` default to
 
 ## Accessibility
 
-Focus starts on Cancel. Ready, Busy and Failed are distinct phases. Keep the result tied to the original attempt so a late reply cannot close a newer panel.
+Call `AlertState.host` before ordinary input. A true result consumes the event. It protects Cancel focus on outside presses, handles page keys and filters repeats. Focus starts on Cancel. Ready, Busy and Failed are distinct phases. Keep the result tied to the original attempt so a late reply cannot close a newer panel.
 
 **Use** a short question and a specific action. **Avoid** starting the operation on draw or ignoring a cancellation effect.
 
