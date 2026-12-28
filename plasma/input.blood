@@ -32,7 +32,7 @@ priv fn input_leaf<Msg>(mut v: ui.View<Msg>, key: str, label: str, field: ui.Tex
     spec: InputSpec, p: Palette, send: |move ui.FieldChange| -> Msg) {
     let m = p.metrics()
     let fg = if spec.disabled { p.disabled_ink() } else { p.text }
-    let edge = if spec.invalid { p.error } else { p.outline }
+    let edge = if spec.invalid { p.error } else if spec.disabled { p.outline } else { p.field_edge }
     let style = v.style(ui.Style {
         bg: .Some(ink(p.control)), color: .Some(ink(fg)), caret_ink: .Some(ink(fg)),
         pad: ui.Insets.xy(m.gap,m.row_pad), radius: p.tokens.corners.control,
