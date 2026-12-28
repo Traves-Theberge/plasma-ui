@@ -20,7 +20,7 @@ pub fn draw(mut v: ui.View<Msg>, name: str, tried: bool, p: plasma.Palette) {
 
 ## API and states
 
-`field` takes a key, label, value, `FieldNote`, palette and message builder. Store the string from `.Edit` on each change. Use `.None` to omit the note, `.Help` for guidance and `.Error` for a correction. `Labels.field` uses your localized error prefix.
+`field` takes a key, label, value, `FieldNote`, palette and message builder. Store the string from `.Edit` on each change. Use `.None` to omit the note, `.Help` for guidance and `.Error` for a correction. The helper has no read-only, disabled or clear option. `Labels.field` uses your localized error prefix.
 
 ## Keyboard
 

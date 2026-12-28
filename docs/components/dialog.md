@@ -22,7 +22,7 @@ pub fn draw(mut v: ui.View<Msg>, root: plasma.RootView,
 
 ## API and states
 
-`Dialog` requires a title. `description` defaults to empty, `width` to 368, `max_height` to the available space and `outside` and `escape` to true. `render` returns false for a blank title or an unsuitable portal. Open the layer with the same key first. Pass the original request to `Dialog.dismiss` with the current root, commands and parent targets.
+`Dialog` requires a title. `description` defaults to empty, `width` to 368, `max_height` to the available space and `outside` and `escape` to true. `render` returns false for a blank title or an unsuitable portal. Render at the host stack after the origin, with a live modal owner matching `portal.id(key)`. Include `focus_close_id` in the enabled order. Outside clicks require host routing through [DismissGesture](../layer.md). Pass the original request to `Dialog.dismiss` with the current root, commands and parent targets.
 
 ## Keyboard
 

@@ -17,14 +17,15 @@ pub fn draw(mut v: ui.View<Msg>, selected: u64, open: bool, p: plasma.Palette) {
 
 ## API and states
 
-`select` receives a key, label, source items, selected index, open flag, palette and event mapper. Empty lists disable the trigger. Handle `.Open` by expanding and focusing the selected item with `select_item_id`. Route `.Focus(i)` to focus only. Commit `.Pick(i)` and collapse. On `.Close`, collapse without changing the choice. Return focus with `select_trigger_id` in both cases.
+`select` receives a key, label, source items, selected index, open flag, palette and event mapper. Empty lists disable the trigger. An invalid index shows a prompt. Focus the first option in that case. This inline picker has no anchored panel, grouped disabled options or typeahead. Handle `.Open` by expanding and focusing the selected item with `select_item_id`. Route `.Focus(i)` to focus only. Commit `.Pick(i)` and collapse. On `.Close`, collapse without changing the choice. Return focus with `select_trigger_id` in both cases.
 
 ## Keyboard
 
 | Key | Result |
 | --- | --- |
 | Enter / Space | Activate the trigger or pick a focused option. |
-| Up / Down | Request the previous or next option, wrapping at either end. |
+| Up / Down on the trigger | Open the list. |
+| Up / Down on an option | Request the previous or next option, wrapping at either end. |
 | Home / End | Request the first or last option. |
 | Escape | Request close while expanded. |
 

@@ -17,7 +17,7 @@ pub fn draw(mut v: ui.View<Msg>, changed: bool, p: plasma.Palette) {
 
 ## API and states
 
-`button` takes a stable key, a visible label, an `Action`, the palette and a message. `button_with` replaces the action argument with `ButtonSpec`. Its defaults are `.Normal`, `.Hug`, height `0.0` (use density) and enabled. Choose `.Primary`, `.Quiet`, `.Warning` or `.Danger` to match the action. The control draws hover, press and focus feedback.
+`button` takes a stable key, a visible label, an `Action`, the palette and a message. `button_with` replaces the action argument with `ButtonSpec`. Its defaults are `.Normal`, `.Hug`, height `0.0` (use density) and enabled. Choose `.Primary`, `.Quiet`, `.Warning` or `.Danger` to match the action. The control draws hover, press and focus feedback. Loading and icon-only naming need application support.
 
 ## Keyboard
 
