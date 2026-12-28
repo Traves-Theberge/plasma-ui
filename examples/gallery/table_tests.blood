@@ -1,7 +1,11 @@
 namespace gallery.tests
 
 priv fn grid(s: gallery.State, mut v: ui.View<gallery.Msg>) {
-    gallery.table_sample(mut v,s.palette())
+    plasma.table(mut v,"jobs",[
+        plasma.TableColumn { title: "Job" },
+        plasma.TableColumn { title: "State",align: .Center },
+        plasma.TableColumn { title: "Files",align: .End }
+    ],["Archive","Ready","128","Export","Active","24","Index","Queued","6"],s.palette(),{ i => .TableCell(i) })
 }
 
 priv fn cell(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
@@ -31,4 +35,15 @@ test "table cells announce their heading and traverse by column and row" {
             assert s.profile == k.1 && w.focused() == plasma.table_cell_id(ui.key("jobs"),3,k.1)
         }
     }
+}
+
+test "table sorting remains stable across ties and rejects incomplete records" {
+    let sort = plasma.TableSort { column: 1 }
+    let rows = ["A","2","B","1","C","2"]
+    let up = sort.order(2,rows)
+    let down = sort.choose(1).order(2,rows)
+    assert up.len() == 3 && up[0] == 1 && up[1] == 0 && up[2] == 2
+    assert down.len() == 3 && down[0] == 0 && down[1] == 2 && down[2] == 1
+    assert sort.order(2,["A"]).len() == 0
+    assert sort.order(0,[]).len() == 0
 }
