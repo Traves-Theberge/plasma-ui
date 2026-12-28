@@ -246,6 +246,36 @@ The Linux bridge exposes the title as the dialog name and the optional explanato
 
 ## Dialog
 
+### Custom modal surface
+
+Use `Dialog.surface` for a panel with its own header or scrolling regions. The Navigation group in the [gallery](../examples/gallery/focus.blood) uses this layout.
+
+```blood
+let dialog = detail_dialog(false)
+let layout = plasma.PortalLayout { pad: ui.Insets.all(p.tokens.space.group) }
+let box = ui.Box { max_w: 368.0, max_h: 256.0, pad: ui.Insets.all(p.tokens.space.panel),
+    gap: p.metrics().panel_gap, style: plasma.card_style(mut v,p) }
+let _ = dialog.surface(mut v,root,portal,"detail",p,layout,box,
+    { r => .Trap(.Dismiss(r)) }) { mut v,move active =>
+    v.row("header",ui.Box { align: .Center }) { mut v =>
+        let title = plasma.type_style(mut v,p.tokens.type_scale.heading,ui.FACE_SEMIBOLD,p.text)
+        v.text("title",dialog.title,title)
+        v.describe_heading()
+        v.space()
+        plasma.button(mut v,"close","Close",.Normal,p,.Trap(.Dismiss(active.request(.Close))))
+    }
+    v.scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap }) { mut v =>
+        v.text_box("hint",dialog.description,.Fill,.Hug,hint)
+        bindings(mut v,p,["Next control","Previous control","Leave group"],["Tab","Shift Tab","Esc"])
+        plasma.button(mut v,"pin",if pinned { "Unpin group" } else { "Pin group" },.Normal,p,.Trap(.ReviewPin(owner)))
+    }
+}
+```
+
+The title names the modal for accessibility. The callback draws all visible content, including the title and a reachable Close action. Supply focus targets when entering and apply dismissal requests through `Dialog.dismiss`. The two modal input barriers and Escape request remain in place. The box and portal layout control size and placement. This path does not create a description, header, scroll body or footer from the dialog fields. Use a scroll named `body` if you use the dialog reveal helpers.
+
+### Standard dialog
+
 Search for **Dialog** in the gallery and open **Focus trap → Open shortcuts**. Try **Navigation** for a short dialog. In **Workspace**, Shift+Tab from Close reaches the last action. Page Down or the wheel scrolls the list under the fixed header. Workspace ignores an outside click. Escape or Close returns to the group list.
 
 Use [Dialog](../plasma/dialog.blood) inside the current window's Layer plane. Keep the trigger in the base scene. Enter with `RootView.enter`, the [portal](#portal) destination as the entry key, and a snapshot of the live parent and child focus orders. Put `plasma.focus_close_id(entry.key)` first for a safe fallback. Set `entry.initial` to choose another enabled action.
