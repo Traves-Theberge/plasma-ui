@@ -150,5 +150,12 @@ test "RTL mirrors horizontal slider arrows but keeps vertical gain and logical b
             assert s.proposed == expected && s.value == 5.0
         }
         assert s.messages == 6
+        if vertical {
+            let track = w.rect_of(plasma.slider_id(ui.key("rtl").child("gain"))) ?? ui.Rect.zero()
+            let x = track.x+track.w*0.5
+            let y = track.y+track.h*0.5
+            w.input_with(mut s,.Wheel { x,y,dy: -20.0 },rtl_range,propose)
+            assert s.messages == 7 && s.proposed == 6.0 && s.value == 5.0
+        }
     }
 }
