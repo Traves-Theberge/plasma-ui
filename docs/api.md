@@ -1,6 +1,15 @@
 # Plasma 0.2.0 API
 
-This guide targets [Plasma 0.2.0 on Blood 0.0.24](consumer.md#verified-git-dependency). Input Overlay uses an [earlier local snapshot](consumer.md#next-pin-for-input-overlay) of 0.2.0. Check the file hashes before relying on this workspace's newer APIs. Its last Git pin was 0.1.0. The library lives in [controls.blood](../plasma/controls.blood), [selection.blood](../plasma/selection.blood), [forms.blood](../plasma/forms.blood), [focus.blood](../plasma/focus.blood), [scopes.blood](../plasma/scopes.blood), [keyboard.blood](../plasma/keyboard.blood), [announcements.blood](../plasma/announcements.blood) and [activity.blood](../plasma/activity.blood). The local workspace adds [Slider](../plasma/slider.blood), [Toggle](../plasma/toggle.blood), [level indicators](../plasma/level.blood) and [drag sessions](../plasma/drag.blood) after that Git pin. The package has no entry point, declares `caps: []` and exports no native callbacks.
+This guide targets [Plasma 0.2.0 on Blood 0.0.24](consumer.md#verified-git-dependency). Input Overlay uses an [earlier local snapshot](consumer.md#next-pin-for-input-overlay) of 0.2.0. Check the file hashes before relying on this workspace's newer APIs. Its last Git pin was 0.1.0.
+
+| Library area | Source files |
+| --- | --- |
+| Appearance | [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [layout](../plasma/layout.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood) |
+| Content and inputs | [activity](../plasma/activity.blood), [drag](../plasma/drag.blood), [forms](../plasma/forms.blood), [level](../plasma/level.blood), [localization](../plasma/localization.blood), [selection](../plasma/selection.blood), [slider](../plasma/slider.blood), [toggle](../plasma/toggle.blood) |
+| Focus and host | [announcements](../plasma/announcements.blood), [focus](../plasma/focus.blood), [keyboard](../plasma/keyboard.blood), [root](../plasma/root.blood), [schedule](../plasma/schedule.blood), [scopes](../plasma/scopes.blood), [slot](../plasma/slot.blood) |
+| Layers | [alert](../plasma/alert.blood), [dialog](../plasma/dialog.blood), [layer](../plasma/layer.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [stack](../plasma/stack.blood) |
+
+The package has no entry point, declares `caps: []` and exports no native callbacks.
 
 ## Optional Wayland host
 
@@ -559,10 +568,11 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | Call after the view argument | Behavior |
 | --- | --- |
 | `type_style(size, face, color)` | Text style using a `u8` face and RGB color. |
-| `card_style(p)` | Rounded, borderless surface for a Blood row or column. The caller chooses padding. |
+| `card_style(p, edge = .None)` | Rounded surface for a Blood row or column. The caller chooses padding and an optional border color. |
+| `card_surface(p, edge = .None)` | Takes no view argument. Returns the same unregistered `ui.Style` for callers that need to add clipping or hover behavior. |
 | `rule(key, p)` | Thin horizontal divider. |
 | `button(key, label, kind, p, move msg)` | Label-width action. `Action` accepts `.Primary`, `.Normal`, `.Quiet`, `.Danger` and `.Warning`. |
-| `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. |
+| `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. For .Quiet only, set `quiet: plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }` to show the parent surface at rest. By default the fill is `p.surface`, the face is medium and the text uses `p.text`. Disabled ink takes precedence. Choose text with sufficient contrast against both the parent and `p.hover`. Keyboard focus draws Blood's ring just outside the button, in the window theme's text color, so set the window theme to match the palette. |
 | `toggle(key, label, spec, p, move msg, name)` | [Controlled two-state button](#controlled-toggle). The final argument is optional. |
 | `level(key, value, spec, p, label, formatted)` | [Read-only normalized level](#level-indicators). Label and formatted value are optional. |
 | `slider(key, label, value, formatted, spec, p, change)` | [Controlled horizontal or vertical slider](#controlled-slider). The callback constructs a proposal from an `f32`. |
@@ -571,6 +581,8 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `choice(key, labels, second, p, pick)` | Two labels and a boolean callback. Retained for 0.1 clients. |
 | `segments(key, labels, selected, p, pick)` | One zero-based `u64` selection from a slice of labels. Each option has its own focus stop and position. Left and Right pick adjacent options with wraparound. Empty lists render nothing. Out-of-range selections highlight nothing. Labels should fit one row. |
 | `tabs(key, labels, selected, p, pick)` | Page tabs with a line under the current one, on the caller's background. Left and Right wrap and follow the layout direction, Home and End jump, and each move picks at once. The caller draws the page and focuses `tab_id(group, index)` after a pick. Each tab is its own focus stop. Empty lists render nothing. |
+| `tabs_with(key, labels, selected, group, disabled, p, send)` | [Tabs that are one Tab stop](#tabs), horizontal or vertical, with manual or automatic activation. |
+| `tab_panel(key, labels, index, body)` | The page behind a tab, named after it. |
 | `setting(key, label, checked, p, move msg)` | Single-line row following density in the working tree. Pass 42 explicitly to `setting_row` to preserve the former height. |
 | `setting_row(key, label, detail, checked, height, p, move msg, availability = .Enabled)` | The height is a minimum. Zero follows density. Labels and descriptions wrap alongside the switch. Pass `.Disabled` as the optional `Availability` argument to lock the whole row, including its label and switch. It preserves the checked value and help text, skips focus and suppresses activation. |
 | `switch_row(key, label, detail, spec, p, move msg)` | `SwitchSpec` takes `checked`, `disabled` and `height`. Zero height follows density. The switch exposes its detail and state even when disabled. |
@@ -587,6 +599,68 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `activity(key, label, unit, samples, p, plot_width = 0.0)` | Responsive bar chart of the most recent 40 unsigned 64-bit samples. Text exposes the latest and peak values. An empty list shows “No samples”. |
 
 Message factories such as `pick` run when the view is built. Keep them free of side effects. Activation delivers a prepared message. Always recheck application permissions and device availability before starting a session.
+
+The token gallery keeps the inherited card borderless and outlines the local sample. Both cards use the panel radius and card shadow. A supplied edge uses the interaction stroke width, even when the color is transparent.
+
+```blood
+let edge: Option<ui.Color> = if i == 0 { .None } else { .Some(plasma.ink(p.outline)) }
+let style = plasma.card_style(mut v,p,edge)
+```
+
+### Quiet buttons on a custom surface
+
+The gallery uses this for Reset. A transparent button keeps the theme hover fill and focus treatment.
+
+```blood
+let quiet = plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }
+plasma.button_with(mut v,"reset","Reset",plasma.ButtonSpec { kind: .Quiet, quiet },p,.Reset)
+```
+
+![Default, transparent and disabled buttons at both densities in dark, light and high contrast. Reset has keyboard focus in the first row.](quiet-buttons.png)
+
+## Tabs
+
+Use `tabs` for a short horizontal row where every arrow may switch the page at once and each tab can be its own Tab stop. Use `tabs_with` when the set should be one Tab stop, run vertically, skip disabled tabs or wait for Enter before switching.
+
+`tabs_with` takes the `KeyGroup` described under [Keyboard navigation](#keyboard-navigation). Its `axis` sets the layout, `activate_on_focus` picks automatic or manual activation, and `before` and `after` name the neighbors, which need `group_entry` as usual. Keep one `plasma.RovingFocus {}` and the selected index in application state. `disabled` follows the labels and missing entries are enabled. A disabled tab uses the theme's `disabled_text`, or halfway between muted text and the surface.
+
+The [gallery example](../examples/gallery/tabs.blood) is a whole, compiled use of the set. Its shape:
+
+```blood
+// State: `focus: plasma.RovingFocus` and `selected: u64`.
+// `before` and `after` are the IDs of the controls on each side of the set.
+let group = plasma.KeyGroup { before, after, axis: .Vertical }.directed(dir)
+
+// View. `dir` is the direction the surrounding view draws in.
+plasma.button(mut v,"before","Before",.Normal,p,first)
+plasma.group_entry(mut v,group,send)
+plasma.tabs_with(mut v,"tabs",labels,selected,group,disabled,p,send)
+plasma.tab_panel(mut v,"panel",labels,selected) { mut v =>
+    v.text("body","Settings for this section.",text)
+    plasma.button(mut v,"after","After",.Normal,p,second)
+    plasma.group_entry(mut v,group,send)
+}
+
+// The input handler that owns Cmds. `strip` is the ID of the scope holding `v`, then "tabs".
+if plasma.tab_nav(mut focus,mut cmds,group,strip,labels.len(),selected,disabled,event) is .Some(i) {
+    selected = i
+}
+```
+
+Both `group_entry` calls are needed: without the second, Shift+Tab from after the set returns to the last focused tab rather than the selected one. Pass `.directed(dir)` whenever the view is right to left, or the arrows run the wrong way.
+
+`tab_panel` takes no focus of its own. A panel with nothing to focus needs a Tab stop given by the caller, or Tab passes straight over it. To name the panel it draws a clear heading one point tall, which a screen reader lists with the other headings and which adds one point of space above the content.
+
+| Input | Behavior |
+| --- | --- |
+| Tab or Shift+Tab from a neighbor | Enters on the selected tab, or the remembered or first enabled one. |
+| Tab or Shift+Tab on a tab | Leaves the set. |
+| Left and Right | Move across a horizontal set, reversing in right to left. |
+| Up and Down | Move along a vertical set. |
+| Home and End | Go to the first or last enabled tab. |
+| Enter and Space | Select the focused tab. |
+
+A vertical set carries its accent bar on the side toward the panel and aligns labels to the start edge. Both follow the layout direction. Blood 0.0.24 has no tab, tab list or tab panel role. Without the Linux bridge a tab reads as a button with its position, and `tab_panel` names the page with a clear heading one point tall. The [optional Linux bridge](#optional-linux-screen-reader-bridge) maps each tab to a page tab role. Screen-reader speech for this set is not yet checked.
 
 ## Level indicators
 
@@ -624,6 +698,16 @@ let spec = plasma.SliderSpec {
 }
 plasma.slider(mut v,"gain",name,value,display,spec,p,{ n => .Gain(i,n) })
 ```
+
+Set `SliderSpec.style` to change the rail and thumb. The Balance control in the gallery uses a round thumb.
+
+```blood
+let style = plasma.SliderStyle { round: true, fill: .Some(p.text), detail: .Some(p.background) }
+plasma.slider(mut v,"balance","Balance",m.balance,display,
+    plasma.SliderSpec { length: width-142.0, min: -50.0, max: 50.0, step: 1.0, style },p,{ value => .Balance(value) })
+```
+
+The defaults for `rail`, `fill`, `thumb` and `detail` are the palette's track, accent, text and surface colors. The detail draws the grip stripe or the rim of the 14-point round thumb. Disabled sliders keep the chosen shape and use the disabled palette. Choose overrides with enough contrast in each theme. The shape keeps the same travel, hit area and value mapping.
 
 Pass a stable key, accessible name and current `f32` value. Supply the formatted value separately, including any unit or special label at the minimum. The message constructor must be pure. Blood can call it during draw and event probes. Apply proposals in the application's update function. The next draw reflects the value the application accepts. Ignore unchanged proposals before doing I/O, including activation at the upper stop.
 
@@ -741,6 +825,10 @@ Inside a box use `plasma.reading_direction(v)` to resolve inheritance. Pass this
 The [Keyboard navigation example](../examples/gallery/keyboard.blood) keeps the code and settings in LTR scopes. Its bilingual heading uses separate text runs. See [host limitations](direction.md#mixed-text-on-linux) before using arbitrary mixed-script strings.
 
 ## Localization
+
+Use `Locale.byte_size(bytes)` for an unsigned storage count. Below 1,000 bytes it preserves the exact count. Larger values use decimal kB through EB with two fractional digits, rounded half up. At 999,995 bytes the result is `1.00 MB` in English and `1,00 MB` in German and Polish. For binary units or exact file comparisons keep the original byte count. See [adding a locale](localization.md#adding-a-locale).
+
+The result of `Locale.byte_size` uses a plain space and contains no bidirectional isolation marks. In a right-to-left paragraph, `12.35 MB` can appear as `MB 12.35`. Give the value its own `.LeftToRight` container with `plasma.direction_style`, as in the [gallery](../examples/gallery/localization.blood).
 
 The [working tree](../plasma/localization.blood) supports US English, German for Germany and Polish for Poland. Keep the language in the host model. Control keys, callbacks, selection and editor state stay independent of the language. The free functions use English. For a custom search prompt, use the catalog as the receiver.
 
