@@ -19,6 +19,7 @@ pub enum Msg {
     ShortcutQuery(plasma.FocusScope,str), PickerCode(u64),
     Tabs(plasma.NavEvent), TabsActivation,
     Table(plasma.TableEvent),
+    Menus(MenusEvent),
     Motion, MotionMode(u64), Outro,
     Typography, TextSize(u64), TextWrap,
     Languages, Language(u64), NextLanguage, Mirror,
@@ -80,6 +81,7 @@ pub struct State {
     query: str = ""
     value: str = "linux-gaming"
     clicks: u64 = 0
+    menus: MenusDemo = MenusDemo {}
     checked: bool = true
     ignored: bool = false
     profile: u64 = 0
@@ -162,6 +164,7 @@ priv fn stop(mut s: State) {
 pub fn State.update(mut s: State, move msg: Msg) {
     if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
+        .Menus(_) => () // Opening and closing change focus. See on.
         .Tabs(_) | .Table(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
         .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
@@ -183,6 +186,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             s.focus.placement = PlacementDemo {}
             s.focus.gesture.cancel()
             forget_tip(mut s.root)
+            s.menus = MenusDemo {}
             if i != OVERLAY { stop(mut s); s.configuring = false }
             s.choosing = false
             if i != 4 { s.motion = MotionDemo {} }
@@ -286,7 +290,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
                 s.footer = true
             }
             1 => {
-                s.clicks = 0
+                if s.menus.active { s.menus = MenusDemo { active: true } } else { s.clicks = 0 }
                 s.surfaces = Surfaces { active: s.surfaces.active }
                 s.actions = ActionDemo { active: s.actions.active }
             }
@@ -351,7 +355,7 @@ pub fn State.matches(s: State, i: u64) -> bool {
     (i == 9 && std.text.contains("media artwork image icons accessible icon visually hidden avatar group loading feedback progress spinner skeleton shimmer inline alert",q)) ||
     (i == 2 && std.text.contains("choices radio group standalone switch",q)) ||
     (i == 6 && std.text.contains("notifications toast queue labels badge count tag kbd keyboard hint chord typography link",q)) ||
-    (i == 1 && std.text.contains("surfaces tooltip hover card sheet drawer actions button group toggle group icon loading",q)) ||
+    (i == 1 && std.text.contains("surfaces tooltip hover card sheet drawer actions button group toggle group icon loading menu dropdown context submenu split",q)) ||
     (i == 8 && std.text.contains("alert dialog destructive warning retry busy",q)) ||
     (i == 7 && std.text.contains("layout adaptive container resizing breakpoint",q)) ||
     (i == 4 && std.text.contains("motion transition animation settings row",q)) ||

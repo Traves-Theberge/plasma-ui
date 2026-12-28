@@ -4,7 +4,7 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **17 of 36 milestones complete** · **68 of 153 capabilities verified** · 18 partial · 67 missing
+**Measured on 2026-12-28** · **17 of 36 milestones complete** · **68 of 153 capabilities verified** · 22 partial · 63 missing
 
 **In progress** · [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) · 0 of 4 checks complete for Input OTP
 
@@ -59,6 +59,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-28 | Menu, Dropdown Menu, Dropdown Button and Context Menu moved from MISSING to PARTIAL. All 174 gallery tests passed on Linux. Mouse and keyboard were driven in a private window in the light, dark and high contrast themes at both densities. Orca was not run. | [Menu](api.md#menu) |
 | 2026-12-28 | Documented 36 components and patterns with a checked example on each page. | [Core controls](https://github.com/joenilan/plasma-ui/pull/13), [Values](https://github.com/joenilan/plasma-ui/pull/14), [Forms](https://github.com/joenilan/plasma-ui/pull/15), [Presentation](https://github.com/joenilan/plasma-ui/pull/17), [Pickers](https://github.com/joenilan/plasma-ui/pull/18), [Display](https://github.com/joenilan/plasma-ui/pull/19), [Window host](https://github.com/joenilan/plasma-ui/pull/20), [Overlays](https://github.com/joenilan/plasma-ui/pull/21) |
 | 2026-12-28 | Added the guide checker, palette measurements and a changelog with a release note outline. | [Examples](https://github.com/joenilan/plasma-ui/pull/11), [contrast](https://github.com/joenilan/plasma-ui/pull/12), [release notes](https://github.com/joenilan/plasma-ui/pull/22) |
 | 2026-12-28 | Added a complete switch example and a component coverage table to the README. | [First window](https://github.com/joenilan/plasma-ui/pull/8) |
@@ -232,7 +233,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 5/5 | 16/16 | 0 | 0 |
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 1/4 | 7/17 | 5 | 5 |
-| [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 3 | 19 |
+| [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 7 | 15 |
 | [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 6 | 12 |
 | [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 0/14 | 2 | 12 |
 | [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 0/4 | 0/20 | 1 | 19 |
