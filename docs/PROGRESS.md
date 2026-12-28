@@ -4,7 +4,7 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-27** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 29 partial · 98 missing
+**Measured on 2026-12-28** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 29 partial · 98 missing
 
 **In progress** · [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) · 0 of 4 checks complete for Tooltip
 
@@ -59,6 +59,11 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-28 | Added a complete switch example and a component coverage table to the README. | [First window](https://github.com/joenilan/plasma-ui/pull/8) |
+| 2026-12-28 | Added prompts for review steps and verification limits. | [Pull request template](https://github.com/joenilan/plasma-ui/pull/7) |
+| 2026-12-28 | Added prompts for layout, keyboard and assistive input reports. | [Bug report template](https://github.com/joenilan/plasma-ui/pull/6) |
+| 2026-12-28 | Outlined the path from a reproducible gallery case to a reviewed contribution. | [Contributor guide](https://github.com/joenilan/plasma-ui/pull/5) |
+| 2026-12-28 | Collected keyboard, focus, announcement and Linux screen-reader checks in one guide. | [Accessibility guide](https://github.com/joenilan/plasma-ui/pull/4) |
 | 2026-12-27 | Alert Dialog closed milestone 2.3. The audit moved from 25 HAVE / 30 PARTIAL / 98 MISSING to 26 / 29 / 98, and from 7 to 8 of 36 complete milestones. Both Blood versions passed the gallery and Orca checks. Tooltip starts 2.4. | [Release probes](alert-dialog.md#release-probes), [compatibility](alert-dialog.md#compatibility) |
 | 2026-12-27 | Rejected Unicode whitespace-only alert labels. All 164 gallery tests passed. Checked cancel-first focus, pending cancellation, failure, Retry and focus return in private windows. Orca and independent AT-SPI checks passed. | [Controller](alert-dialog.md#controller-checks), [private checks](alert-dialog.md#private-gallery), [screenshots](screenshots/README.md#alert-dialog) |
 | 2026-12-27 | Published Plasma UI under the MIT License and updated the guides to match. No capability status changed. | [License](../LICENSE) |
