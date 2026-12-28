@@ -451,6 +451,8 @@ The [gallery](../examples/gallery/motion.blood) uses an explicit, temporary pref
 
 ## Accessibility baseline
 
+For current controls and desktop checks, start with the [accessibility guide](accessibility.md).
+
 **Historical baseline before the [semantics pass](semantics.md), measured on 2026-12-26.** On Blood 0.0.24 at `41b020de0f8213cccfbd1d538d937ca0eb4b9c1a`, a fresh `./run.sh --test` passed all 49 gallery tests. The [stock host probe](../scripts/native/check-a11y) returned `CAP_A11Y=0` with D-Bus headers present. The isolated adapter emitted an announcement with signature `sii` on a private session bus. Neither that signal nor Blood’s scene descriptions verify desktop speech.
 
 | Surface | Evidence today | Remaining check |
