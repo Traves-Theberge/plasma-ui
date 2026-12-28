@@ -6,7 +6,7 @@ Use this guide to add Plasma to a new Blood app and open a window that shows it 
 
 | | |
 | --- | --- |
-| Access | [github.com/joenilan/plasma-ui](https://github.com/joenilan/plasma-ui) is public. Cloning or depending on it needs no invitation or token. |
+| Access | [github.com/zomlit/plasma-ui](https://github.com/zomlit/plasma-ui) is public. Cloning or depending on it needs no invitation or token. |
 | Version | Plasma 0.2.0, following the `main` branch. Update when you choose with `blood pkg update plasma`. |
 | Toolchain | Blood 0.0.25. See [compatibility with 0.0.24](#blood-0025). |
 | License | [MIT](../LICENSE). You can use, change, share and sell it, including inside a product. Keep the copyright and permission notice in every copy or substantial portion. It comes with no warranty. Blood, wgpu-native and other dependencies have their own licenses. |
@@ -95,7 +95,7 @@ Package {
     version: "0.1.0"
     deps: [
         Dep { name: "plasma", source: .Git {
-            url: "https://github.com/joenilan/plasma-ui.git",
+            url: "https://github.com/zomlit/plasma-ui.git",
             branch: "main", path: "plasma"
         } }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
@@ -239,7 +239,7 @@ This copies Blood's UI sources into a temporary workspace, where Blood accepts a
 
 ```sh
 git clone --depth 1 --branch v0.0.25 https://github.com/anomalyco/blood.git
-git clone https://github.com/joenilan/plasma-ui.git
+git clone https://github.com/zomlit/plasma-ui.git
 mkdir -p stage/pkg
 cp -R blood/pkg/{abi,color,gpu,motion,ui,verify} stage/pkg/
 cp -R plasma-ui/plasma demo stage/

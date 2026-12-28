@@ -94,7 +94,7 @@ Plasma 0.2.0 is experimental. Add these dependencies to `package.blood` for Bloo
 
 ```blood
 Dep { name: "plasma", source: .Git {
-    url: "https://github.com/joenilan/plasma-ui.git",
+    url: "https://github.com/zomlit/plasma-ui.git",
     branch: "main", path: "plasma"
 } }
 Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

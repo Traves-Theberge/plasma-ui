@@ -55,7 +55,7 @@ For live desktop appearance changes, build with the libsystemd development heade
 For a fresh setup with the compiler and native libraries already installed, clone Plasma and the matching Blood sources together.
 
 ```sh
-git clone https://github.com/joenilan/plasma-ui.git
+git clone https://github.com/zomlit/plasma-ui.git
 cd plasma-ui
 git clone --depth 1 --branch v0.0.25 https://github.com/anomalyco/blood.git build/blood-0.0.25
 ./run.sh
@@ -69,7 +69,7 @@ Add these entries to the application's `deps` array in `package.blood`. This fol
 
 ```blood
 Dep { name: "plasma", source: .Git {
-    url: "https://github.com/joenilan/plasma-ui.git",
+    url: "https://github.com/zomlit/plasma-ui.git",
     branch: "main", path: "plasma"
 } }
 Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
