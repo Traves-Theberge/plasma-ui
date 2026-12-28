@@ -170,7 +170,7 @@ Finish action, selection and content primitives so later composites share disabl
 |---|---|---|---|
 | Separator | S R | HAVE | [Passive named and decorative rules in both axes](content.md#boundaries-and-artwork) · [Private checks](content.md#private-checks) |
 | Aspect Ratio | S R | HAVE | [Bounds-aware fitted child frames with clipping](content.md#boundaries-and-artwork) · [Private checks](content.md#private-checks) |
-| Card | S | HAVE | [Wrapping title, body and optional scoped actions](content.md#grouped-content) · [Private checks](content.md#private-checks) |
+| Card | S | HAVE | [Wrapping title, body and optional scoped actions](content.md#grouped-content) · [Optional outline](api.md#theme-and-controls) · [Private checks](content.md#private-checks) |
 | Group Box | G | HAVE | [Named boundaries with related controls](content.md#grouped-content) · [Private checks](content.md#private-checks) |
 | Description List | G | HAVE | [Responsive pairs with stable IDs and reader associations](content.md#grouped-content) · [Private checks](content.md#private-checks) |
 | Item | S | HAVE | [Selectable media row with a separate action](content.md#selecting-and-removing-items) · [Private checks](content.md#private-checks) |

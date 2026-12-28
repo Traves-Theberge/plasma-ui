@@ -646,7 +646,8 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | Call after the view argument | Behavior |
 | --- | --- |
 | `type_style(size, face, color)` | Text style using a `u8` face and RGB color. |
-| `card_style(p)` | Rounded, borderless surface for a Blood row or column. The caller chooses padding. |
+| `card_style(p, edge = .None)` | Rounded surface for a Blood row or column. The caller chooses padding and an optional border color. |
+| `card_surface(p, edge = .None)` | Takes no view argument. Returns the same unregistered `ui.Style` for callers that need to add clipping or hover behavior. |
 | `rule(key, p)` | Thin horizontal divider. |
 | `button(key, label, kind, p, move msg)` | Label-width action. `Action` accepts `.Primary`, `.Normal`, `.Quiet`, `.Danger` and `.Warning`. |
 | `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. For .Quiet only, set `quiet: plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }` to show the parent surface at rest. By default the fill is `p.surface`, the face is medium and the text uses `p.text`. Disabled ink takes precedence. Choose text with sufficient contrast against both the parent and `p.hover`. Keyboard focus draws Blood's ring just outside the button, in the window theme's text color, so set the window theme to match the palette. |
@@ -672,6 +673,13 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `search_select_editor(key, label, items, selected, open, search, editor, p, send, edit)` | The same picker with a persistent `ui.TextField` and a `ui.FieldChange` message. This is the gallery's path for frequent edits. |
 | `picker(key, label, current, index, count, p, pick)` | Full display name and zero-based `u64` index/count. Previous and Next wrap. A single item disables both. Missing or stale selections show a message. Long names wrap onto additional lines. |
 | `activity(key, label, unit, samples, p, plot_width = 0.0)` | Responsive bar chart of the most recent 40 unsigned 64-bit samples. Text exposes the latest and peak values. An empty list shows “No samples”. |
+
+The token gallery keeps the inherited card borderless and outlines the local sample. Both cards use the panel radius and card shadow. A supplied edge uses the interaction stroke width, even when the color is transparent.
+
+```blood
+let edge: Option<ui.Color> = if i == 0 { .None } else { .Some(plasma.ink(p.outline)) }
+let style = plasma.card_style(mut v,p,edge)
+```
 
 ### Quiet buttons on a custom surface
 
