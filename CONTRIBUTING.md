@@ -4,7 +4,7 @@ Start with a task you can repeat in the [gallery](README.md#build-and-run-the-ex
 
 ## Before you edit
 
-Read the [project rules](AGENTS.md), including the local work and approval requirements. Check `git status --short --branch` and preserve unrelated changes. Look up the capability in the [audit](docs/PARITY.md) and read the [current checkpoint](docs/PROGRESS.md). Coordinate changes to a consumer or its dependency pin with its owner.
+Fork the repository and create a branch from `main` for one subject. Check `git status --short --branch` and preserve unrelated changes. Look up the capability in the [audit](docs/PARITY.md) and read the [current checkpoint](docs/PROGRESS.md). Coordinate changes to a consumer or its dependency pin with its owner.
 
 | Change | Place to start | Evidence to include |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ Keep application state and effects in the application. Controls emit typed messa
 
 ## Check the change
 
-Follow the [setup and verification notes](README.md#verify). On Linux, run these from the repository root with the matching Blood toolchain. On the shared build machine, use the lock in [AGENTS.md](AGENTS.md) for heavy jobs and run one at a time.
+Follow the [setup and verification notes](README.md#verify). On Linux, run these from the repository root with the matching Blood toolchain.
 
 ```sh
 source scripts/blood-env
@@ -38,4 +38,6 @@ For frequently redrawn code, compare [idle work](docs/idle.md) and [rendering co
 - Explain the user-visible effect, how to try it and what remains unverified. Separate measurements from inferences and guesses.
 - Update the API guide and example together when behavior changes. Link evidence from the relevant audit row. Apply the [scoring rule](docs/PARITY.md#scoring-rule) before changing status.
 - Add a dated [Activity entry](docs/PROGRESS.md#activity). Run `./scripts/check-parity --update`, then `./scripts/check-parity`. Inspect the generated changes and run `git diff --check`.
-- Keep captures and logs free of credentials and personal information. Follow the approval rules before committing or publishing. A release requires separate approval.
+- Keep captures and logs free of credentials and personal information.
+
+Push the branch to your fork and open a pull request against `main`. Include a short example and the checks you ran. The maintainer reviews the proposal, decides whether to accept it and handles the merge.
