@@ -30,6 +30,13 @@ pub fn Dialog.dismiss<Msg>(d: Dialog, mut root: RootView, mut cmds: ui.Cmds<Msg>
 
 pub fn Dialog.render<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal: Portal, key: str,
     p: Palette, words: Labels, send: |DismissRequest| -> Msg, body: |mut ui.View<Msg>| -> ()) -> bool {
+    d.with_intro(mut v,root,portal,key,p,words,send,{ mut _v => () },body)
+}
+
+/// Render a persistent control above the scroll viewport, after the description.
+pub fn Dialog.with_intro<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal: Portal, key: str,
+    p: Palette, words: Labels, send: |DismissRequest| -> Msg, intro: |mut ui.View<Msg>| -> (),
+    body: |mut ui.View<Msg>| -> ()) -> bool {
     if d.title.len == 0 || !portal.accepts_panel(v,root,key,true) { return false }
     let layer = DismissableLayer.modal(portal.owner)
     let margin = 2.0*p.tokens.space.group
@@ -43,6 +50,7 @@ pub fn Dialog.render<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal
         let hint = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
         v.text_box("dialog-description",d.description,.Fill,.Hug,hint)
     }
+    intro(mut v)
     let viewport = v.open_scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap, pad: d.body_padding })
     defer v.end(move viewport)
     body(mut v)
