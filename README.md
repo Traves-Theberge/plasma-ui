@@ -1,33 +1,25 @@
 # Plasma UI
 
-A GPUI-style native desktop framework for [Blood](https://github.com/anomalyco/blood). Plasma draws controls into a `ui.View<Msg>` and sends typed messages back to your application. Your application owns the state, window and effects.
+Build native desktop apps in [Blood](https://github.com/anomalyco/blood). Plasma is a GPUI-style framework. You draw into a `ui.View<Msg>` and handle typed messages when someone clicks or types. Your application owns the window, state and effects.
 
 **Plasma 0.2.0** · **Blood 0.0.24** · Linux x86-64 · [Windows starter app tested](docs/getting-started.md#what-is-proven-on-windows) · Experimental
 
-[First window](#your-first-window) · [Get started](docs/getting-started.md) · [Run the gallery](#build-and-run-the-example) · [Add Plasma to an app](#use-plasma-in-a-blood-package) · [API guide](docs/api.md) · [Screenshots](docs/screenshots/README.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/PARITY.md)
+[First window](#your-first-window) · [Get started](docs/getting-started.md) · [Run the gallery](#build-and-run-the-example) · [Component coverage](#component-coverage) · [Add Plasma to an app](#use-plasma-in-a-blood-package) · [API guide](docs/api.md) · [Screenshots](docs/screenshots/README.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/PARITY.md)
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/density/after-appearance-light.png">
-  <img src="docs/screenshots/density/after-appearance-dark.png" alt="Plasma’s component gallery with a searchable sidebar, theme and density settings, color swatches and switches" width="820">
+  <img src="docs/screenshots/density/after-appearance-dark.png" alt="Plasma’s component gallery with a searchable sidebar, theme and density settings, color swatches and switches" width="100%">
 </picture>
+
+[Dark gallery](docs/screenshots/density/after-appearance-dark.png) · [Light gallery](docs/screenshots/density/after-appearance-light.png) · [Narrow window](docs/screenshots/density/after-narrow-dark.png)
+
+## Start with a switch
+
+[Open your first window](#your-first-window) to see how a click becomes a message. To explore first, [run the gallery](#build-and-run-the-example), open **Keyboard navigation** and press Ctrl+K. Move focus with the arrows, then press Space to select a tool.
 
 The [gallery](examples/gallery/) is a working consumer of the [library](plasma/). Each component page pairs an interactive example with the Blood code behind it. Choose dark, light or high contrast, then switch between regular and compact density. The [standalone drag board](docs/gestures.md) demonstrates group selection, pointer capture and drop targets in the local workspace.
 
 Haiwire inspires the charcoal surfaces and cyan focus rings, Jawjack the lilac accents and LinX the compact groups of controls. See the [design guidance](AGENTS.md#design-and-performance).
-
-## What can I use?
-
-The [audit](docs/PARITY.md#scoring-rule) tracks whole capabilities. A partial control can already cover a common use case. Check its row for the limits before choosing it.
-
-| Status | Examples | Where to start |
-| --- | --- | --- |
-| HAVE | Focus Trap, Keyboard navigation, Localization | [Focus](docs/focus.md), [keyboard](docs/keyboard.md), [localization](docs/localization.md) |
-| HAVE | Popup, Popover, Dialog, Alert Dialog | [Open a dialog](docs/api.md#dialog) |
-| PARTIAL | Button, Switch, Checkbox, Input, Select | [Fields and checks](docs/semantics.md) |
-| PARTIAL | Slider, Tabs | [Single-value sliders](docs/slider.md), [page tabs](docs/coverage.md) |
-| MISSING | Tooltip, Toast, Color Picker | [Roadmap](docs/PARITY.md) |
-
-**Accessibility.** Use the keyboard to reach and activate controls. The [accessible gallery](docs/api.md#optional-linux-screen-reader-bridge) exposes names, states and actions to Linux screen readers. Run it with `./run.sh --accessible`. The ordinary gallery does not start that bridge.
 
 ## Explore the controls
 
@@ -131,6 +123,20 @@ pub fn main() -> u8 {
 Run `blood pkg lock`, `blood check` and `blood build demo.main -o demo-app` from the workspace root. Start `./demo-app` on Linux or follow the [Windows build steps](docs/getting-started.md#build-and-run-on-windows).
 
 Click **Auto save** or focus it with Tab and press Space. The switch sends `.Flip`, `on` changes the Boolean, and the next draw shows the new value. The example keeps the choice in memory. See the [gallery model](examples/gallery/model.blood), [examples](examples/gallery/examples.blood) and [migration notes](docs/api.md#migrating-from-010).
+
+## Component coverage
+
+The [audit](docs/PARITY.md#scoring-rule) tracks whole capabilities. A partial control can already cover a common use case. Check its row for the limits before choosing it.
+
+| Status | Examples | Where to start |
+| --- | --- | --- |
+| HAVE | Focus Trap, Keyboard navigation, Localization | [Focus](docs/focus.md), [keyboard](docs/keyboard.md), [localization](docs/localization.md) |
+| HAVE | Popup, Popover, Dialog, Alert Dialog | [Open a dialog](docs/api.md#dialog) |
+| PARTIAL | Button, Switch, Checkbox, Input, Select | [Fields and checks](docs/semantics.md) |
+| PARTIAL | Slider, Tabs | [Single-value sliders](docs/slider.md), [page tabs](docs/coverage.md) |
+| MISSING | Tooltip, Toast, Color Picker | [Roadmap](docs/PARITY.md) |
+
+**Accessibility.** Use the keyboard to reach and activate controls. The [accessible gallery](docs/api.md#optional-linux-screen-reader-bridge) exposes names, states and actions to Linux screen readers. Run it with `./run.sh --accessible`. The ordinary gallery does not start that bridge.
 
 ## Project status
 
