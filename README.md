@@ -4,7 +4,7 @@ A GPUI-style native desktop framework for [Blood](https://github.com/anomalyco/b
 
 **Plasma 0.2.0** · **Blood 0.0.24** · Linux x86-64 · [Windows starter app tested](docs/getting-started.md#what-is-proven-on-windows) · Experimental
 
-[Get started](docs/getting-started.md) · [Run the gallery](#build-and-run-the-example) · [Add Plasma to an app](#use-plasma-in-a-blood-package) · [API guide](docs/api.md) · [Screenshots](docs/screenshots/README.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/PARITY.md)
+[First window](#your-first-window) · [Get started](docs/getting-started.md) · [Run the gallery](#build-and-run-the-example) · [Add Plasma to an app](#use-plasma-in-a-blood-package) · [API guide](docs/api.md) · [Screenshots](docs/screenshots/README.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/PARITY.md)
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/density/after-appearance-light.png">
@@ -14,6 +14,20 @@ A GPUI-style native desktop framework for [Blood](https://github.com/anomalyco/b
 The [gallery](examples/gallery/) is a working consumer of the [library](plasma/). Each component page pairs an interactive example with the Blood code behind it. Choose dark, light or high contrast, then switch between regular and compact density. The [standalone drag board](docs/gestures.md) demonstrates group selection, pointer capture and drop targets in the local workspace.
 
 Haiwire inspires the charcoal surfaces and cyan focus rings, Jawjack the lilac accents and LinX the compact groups of controls. See the [design guidance](AGENTS.md#design-and-performance).
+
+## What can I use?
+
+The [audit](docs/PARITY.md#scoring-rule) tracks whole capabilities. A partial control can already cover a common use case. Check its row for the limits before choosing it.
+
+| Status | Examples | Where to start |
+| --- | --- | --- |
+| HAVE | Focus Trap, Keyboard navigation, Localization | [Focus](docs/focus.md), [keyboard](docs/keyboard.md), [localization](docs/localization.md) |
+| HAVE | Popup, Popover, Dialog, Alert Dialog | [Open a dialog](docs/api.md#dialog) |
+| PARTIAL | Button, Switch, Checkbox, Input, Select | [Fields and checks](docs/semantics.md) |
+| PARTIAL | Slider, Tabs | [Single-value sliders](docs/slider.md), [page tabs](docs/coverage.md) |
+| MISSING | Tooltip, Toast, Color Picker | [Roadmap](docs/PARITY.md) |
+
+**Accessibility.** Use the keyboard to reach and activate controls. The [accessible gallery](docs/api.md#optional-linux-screen-reader-bridge) exposes names, states and actions to Linux screen readers. Run it with `./run.sh --accessible`. The ordinary gallery does not start that bridge.
 
 ## Explore the controls
 
@@ -88,21 +102,35 @@ On Linux, opening a window also needs wgpu-native where Blood accepts it. [Get s
 
 Run `blood pkg lock`, inspect `blood pkg info plasma` and run `blood check`. Keep `package.lock` with the application. Use `blood pkg fetch` on a fresh checkout. Inside this workspace the [gallery manifest](examples/gallery/package.blood) uses `Dep { name: "plasma" }` instead.
 
-Here is a switch that sends a message when activated.
+### Your first window
+
+Use the [workspace and package files](docs/getting-started.md#create-the-app) from the starter app. Save this as `demo/demo.blood`.
 
 ```blood
 namespace demo
 
-pub enum Msg { Flip }
-pub struct State { enabled: bool = false }
+@derive(Copy, Eq) pub enum Msg { Flip }
+@derive(Copy) pub struct State { enabled: bool = false }
 
-pub fn draw(s: State, mut v: ui.View<Msg>) {
+fn draw(s: State, mut v: ui.View<Msg>) {
     let p = plasma.Palette {}
-    plasma.setting(mut v, "save", "Auto save", s.enabled, p, .Flip)
+    let root = v.style(ui.Style { bg: .Some(plasma.ink(p.background)), pad: ui.Insets.all(20.0) })
+    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        plasma.setting(mut v, "save", "Auto save", s.enabled, p, .Flip)
+    }
+}
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Flip => s.enabled = !s.enabled }
+    move cmds
+}
+pub fn main() -> u8 {
+    provide { ui.WindowHost } { ui.run("Preferences", 320.0, 120.0, State {}, draw, on) }
 }
 ```
 
-Handle `.Flip` in the application's update function and draw again with the new value. See the [gallery model](examples/gallery/model.blood), [examples](examples/gallery/examples.blood) and [migration notes](docs/api.md#migrating-from-010).
+Run `blood pkg lock`, `blood check` and `blood build demo.main -o demo-app` from the workspace root. Start `./demo-app` on Linux or follow the [Windows build steps](docs/getting-started.md#build-and-run-on-windows).
+
+Click **Auto save** or focus it with Tab and press Space. The switch sends `.Flip`, `on` changes the Boolean, and the next draw shows the new value. The example keeps the choice in memory. See the [gallery model](examples/gallery/model.blood), [examples](examples/gallery/examples.blood) and [migration notes](docs/api.md#migrating-from-010).
 
 ## Project status
 
