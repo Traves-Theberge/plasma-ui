@@ -45,12 +45,18 @@ fn Reader.handle(mut r: Reader, event: ReaderEvent, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
+/// Lend the window's text measuring to the control.
+fn fit_notes(mut notes: plasma.SelectableText, window: ui.Window, width: f32, p: plasma.Palette) -> bool needs { ui.WindowHost } {
+    let text = window.host_text()
+    notes.fit(width,window.ui_scale(),p,{ font,bytes,at,len => text.line(font,bytes,at,len) })
+}
+
 /// Runs before each step, where the window and its clipboard are available.
 fn State.prepare_reader(mut s: State, window: ui.Window, scene: ui.Scene<Msg>) -> bool needs { ui.WindowHost } {
     if s.inputs.readers.len() != 1 { return false }
     let p = s.palette()
     let width = workspace_layout(scene.slab.v.vw,s.ui_scale,p).body.width()
-    let changed = s.inputs.readers[0].notes.fit(window,width,p)
+    let changed = fit_notes(mut s.inputs.readers[0].notes,window,width,p)
     if s.inputs.readers[0].pending is .Some(text) {
         s.inputs.readers[0].copied = .Some(window.clipboard_write(text))
         s.inputs.readers[0].pending = .None

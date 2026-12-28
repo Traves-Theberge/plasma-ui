@@ -4,7 +4,7 @@ namespace gallery
 // or taller. Read positions back from fit instead of assuming them.
 fn fitted(runs: [plasma.TextRun], width: f32) -> plasma.SelectableText needs { ui.WindowHost } {
     let s = plasma.SelectableText.new(runs)
-    assert s.fit(ui.Window.headless(.Dark),width,plasma.Palette {})
+    assert fit_notes(mut s,ui.Window.headless(.Dark),width,plasma.Palette {})
     s
 }
 
@@ -50,7 +50,7 @@ test "wrapping keeps every byte on one line and breaks long words" {
         let window = ui.Window.headless(.Dark)
         let s = plasma.SelectableText.new([plasma.TextRun { text: "one two  three antidisestablishmentarianism é👩‍🚀 x" },plasma.TextRun { text: "\nend" }])
         for width in [1.0f32,30.0,61.0,90.0,200.0,900.0] {
-            assert s.fit(window,width,plasma.Palette {}) && !s.fit(window,width,plasma.Palette {})
+            assert fit_notes(mut s,window,width,plasma.Palette {}) && !fit_notes(mut s,window,width,plasma.Palette {})
             let next = 0u64
             for i in 0..s.lines.len() {
                 let line = s.lines[i]
@@ -66,7 +66,7 @@ test "wrapping keeps every byte on one line and breaks long words" {
             }
             assert next == s.text().len()
         }
-        assert !s.fit(window,0.0,plasma.Palette {}) && !s.fit(window,0.0/0.0,plasma.Palette {})
+        assert !fit_notes(mut s,window,0.0,plasma.Palette {}) && !fit_notes(mut s,window,0.0/0.0,plasma.Palette {})
     }
 }
 
@@ -225,12 +225,12 @@ test "fit and render allocate nothing once settled" {
         let window = ui.Window.headless(.Dark)
         let p = plasma.Palette {}
         let r = reader_open()
-        assert r.notes.fit(window,300.0,p)
+        assert fit_notes(mut r.notes,window,300.0,p)
         let before = std.perf.heap_allocs()
-        for _ in 0..100u64 { assert !r.notes.fit(window,300.0,p) }
+        for _ in 0..100u64 { assert !fit_notes(mut r.notes,window,300.0,p) }
         for i in 0..40u64 { let _ = r.notes.handle(.Key { key: if i%2 == 0 { .Down } else { .Right },mods: ui.Mods { shift: true } }) }
         // Rewrapping reuses the measured words.
-        assert r.notes.fit(window,301.0,p) && r.notes.fit(window,300.0,p)
+        assert fit_notes(mut r.notes,window,301.0,p) && fit_notes(mut r.notes,window,300.0,p)
         assert std.perf.heap_allocs() == before
     }
 }

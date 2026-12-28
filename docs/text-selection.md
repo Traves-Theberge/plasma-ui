@@ -35,8 +35,12 @@ The caret appears for keyboard use and hides after a pointer press. Losing focus
 The region needs its width before it can wrap. Call `fit` before each scene step and redraw when it returns true. It does no work when the width and theme are unchanged.
 
 ```blood
-if notes.fit(window,width,palette) { scene.invalidate() }
+let text = window.host_text()
+let changed = notes.fit(width,window.ui_scale(),palette,{ font,bytes,at,len => text.line(font,bytes,at,len) })
+if changed { scene.invalidate() }
 ```
+
+The application lends its text measuring through the last argument, so Plasma needs no native access of its own.
 
 Call `render` with a key, a name for screen readers and a message. Pass each input to `handle`:
 
@@ -77,7 +81,7 @@ Run these separately under the shared Blood lock. Build with `scripts/native/bui
 
 | Theme | Idle frames | Idle wakes | Idle allocations | Active frames | CPU ms per move | Present ms per move | Active allocations |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Dark | 0 | 1 | 0 | 8 | 8.647 | 7.896 | 1,097 |
+| Dark | 0 | 1 | 0 | 8 | 8.734 | 7.941 | 1,097 |
 | Light | 0 | 1 | 0 | 8 | 8.572 | 7.788 | 1,097 |
 | High contrast | 0 | 1 | 0 | 8 | 9.199 | 8.273 | 1,097 |
 
@@ -87,13 +91,13 @@ Run these separately under the shared Blood lock. Build with `scripts/native/bui
 
 | Path | Median µs per update | Blood heap allocations in 3,600 updates |
 | --- | ---: | ---: |
-| Move the caret | 62.498 | 0 |
-| Extend by line | 60.855 | 0 |
-| Drag | 60.015 | 0 |
-| Resize and wrap | 63.701 | 0 |
+| Move the caret | 61.714 | 0 |
+| Extend by line | 62.077 | 0 |
+| Drag | 62.200 | 0 |
+| Resize and wrap | 64.117 | 0 |
 
-The plain gallery executable grew from 2,329,040 bytes at `37e57b9` to 2,361,808 bytes, one build each. That includes the example. CPU and memory of the plain gallery were not compared.
+The plain gallery executable grew from 2,329,040 bytes at `37e57b9` to 2,357,712 bytes, one build each. That includes the example. CPU and memory of the plain gallery were not compared.
 
 ## Compatibility
 
-The working tree passed `blood check`, both lints and all 372 gallery tests on Linux. The [working-tree consumer check](../scripts/test-overlay) passed all 67 Input Overlay tests and the private offline demo. The [bridge checks](../scripts/native/atspi/check) and the dark window checks for [labeled inputs](inputs.md), [channel form](number.md), [sign-in code](otp.md) and [password](password.md) also passed. Windows was not run. The consumer snapshot stayed unchanged.
+The working tree passed `blood check`, both lints and all 372 gallery tests on Linux. The [working-tree consumer check](../scripts/test-overlay) passed all 67 Input Overlay tests and the private offline demo. The [bridge checks](../scripts/native/atspi/check) and the dark window checks for [labeled inputs](inputs.md), [channel form](number.md), [sign-in code](otp.md) and [password](password.md) also passed. The [package check](../scripts/test-package) resolved Plasma from Git without native access. Windows was not run. The consumer snapshot stayed unchanged.

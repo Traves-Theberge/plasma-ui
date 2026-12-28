@@ -138,25 +138,26 @@ fn text_run_font(kind: TextKind, p: Palette) -> ui.Font {
 }
 
 /// Measure and wrap for a width in points. Call before every draw: it returns
-/// true after a change and does no work when nothing moved.
-pub fn SelectableText.fit(mut s: SelectableText, window: ui.Window, width: f32, p: Palette) -> bool
-    needs { ui.WindowHost } {
+/// true after a change and does no work when nothing moved. Pass the window's
+/// scale and its host_text().line, so this package needs no native access.
+pub fn SelectableText.fit(mut s: SelectableText, width: f32, ui_scale: f32, p: Palette,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) -> bool {
     if !(width >= 1.0) || !std.f32.is_finite(width) { return false }
     let t = p.tokens.type_scale
-    let next = TextFit { width,scale: window.ui_scale(),gap: p.metrics().stack,display: t.display,heading: t.heading,
+    let next = TextFit { width,scale: ui_scale,gap: p.metrics().stack,display: t.display,heading: t.heading,
         body: t.body,caption: t.caption }
     if s.fitted is .Some(old) {
         if old == next { return false }
         // A new width or gap only moves words that are already measured.
-        if (TextFit { width: old.width,gap: old.gap,..next }) != old { s.measure(window,p) }
-    } else { s.measure(window,p) }
+        if (TextFit { width: old.width,gap: old.gap,..next }) != old { s.measure(p,line) }
+    } else { s.measure(p,line) }
     s.fitted = .Some(next)
     s.wrap(width,next.gap)
     true
 }
 
-priv fn SelectableText.measure(mut s: SelectableText, window: ui.Window, p: Palette) needs { ui.WindowHost } {
-    let host = window.host_text()
+priv fn SelectableText.measure(mut s: SelectableText, p: Palette,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) {
     let bytes = std.bytes.of_str(s.text)
     s.tokens.clear()
     s.advance.clear()
@@ -164,7 +165,7 @@ priv fn SelectableText.measure(mut s: SelectableText, window: ui.Window, p: Pale
     for i in 0..s.paragraphs.len() {
         let para = s.paragraphs[i]
         let font = text_run_font(para.kind,p)
-        s.paragraphs[i].h = host.line(font,bytes,para.start.to_u32(),(para.end-para.start).to_u32()).h
+        s.paragraphs[i].h = line(font,bytes,para.start.to_u32(),(para.end-para.start).to_u32()).h
         let at = para.start
         while at < para.end {
             let space = bytes[at] == 32 || bytes[at] == 9
@@ -172,10 +173,10 @@ priv fn SelectableText.measure(mut s: SelectableText, window: ui.Window, p: Pale
             while end < para.end && (bytes[end] == 32 || bytes[end] == 9) == space { end += 1 }
             let step = ui.next_utf8_cluster(bytes.view_of(),at,end)
             while step < end {
-                s.advance[step] = host.line(font,bytes,at.to_u32(),(step-at).to_u32()).w
+                s.advance[step] = line(font,bytes,at.to_u32(),(step-at).to_u32()).w
                 step = ui.next_utf8_cluster(bytes.view_of(),step,end)
             }
-            s.tokens.push(TextToken { start: at,end,space,w: host.line(font,bytes,at.to_u32(),(end-at).to_u32()).w })
+            s.tokens.push(TextToken { start: at,end,space,w: line(font,bytes,at.to_u32(),(end-at).to_u32()).w })
             at = end
         }
     }
