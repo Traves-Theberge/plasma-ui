@@ -148,6 +148,15 @@ priv fn MenuState.shows(s: MenuState, entries: [MenuEntry], i: u64) -> bool {
     entries[i].depth == 0 || s.path[entries[i].depth-1] == parent_entry(entries,i)
 }
 
+// True when the focused entry or an open submenu's entry is past the end.
+priv fn MenuState.outlives(s: MenuState, entries: [MenuEntry]) -> bool {
+    if s.cursor >= entries.len() { return true }
+    for level in 1..s.levels {
+        if s.path[level-1] >= entries.len() { return true }
+    }
+    false
+}
+
 priv fn Menu.level_key(m: Menu, level: u64) -> str {
     if level == 0 { m.key.clone() } else { "${m.key}-${level}" }
 }
@@ -359,6 +368,14 @@ priv fn toward(x0: f32, y0: f32, x: f32, y: f32, r: ui.Rect) -> bool {
 pub fn Menu.settle<Msg>(m: Menu, mut s: MenuState, root: RootView, mut scene: ui.Scene<Msg>,
     entries: [MenuEntry]) -> Option<MenuEvent> {
     let .Some(layer) = m.live(s,root) else { return .None }
+    if s.outlives(entries) {
+        // Entries went away while the menu was open. Focus the first one left.
+        s.levels = 1
+        s.waiting = NO_ENTRY
+        s.cursor = walk(entries,NO_ENTRY,NO_ENTRY,true)
+        if s.cursor == NO_ENTRY { return .Some(.Dismiss(layer.request(.Close))) }
+        s.due = true
+    }
     let changed = false
     for level in 0..s.levels {
         if level == 0 && s.fixed { continue }
@@ -516,6 +533,8 @@ pub fn Menu.render<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootVi
         let anchor = s.anchors[level]
         if anchor.w <= 0.0 || anchor.h <= 0.0 { break }
         let opener = s.opener(level)
+        // The application removed the entry that opened this level. Settle repairs the state.
+        if opener != NO_ENTRY && opener >= entries.len() { break }
         let shape = m.shape(mut v,entries,opener,p)
         if shape.count == 0 { break }
         // The first row of a submenu lines up with the entry that opened it.

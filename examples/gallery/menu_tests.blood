@@ -321,3 +321,69 @@ test "events from a closed menu do nothing" {
     }
     assert m.item_id(entries.view_of(),9) == ui.Id.none()
 }
+
+// The submenu's opener is the second entry. Once `locked` is set only the first remains.
+priv fn shrinking_entries(s: gallery.State) -> Vec<plasma.MenuEntry> {
+    let entries: Vec<plasma.MenuEntry> = [plasma.MenuEntry { label: "Rename" }]
+    if !s.locked {
+        entries.push(plasma.MenuEntry { label: "Move",kind: .Submenu })
+        entries.push(plasma.MenuEntry { label: "Archive",depth: 1 })
+    }
+    move entries
+}
+
+priv fn shrinking_view(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let entries = shrinking_entries(s)
+    let m = mirrored_menu()
+    s.root.render(mut v,"shell",s.preferences(),s.system) { mut v,move p,move plane =>
+        if plane is .Content {
+            v.stack("page",ui.Box { h: .Fill }) { mut v =>
+                v.row("bar",ui.Box { pad: ui.Insets.all(40.0) }) { mut v =>
+                    m.trigger(mut v,s.menus.state,s.root,"open","Open",plasma.ButtonSpec {},p,{ ev => .Menus(.Send(0,0,ev)) })
+                }
+                let _ = m.render(mut v,s.menus.state,s.root,entries.view_of(),p,plasma.Labels {},{ ev => .Menus(.Send(0,0,ev)) })
+            }
+        }
+    }
+}
+
+priv fn shrinking_on(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .Menus(.Send(_,_,ev)) {
+        let entries = shrinking_entries(s)
+        let _ = mirrored_menu().handle(mut s.menus.state,mut s.root,mut cmds,entries.view_of(),ev,
+            [plasma.FocusTarget { id: ui.key("shell").child("page").child("bar").child("open") }],false,{ ev => .Menus(.Send(0,0,ev)) })
+    }
+    move cmds
+}
+
+priv fn shrinking_step(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State) {
+    let sh = ui.FakeShell {}
+    for _pass in 0..4u64 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},shrinking_view)
+        let entries = shrinking_entries(s)
+        if mirrored_menu().settle(mut s.menus.state,s.root,mut w,entries.view_of()) is .Some(ev) {
+            ui.dispatch_with(mut w,mut s,.Menus(.Send(0,0,ev)),shrinking_view,shrinking_on)
+        }
+    }
+}
+
+test "entries removed under an open submenu leave a usable menu" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(600.0,400.0)
+    let m = mirrored_menu()
+    let opener = ui.key("shell").child("page").child("bar").child("open")
+    shrinking_step(mut w,mut s)
+    w.input_with(mut s,.Focus(opener),shrinking_view,shrinking_on)
+    let keys: Vec<ui.KeyIn> = [.Down,.Down,.Right]
+    for key in keys {
+        w.input_with(mut s,.Key { key },shrinking_view,shrinking_on)
+        shrinking_step(mut w,mut s)
+    }
+    assert s.menus.state.current() == .Some(2) && w.rect_of(m.panel(1)) is .Some(_)
+    s.locked = true
+    w.invalidate()
+    shrinking_step(mut w,mut s)
+    assert w.rect_of(m.panel(1)) is .None
+    let entries = shrinking_entries(s)
+    assert if m.is_open(s.menus.state,s.root) { w.focused() == m.item_id(entries.view_of(),0) } else { w.focused() == opener }
+}
