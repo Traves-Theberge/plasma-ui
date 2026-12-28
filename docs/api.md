@@ -7,7 +7,7 @@ This guide targets [Plasma 0.2.0 on Blood 0.0.24](consumer.md#verified-git-depen
 | Appearance | [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [layout](../plasma/layout.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood) |
 | Content and inputs | [activity](../plasma/activity.blood), [drag](../plasma/drag.blood), [forms](../plasma/forms.blood), [level](../plasma/level.blood), [localization](../plasma/localization.blood), [selection](../plasma/selection.blood), [slider](../plasma/slider.blood), [toggle](../plasma/toggle.blood) |
 | Focus and host | [announcements](../plasma/announcements.blood), [focus](../plasma/focus.blood), [keyboard](../plasma/keyboard.blood), [root](../plasma/root.blood), [schedule](../plasma/schedule.blood), [scopes](../plasma/scopes.blood), [slot](../plasma/slot.blood) |
-| Layers | [alert](../plasma/alert.blood), [dialog](../plasma/dialog.blood), [layer](../plasma/layer.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [stack](../plasma/stack.blood) |
+| Layers | [alert](../plasma/alert.blood), [dialog](../plasma/dialog.blood), [layer](../plasma/layer.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [shortcut sheet](../plasma/shortcut_sheet.blood), [stack](../plasma/stack.blood) |
 
 The package has no entry point, declares `caps: []` and exports no native callbacks.
 
@@ -256,6 +256,8 @@ The Linux bridge exposes the title as the dialog name and the optional explanato
 
 ## Dialog
 
+`Dialog.body_padding` sets the scrollable content insets and defaults to three logical points on every edge. `Dialog.with_intro` accepts a callback before the body for controls that stay below the title as the content scrolls.
+
 Search for **Dialog** in the gallery and open **Focus trap → Open shortcuts**. Try **Navigation** for a short dialog. In **Workspace**, Shift+Tab from Close reaches the last action. Page Down or the wheel scrolls the list under the fixed header. Workspace ignores an outside click. Escape or Close returns to the group list.
 
 Use [Dialog](../plasma/dialog.blood) inside the current window's Layer plane. Keep the trigger in the base scene. Enter with `RootView.enter`, the [portal](#portal) destination as the entry key, and a snapshot of the live parent and child focus orders. Put `plasma.focus_close_id(entry.key)` first for a safe fallback. Set `entry.initial` to choose another enabled action.
@@ -283,6 +285,30 @@ See the [working gallery](../examples/gallery/focus.blood), [checks](dialog.md) 
 Use `Dialog.with_footer` with the same arguments as `Dialog.render`, followed by a second view callback for the footer. The header and footer stay visible as the body scrolls. Keep the footer short enough to leave room for content at the smallest supported height. The gallery shows a shortcut count and pin status in **Focus trap → Open shortcuts → Workspace**.
 
 Put one action in the footer or group several in a nested row. Append their full IDs to the dialog focus order. Below 200 logical points of panel height the description scrolls with the body to reserve one control height for the viewport. For a button keyed `apply`, use `plasma.dialog_footer(owner.id()).child("apply")`. Moving focus into the footer preserves the body's scroll position. Close returns the viewport to the top. The [tests](../examples/gallery/dialog_tests.blood) cover a fixed summary and a focusable footer action.
+
+## Shortcut sheet
+
+Open **Focus trap → Search shortcuts** in the gallery. Type `workspace` for a group, `close` for a command or `Control W` for the spoken form of a key combination. Page Down and Page Up scroll through the list. Tab cycles between the filter and Close. Escape returns to the button.
+
+[ShortcutSheet](../plasma/shortcut_sheet.blood) displays a reference. Use [keyboard navigation](keyboard.md) to handle the shortcuts themselves. Keep each group's entries together in display order. An empty group omits its heading. Supply the visible keys in platform order and set `spoken` when symbols or abbreviations need explaining.
+
+```blood
+let sheet = plasma.ShortcutSheet {}
+let rows = [
+    plasma.ShortcutEntry { group: "Files", command: "Open", keys: "Ctrl+O", spoken: "Control O" },
+    plasma.ShortcutEntry { group: "Files", command: "Save", keys: "Ctrl+S", spoken: "Control S" }
+]
+let _ = sheet.dialog.with_intro(mut v,root,portal,"reference",p,words,
+    { request => .Dismiss(request) },{ mut v =>
+    sheet.search(mut v,p,query,{ move text => .Filter(move text) })
+}) { mut v =>
+    plasma.shortcut_rows(mut v,p,rows,query,words.empty)
+}
+```
+
+Follow the [Dialog](#dialog) entry and dismissal steps. The sheet sets `Dialog.body_padding` to align its rows with the title. Route Page Up and Page Down through `plasma.dialog_page`. Use `plasma.shortcut_filter_id(owner.id())` for initial focus. Include that field and `plasma.focus_close_id(owner.id())` in the focus order. Store the query in the host, ignore edits from a dismissed scope and clear it on close. Filtering ignores case and surrounding spaces. An empty query shows all entries.
+
+Localize `sheet.dialog.title`, `sheet.filter`, the entries and the [Labels](../plasma/localization.blood) values for Close and no matches. See the [gallery host](../examples/gallery/focus.blood) and [interaction tests](../examples/gallery/shortcut_sheet_tests.blood).
 
 ## Alert Dialog
 
