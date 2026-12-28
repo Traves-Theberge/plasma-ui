@@ -130,7 +130,7 @@ Finish action, selection and content primitives so later composites share disabl
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Button | G B S | HAVE | [Sizes, named icons, disabled loading state and keyboard focus variants](button.md) · [Gallery evidence](actions.md) |
+| Button | G B S | HAVE | [Sizes, named icons, disabled loading state and keyboard focus variants](button.md) · [Quiet styling](../examples/gallery/quiet_tests.blood) · [Gallery evidence](actions.md) |
 | Button Group | S | HAVE | [Joined actions, direction, both axes and one remembered Tab stop](button-group.md) · [Gallery evidence](actions.md) |
 | Toggle | G B S R | HAVE | [Controlled Mute](slider.md#mute-toggle) covers both states, stable names, keyboard, pointer, contrast and disabled behavior. The [Linux bridge](toggle.md) exposes pressed state on activation and refocus. See [captures](screenshots/README.md#toggle) and [cost](toggle.md#cost). |
 | Toggle Group | B S R | HAVE | [Required, optional and multiple selection with pressed state and roving focus](toggle-group.md) · [Gallery evidence](actions.md) |
@@ -225,7 +225,7 @@ Make field behavior reliable with native input and validation before adding more
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys and disabled states. The [Linux reader](slider.md#linux-slider-reader) exposes the range and formatted value. A two-thumb interval and assistive value setting remain open. |
+| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys, disabled states and [grip and rail styles](api.md#controlled-slider). The [Linux reader](slider.md#linux-slider-reader) exposes the range and formatted value. A two-thumb interval and assistive value setting remain open. |
 | Rating | G | MISSING | Provide clearable rating, read-only mode and keyboard movement. |
 | Color Picker | G B | MISSING | Offer channel entry, swatches, contrast and alpha handling. |
 
