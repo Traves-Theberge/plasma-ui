@@ -178,6 +178,19 @@ When the parent already knows its next layout, call `policy.place(anchor,viewpor
 - `Placed.edge` reports the resolved logical side. `flipped` means the preferred side lacked room and the opposite had more. `shifted` means the cross-axis origin needed correction. `shrunk` means the caller must reflow, scroll or decline the smaller offer.
 - Geometry is independent of open state and focus. The gallery delegates both to [Popup](#popup). See [interaction and performance evidence](placement.md).
 
+### Absolute placement
+
+When the caller already has a rectangle, `policy.absolute(request,viewport)` fits it inside the inset viewport. The [gallery](../examples/gallery/placement.blood) uses this to keep the movable button inside the board, then places a popup relative to that button.
+
+```blood
+let requested = ui.Rect.new(if demo.right { width-84.0 } else { 0.0 },
+    if demo.bottom { board.h-m.control } else { 0.0 },84.0,m.control)
+let .Some(origin) = spec.absolute(requested,board) else { return }
+let anchor = origin.rect
+```
+
+Coordinates are physical left and top offsets in logical points. Fractional positions survive. Only the insets apply. Direction, alignment, gap and scale do not change the rectangle. The result keeps the policy edge as metadata and never flips. Check `shifted` for a changed origin and `shrunk` for smaller dimensions. Invalid rectangles or an exhausted viewport return `.None`. Use one coordinate space for both arguments. The caller chooses whether to reflow or reject a smaller offer.
+
 ## Popup
 
 Open **Focus trap → Placement → Anchor**. The [interactive example](../examples/gallery/placement.blood) uses one [Popup](../plasma/popup.blood) in the board's own coordinate space. Choose the window stack as the host to put the same control outside a scrolling container.
