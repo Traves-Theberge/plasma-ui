@@ -1,0 +1,206 @@
+namespace gallery.tests
+
+priv struct ImeFixture {
+    notes: plasma.Textarea
+    title: ui.TextField = ui.TextField { value: "Studio" }
+    size: plasma.TextareaRows = plasma.TextareaRows { rows: 3 }
+}
+
+priv fn draw_ime(s: ImeFixture, mut v: ui.View<u64>) {
+    v.col("form",ui.Box { w: .Fill }) { mut v =>
+        plasma.input(mut v,"title","Title",s.title,plasma.InputSpec {},plasma.Palette {},{ move _change => 1u64 })
+        plasma.textarea(mut v,"notes","Notes",s.notes,s.size,plasma.Palette {})
+    }
+}
+
+priv fn ime_on(mut _s: ImeFixture, move _msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> { move cmds }
+
+fn ime_notes() -> ui.Id { ui.key("form").child("notes") }
+
+// Eight points for every character and sixteen for every line.
+fn ime_line(font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
+    let w = 0.0f32
+    for i in at.to_u64()..(at+len).to_u64() { if bytes[i]&192u8 != 128u8 { w += 8.0 } }
+    ui.engine.GlyphMetrics { w,h: 16.0,base: 12.0 }
+}
+
+priv fn ime_step(mut s: ImeFixture, mut w: ui.Scene<u64>, mut sh: ui.FakeShell) {
+    // A second step lets a cancelled composition or a new scroll offset settle.
+    for _ in 0u64..2 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_ime)
+        let _ = s.notes.settle(mut w,ime_notes(),1.0,plasma.Palette {},ime_line)
+    }
+}
+
+priv fn ime_open(text: str) -> Option<(ImeFixture,ui.Scene<u64>,ui.FakeShell)> {
+    let .Some(notes) = plasma.Textarea.new(ui.key("draft"),text.clone()) else { return .None }
+    let s = ImeFixture { notes: move notes }
+    let w = ui.Scene.new<u64>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    ime_step(mut s,mut w,mut sh)
+    w.input_with(mut s,.Focus(ime_notes()),draw_ime,ime_on)
+    ime_step(mut s,mut w,mut sh)
+    .Some((move s,move w,move sh))
+}
+
+fn ime_marks(w: ui.Scene<u64>) -> u64 { w.slab.shown.field_paints.len() }
+
+test "a multi-line field composes, replaces and commits once" {
+    let .Some((s,w,sh)) = move ime_open("One\nTwo") else { assert false; return }
+    let id = ime_notes()
+    assert w.focused() == id
+    assert w.slab.shown.ime_cursor.active == 1u32 && ime_marks(w) == 1
+    let start = w.slab.shown.ime_cursor
+    assert s.notes.input(mut w,id,.Key { key: .End })
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.input(mut w,id,.Preedit { text: "に",cursor_start: 3,cursor_end: 3 })
+    assert s.notes.input(mut w,id,.Preedit { text: "にほん",cursor_start: 9,cursor_end: 9 })
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.composing() && s.notes.value() == "One\nTwo"
+    assert editor_bytes(w,id,"Oneにほん\nTwo")
+    // An underline and a caret three characters along.
+    assert ime_marks(w) == 2
+    assert w.slab.shown.ime_cursor.x > start.x
+    // Selecting a clause highlights it instead of drawing the caret.
+    assert s.notes.input(mut w,id,.Preedit { text: "日本",cursor_start: 0,cursor_end: 3 })
+    ime_step(mut s,mut w,mut sh)
+    assert ime_marks(w) == 2
+    assert s.notes.input(mut w,id,.Commit { text: "日本",composed: true })
+    ime_step(mut s,mut w,mut sh)
+    assert !s.notes.composing() && s.notes.value().contains("日本") && ime_marks(w) == 1
+    assert editor_bytes(w,id,s.notes.value())
+}
+
+test "composing over a selection restores it on cancel" {
+    let .Some((s,w,sh)) = move ime_open("One\nTwo") else { assert false; return }
+    let id = ime_notes()
+    let all = ui.Mods { ctrl: true }
+    assert s.notes.input(mut w,id,.Key { key: .Char { ch: 97 },mods: all })
+    ime_step(mut s,mut w,mut sh)
+    let selected = ime_marks(w)
+    assert selected == 3
+    assert s.notes.input(mut w,id,.Preedit { text: "한",cursor_start: 3,cursor_end: 3 })
+    ime_step(mut s,mut w,mut sh)
+    assert editor_bytes(w,id,"한") && s.notes.value() == "One\nTwo"
+    // The input method owns these keys, so a stray one must not edit.
+    assert s.notes.input(mut w,id,.Key { key: .Backspace })
+    assert s.notes.input(mut w,id,.Key { key: .Char { ch: 65 } })
+    assert !s.notes.input(mut w,id,.Key { key: .Tab })
+    assert editor_bytes(w,id,"한")
+    assert s.notes.input(mut w,id,.Preedit { text: "" })
+    ime_step(mut s,mut w,mut sh)
+    assert !s.notes.composing() && editor_bytes(w,id,"One\nTwo") && ime_marks(w) == selected
+    assert s.notes.input(mut w,id,.Preedit { text: "한",cursor_start: 3,cursor_end: 3 })
+    assert s.notes.input(mut w,id,.Key { key: .Escape })
+    assert !s.notes.composing()
+    assert s.notes.input(mut w,id,.Commit { text: "하나" })
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.value() == "하나" && editor_bytes(w,id,"하나")
+}
+
+test "a composed accent joins and leaves the letter before it" {
+    let .Some((s,w,sh)) = move ime_open("") else { assert false; return }
+    let id = ime_notes()
+    assert s.notes.input(mut w,id,.Commit { text: "one\r\ncafe" })
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.input(mut w,id,.Preedit { text: "\u{301}",cursor_start: 2,cursor_end: 2 })
+    ime_step(mut s,mut w,mut sh)
+    assert editor_bytes(w,id,"one\r\ncafe\u{301}")
+    assert s.notes.input(mut w,id,.Preedit { text: "" })
+    ime_step(mut s,mut w,mut sh)
+    assert editor_bytes(w,id,"one\r\ncafe") && s.notes.value() == "one\r\ncafe"
+    assert s.notes.input(mut w,id,.Preedit { text: "\u{301}",cursor_start: 2,cursor_end: 2 })
+    assert s.notes.input(mut w,id,.Commit { text: "\u{301}" })
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.value() == "one\r\ncafe\u{301}" && editor_bytes(w,id,s.notes.value())
+}
+
+test "moving focus cancels a composition and resets the input method" {
+    let .Some((s,w,sh)) = move ime_open("One") else { assert false; return }
+    let id = ime_notes()
+    assert s.notes.input(mut w,id,.Preedit { text: "ni",cursor_start: 2,cursor_end: 2 })
+    ime_step(mut s,mut w,mut sh)
+    let title = ui.key("form").child("title")
+    // Tab gives the next field Blood's own caret.
+    assert !s.notes.input(mut w,id,.Key { key: .Tab })
+    w.input_with(mut s,.Key { key: .Tab,mods: ui.Mods { shift: true } },draw_ime,ime_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_ime)
+    assert s.notes.settle(mut w,id,1.0,plasma.Palette {},ime_line)
+    assert w.focused() == title && w.slab.shown.cancel_ime
+    assert !s.notes.composing() && s.notes.value() == "One"
+    ime_step(mut s,mut w,mut sh)
+    assert editor_bytes(w,id,"One") && !w.slab.shown.cancel_ime
+    // Cancelling must not take that caret.
+    assert w.eph.caret is .Some(c) && c.field == title
+    assert w.slab.shown.ime_cursor.active == 1u32
+    assert !plasma.direct_input(mut w,id)
+    assert w.slab.shown.ime_cursor.active == 1u32
+    assert plasma.direct_input(mut w,title)
+    assert w.slab.shown.ime_cursor.active == 0u32
+}
+
+test "the caret stays in view as notes grow past the box" {
+    let .Some((s,w,sh)) = move ime_open("") else { assert false; return }
+    let id = ime_notes()
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    for _ in 0u64..12 { assert s.notes.input(mut w,id,.Commit { text: "words that wrap over the edge " }) }
+    ime_step(mut s,mut w,mut sh)
+    let c = w.slab.shown.ime_cursor
+    assert c.y >= r.y && c.y+c.h <= r.y+r.h+0.5
+    assert w.slab.v.fields[w.slab.v.fields.len()-1].scroll_y > 0.0
+    let marks = w.slab.shown.field_paints[0].mark.at
+    assert marks.y+marks.h <= r.h
+    assert s.notes.input(mut w,id,.Key { key: .Home })
+    ime_step(mut s,mut w,mut sh)
+    assert w.slab.v.fields[w.slab.v.fields.len()-1].scroll_y == 0.0
+    // A long run with no spaces breaks between characters.
+    for _ in 0u64..60 { assert s.notes.input(mut w,id,.Commit { text: "漢字" }) }
+    ime_step(mut s,mut w,mut sh)
+    let far = w.slab.shown.ime_cursor
+    assert far.y >= r.y && far.y+far.h <= r.y+r.h+0.5 && far.x <= r.x+r.w
+}
+
+test "full-width digits work in codes and amounts" {
+    let .Some(code) = move plasma.InputOtp.new(plasma.OtpSpec { group: 3 }) else { assert false; return }
+    assert code.change(ui.FieldChange { operation: .Paste,selection: ui.FieldSelection {},text: "１２３－４５６" }) == .Completed
+    assert code.code() == "123456"
+    let spec = plasma.NumberSpec { minimum: -600,maximum: 120,places: 1 }
+    assert spec.parse("－１２．５") is .Valid(a) && a == -125
+    assert spec.parse("ー３。５") is .Valid(b) && b == -35
+    assert spec.parse("１２ａ") is .Invalid
+    assert (plasma.NumberSpec { places: 1,comma: true }).parse("３、５") is .Valid(d) && d == 35
+    let .Some(gain) = move plasma.NumberInput.new(spec,0) else { assert false; return }
+    gain.set_draft("－１．５")
+    assert gain.decimal_comma(true) && gain.text() == "－１,５"
+    assert gain.action(.Commit) && gain.value() == -15 && gain.text() == "-1,5"
+}
+
+priv enum TitleMsg { Title(ui.FieldChange) }
+priv struct TitleFixture { title: ui.TextField = ui.TextField { value: "Studio" } }
+priv fn draw_title(s: TitleFixture, mut v: ui.View<TitleMsg>) {
+    plasma.input(mut v,"title","Title",s.title,plasma.InputSpec {},plasma.Palette {},{ move c => TitleMsg.Title(move c) })
+}
+priv fn on_title(mut s: TitleFixture, move msg: TitleMsg, move cmds: ui.Cmds<TitleMsg>) -> ui.Cmds<TitleMsg> {
+    match move msg { .Title(change) => { let _ = s.title.apply_change(change) } }
+    move cmds
+}
+
+test "a single-line field undoes a composition as one edit" {
+    let s = TitleFixture {}
+    let w = ui.Scene.new<TitleMsg>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_title)
+    w.input_with(mut s,.Key { key: .Tab },draw_title,on_title)
+    w.input_with(mut s,.Key { key: .End },draw_title,on_title)
+    for text in ["に","にほ","にほん"] {
+        let end = text.len.to_u32()
+        w.input_with(mut s,.Preedit { text: text.clone(),cursor_start: end,cursor_end: end },draw_title,on_title)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_title)
+        assert s.title.value == "Studio"
+    }
+    w.input_with(mut s,.Commit { text: "日本",composed: true },draw_title,on_title)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_title)
+    assert s.title.value == "Studio日本"
+    w.input_with(mut s,.Key { key: .Char { ch: 122 },mods: ui.Mods { cmd: true } },draw_title,on_title)
+    assert s.title.value == "Studio"
+}

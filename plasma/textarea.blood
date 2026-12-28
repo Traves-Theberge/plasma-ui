@@ -6,7 +6,32 @@ pub struct Textarea {
     priv committed: str
     priv document: ui.SharedDocument
     priv pane: ui.authority.Owner
+    // Unfinished input-method text. The document shows it, value() does not.
+    priv compose: Option<Composing> = .None
+    priv composed: str = ""
+    priv scroll: f32 = 0.0
+    // Lines wrapped so far. Text from tail on has not been needed yet.
+    priv lines: Vec<AreaLine> = Vec.new<AreaLine>()
+    priv bytes: Vec<u8> = Vec.new<u8>()
+    priv fitted: Option<AreaFit> = .None
+    priv tail: u64 = 0
+    priv done: bool = false
+    priv dirty: u64 = 0
+    // Reused so a redraw allocates nothing.
+    priv marks: Vec<ui.engine.PaintAt> = Vec.new<ui.engine.PaintAt>()
 }
+
+/// start and end bound the replaced selection in the committed text. from and
+/// to are the input method's caret or clause within the composed text.
+@derive(Copy)
+priv struct Composing { start: u64, end: u64, anchor: u64, caret: u64, from: u64, to: u64 }
+
+/// next is where the following line starts, after the space or line break.
+@derive(Copy)
+priv struct AreaLine { start: u64, end: u64, next: u64 }
+
+@derive(Copy, Eq)
+priv struct AreaFit { rev: u64, width: f32, size: f32, scale: f32, single: bool }
 
 pub fn Textarea.new(id: ui.Id, move text: str, window: u64 = 1) -> Option<Textarea> {
     let document = ui.SharedDocument.new(id,text.clone(),ui.doc.HistoryLimit {},1)?
@@ -18,7 +43,11 @@ pub fn Textarea.new(id: ui.Id, move text: str, window: u64 = 1) -> Option<Textar
 /// using the exact byte span returned by an accepted document splice.
 pub fn Textarea.value(state: Textarea) -> view str from { state } { state.committed }
 
+/// Whether an input method has unfinished text here.
+pub fn Textarea.composing(state: Textarea) -> bool { state.compose is .Some(_) }
+
 priv fn Textarea.reflect(mut state: Textarea, delta: ui.doc.EditDelta, inserted: str) {
+    state.dirty = std.num.min<u64>(state.dirty,delta.at)
     let end = delta.at+delta.deleted_len
     if delta.at == state.committed.len {
         state.committed.push(inserted)
@@ -36,6 +65,8 @@ priv fn Textarea.move_to<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, fie
     rev: u64, anchor: u64, caret: u64, scroll: f32) {
     let pos = ui.doc.Selection { anchor,caret }
     if !state.document.position(state.pane,rev,pos,scroll) { return }
+    // The scene has one caret. Leave it with the field that has focus.
+    if scene.focused() != field { return }
     if anchor == caret { let _ = scene.eph.caret_to(field,caret.to_u32()) }
     else { let _ = scene.eph.select(field,anchor.to_u32(),caret.to_u32()) }
     scene.invalidate()
@@ -91,6 +122,11 @@ pub fn textarea<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Textarea,
     let h: ui.Sizing = if size.auto_grow { .Hug } else { .Fixed(height) }
     v.editor_in_styled(key,label,.Fill,h,style,state.document,state.pane)
     if v.decl.len() == node+1 { editor_state(mut v,ui.Id.none(),false,false,true) }
+    // editor_in_styled drops the pane's own scroll offset in 0.0.25.
+    let fields = v.fields.len()
+    if v.decl.len() == node+1 && fields > 0 && v.fields[fields-1].node.to_u64() == node {
+        v.fields[fields-1].scroll_y = state.scroll
+    }
     if size.auto_grow && v.decl.len() == node+1 {
         v.decl.min_h[node] = height
         v.decl.max_h[node] = textarea_height(p,high)
@@ -121,7 +157,7 @@ priv fn textarea_insert(input: ui.Input) -> Option<str> {
 /// Call before ordinary input routing after modal filtering. Consume true,
 /// including boundary deletes. Scene.edit_document schedules the redraw.
 /// Each event uses the live pane revision so a poll batch can contain several
-/// keystrokes. Pointer selection, preedit and caret scrolling need host support.
+/// keystrokes. Pointer selection needs host support.
 pub fn Textarea.input<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, input: ui.Input) -> bool {
     if scene.focused() != field || scene.field_route(field) is .None { return false }
     for hidden in scene.routing.displayed.occluded { if hidden == field { return false } }
@@ -134,6 +170,28 @@ pub fn Textarea.input<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field:
     let .Some(right) = state.document.lifetimes.right(state.pane.key) else { return false }
     if !right.enabled { return false }
     let .Some(session) = state.document.session(state.pane) else { return false }
+    if input is .Preedit { text,cursor_start,cursor_end } {
+        return state.preedit(mut scene,field,text,cursor_start.to_u64(),cursor_end.to_u64())
+    }
+    if state.compose is .Some(now) {
+        match input {
+            .Commit { text,.. } => {
+                if text.len == 0 { return state.cancel(mut scene,field) }
+                if !state.show(mut scene,field,now,text) { return true }
+                state.committed = state.display(now)
+                state.compose = .None
+                state.composed = ""
+                let end = ui.doc.boundary(state.committed,now.start+text.len,.After)
+                state.caret_to(mut scene,field,end,end)
+            }
+            .Key { key: .Escape,.. } => { let _ = state.cancel(mut scene,field) }
+            // Tab still moves focus, which cancels. Other keys must not edit around the text.
+            .Key { key: .Tab,.. } => return false
+            .Key { .. } => ()
+            _ => return false
+        }
+        return true
+    }
     if input is .Key { key,mods } && textarea_nav(state.committed,session.selection,key,mods) is .Some(pos) {
         state.move_to(mut scene,field,session.rev,pos.anchor,pos.caret,session.scroll_y)
         return true
@@ -154,4 +212,281 @@ pub fn Textarea.input<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field:
         state.move_to(mut scene,field,delta.rev,end,end,session.scroll_y)
     }
     true
+}
+
+priv fn Textarea.caret_to<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, anchor: u64, caret: u64) {
+    let .Some(session) = state.document.session(state.pane) else { return }
+    state.move_to(mut scene,field,session.rev,anchor,caret,session.scroll_y)
+}
+
+// The text the document holds during a composition.
+priv fn Textarea.display(state: Textarea, now: Composing) -> str {
+    let out = ""
+    std.text.reserve(mut out,state.committed.len+state.composed.len)
+    out.push(state.committed[0..now.start])
+    out.push(state.composed)
+    out.push(state.committed[now.end..state.committed.len])
+    out
+}
+
+// Swap in new composed text. Document.replace widens each end to a whole
+// character, so replace whole paragraphs: a composed accent can then join the
+// letter before it and leave again without taking the letter along.
+priv fn Textarea.show<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, now: Composing, text: str) -> bool {
+    let live = if state.compose is .Some(_) { state.composed.len } else { now.end-now.start }
+    if state.compose is .Some(_) && state.composed == text { return true }
+    let a = now.start
+    while a > 0 && state.committed.byte(a-1) != 10u8 { a -= 1 }
+    let b = now.end
+    while b < state.committed.len && state.committed.byte(b) != 10u8 && state.committed.byte(b) != 13u8 { b += 1 }
+    let next = ""
+    next.push(state.committed[a..now.start])
+    next.push(text)
+    next.push(state.committed[now.end..b])
+    let .Some(session) = state.document.session(state.pane) else { return false }
+    let selection = ui.doc.Selection { anchor: a,caret: b-(now.end-now.start)+live }
+    let edit = ui.doc.Edit.Replace { selection,text: move next }
+    if !(scene.edit_document(mut state.document,field,session.rev,edit) is .Some(_)) { return false }
+    state.composed = text.clone()
+    state.dirty = std.num.min<u64>(state.dirty,a)
+    true
+}
+
+priv fn Textarea.preedit<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, text: str, from: u64, to: u64) -> bool {
+    if text.len == 0 { return state.cancel(mut scene,field) }
+    let now = if state.compose is .Some(old) { old } else {
+        let .Some(session) = state.document.session(state.pane) else { return false }
+        let s = session.selection
+        Composing { start: std.num.min<u64>(s.anchor,s.caret),end: std.num.max<u64>(s.anchor,s.caret),
+            anchor: s.anchor,caret: s.caret,from: 0,to: 0 }
+    }
+    if !state.show(mut scene,field,now,text) { return true }
+    now.from = ui.doc.boundary(text,std.num.min<u64>(std.num.min<u64>(from,to),text.len),.Before)
+    now.to = ui.doc.boundary(text,std.num.min<u64>(std.num.max<u64>(from,to),text.len),.Before)
+    state.compose = .Some(now)
+    state.caret_to(mut scene,field,now.start+now.to,now.start+now.to)
+    true
+}
+
+// Drop the composed text and bring back what it replaced.
+priv fn Textarea.cancel<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id) -> bool {
+    let .Some(now) = state.compose else { return false }
+    let old = state.committed[now.start..now.end].clone()
+    if !state.show(mut scene,field,now,old) { return false }
+    state.compose = .None
+    state.composed = ""
+    state.caret_to(mut scene,field,now.anchor,now.caret)
+    true
+}
+
+/// Call between scene.step_host_with_deferred and window.encode. Blood 0.0.25
+/// draws no caret, selection or composed text in a multi-line editor and leaves
+/// the input method off there. This adds them to the frame, keeps the caret in
+/// view and cancels a composition when focus leaves. Pass the window's scale
+/// and its host_text().line, so this package needs no native access. Returns
+/// whether the frame changed: encode it even if the step was idle.
+pub fn Textarea.settle<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, ui_scale: f32, p: Palette,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) -> bool {
+    if scene.focused() != field {
+        if !state.cancel(mut scene,field) { return false }
+        scene.slab.shown.cancel_ime = true
+        return true
+    }
+    let .Some(node) = scene.slab.v.decl.find(field) else { return false }
+    let .Some(at) = scene.rect_of(field) else { return false }
+    let .Some(session) = state.document.session(state.pane) else { return false }
+    let i = node.to_u64()
+    let box = ui.engine.editor_text_rect(at,scene.slab.shown.style[i].pad)
+    if !(box.w >= 1.0 && box.h >= 1.0) { return false }
+    let font = scene.slab.v.decl.font[i]
+    // Blood wraps only in a box taller than this. A shorter one gets one centred line.
+    let single = !ui.engine.text_run_is_wrapped(0u8,font.effective_pt(),box.h)
+    state.refit(AreaFit { rev: session.rev,width: box.w,size: font.effective_pt(),scale: ui_scale,single })
+    let h = line(font,state.bytes,0u32,0u32).h
+    if !(h > 1.0) { return false }
+    let (lo,hi) = if state.compose is .Some(now) { (now.start+now.from,now.start+now.to) }
+        else { (std.num.min<u64>(session.selection.anchor,session.selection.caret),
+            std.num.max<u64>(session.selection.anchor,session.selection.caret)) }
+    let head = if state.compose is .Some(_) { hi } else { session.selection.caret }
+    let caret = state.wrap_to(head,box.w,font,line)
+    // One more screen covers the lines below the caret and the scroll limit.
+    let rows = (box.h/h).to_u64()+1
+    while !state.done && state.lines.len() < caret+rows+1 { state.wrap_line(box.w,font,line) }
+    let top = caret.to_f32()*h
+    let scroll = state.scroll
+    if single { scroll = 0.0 } else {
+        if top+h > scroll+box.h { scroll = top+h-box.h }
+        if top < scroll { scroll = top }
+        if state.done { scroll = std.num.min<f32>(scroll,std.num.max<f32>(0.0,state.lines.len().to_f32()*h-box.h)) }
+    }
+    if (scroll-state.scroll).abs() > 0.25 {
+        state.scroll = scroll
+        scene.invalidate()
+    }
+    let y0 = box.y-at.y+(if single { (box.h-h)*0.5 } else { -scroll })
+    state.marks.clear()
+    let first = if single { 0u64 } else { (scroll/h).to_u64() }
+    for k in first..std.num.min<u64>(state.lines.len(),first+rows+1) {
+        let row = state.lines[k]
+        let y = y0+k.to_f32()*h
+        // Clip to the text area, as Blood does with the text.
+        let y1 = std.num.max<f32>(y,box.y-at.y)
+        let y2 = std.num.min<f32>(y+h,box.y-at.y+box.h)
+        if !(y2 > y1) { continue }
+        if lo < hi && lo < row.next && hi > row.start {
+            let x = state.place(row,std.num.max<u64>(lo,row.start),box.w,font,line)
+            // A selected line break shows as a short tail.
+            let tail = if hi > row.end && row.next > row.end && state.bytes[row.end] == 10u8 { 4.0f32 } else { 0.0f32 }
+            let end = state.place(row,std.num.min<u64>(hi,row.end),box.w,font,line)+tail
+            area_mark(mut state.marks,node,box.x-at.x+x,y1,end-x,y2-y1,p.text_selection())
+        }
+        if state.compose is .Some(now) {
+            let a = std.num.max<u64>(now.start,row.start)
+            let b = std.num.min<u64>(now.start+state.composed.len,row.end)
+            if a < b && y+h <= y2+0.5 {
+                let x = state.place(row,a,box.w,font,line)
+                let end = state.place(row,b,box.w,font,line)
+                area_mark(mut state.marks,node,box.x-at.x+x,y+h-1.5,end-x,1.5,ink(p.text))
+            }
+        }
+    }
+    let x = std.num.min<f32>(box.x-at.x+state.place(state.lines[caret],head,box.w,font,line),at.w-1.5)
+    let y = y0+top
+    if state.compose is .None || lo == hi { area_mark(mut state.marks,node,x,y,1.5,h,ink(p.text)) }
+    let below = std.num.max<f32>(0.0,std.num.min<f32>(y,at.h-h))
+    let cursor = ui.ImeCursor.at(ui.Rect.new(at.x+x,at.y+below,1.5,h),0u32,0u32)
+    // Blood clears the marks on a full step and keeps them otherwise.
+    let kept = 0u64
+    let same = 0u64
+    for k in 0..scene.slab.shown.field_paints.len() {
+        let item = scene.slab.shown.field_paints[k]
+        if item.node == node {
+            if same < state.marks.len() && item.mark.at == state.marks[same].mark.at && item.mark.fill == state.marks[same].mark.fill { same += 1 }
+            else { same = std.u64.MAX }
+            continue
+        }
+        scene.slab.shown.field_paints[kept] = item
+        kept += 1
+    }
+    let changed = same != state.marks.len() || scene.slab.shown.ime_cursor != cursor
+    scene.slab.shown.field_paints.truncate(kept)
+    for k in 0..state.marks.len() { scene.slab.shown.field_paints.push(state.marks[k]) }
+    scene.slab.shown.ime_cursor = cursor
+    changed
+}
+
+priv fn area_mark(mut out: Vec<ui.engine.PaintAt>, node: u32, x: f32, y: f32, w: f32, h: f32, fill: ui.Color) {
+    if w > 0.0 && h > 0.0 {
+        out.push(ui.engine.PaintAt { node,mark: ui.PaintRect { at: ui.Rect.new(x,y,w,h),fill } })
+    }
+}
+
+// Keep the lines above the first edited paragraph. Everything else is measured
+// again when it is next needed.
+priv fn Textarea.refit(mut state: Textarea, next: AreaFit) {
+    if state.fitted == .Some(next) { return }
+    let keep = 0u64
+    let same_text = false
+    if state.fitted is .Some(old) {
+        same_text = old.rev == next.rev
+        if (AreaFit { rev: next.rev,..old }) == next && !next.single { keep = state.dirty }
+    }
+    if !same_text || state.bytes.len() == 0 {
+        state.bytes = std.bytes.of_str(if state.compose is .Some(now) { state.display(now) } else { state.committed.clone() })
+    }
+    while keep > 0 && (keep > state.bytes.len() || state.bytes[keep-1] != 10u8) { keep -= 1 }
+    let n = 0u64
+    while n < state.lines.len() && state.lines[n].next <= keep && state.lines[n].next > state.lines[n].start { n += 1 }
+    state.lines.truncate(n)
+    state.tail = if n > 0 { state.lines[n-1].next } else { 0 }
+    state.done = false
+    state.dirty = std.u64.MAX
+    state.fitted = .Some(next)
+}
+
+// The line holding an offset. A soft wrap puts it at the start of the lower line.
+priv fn Textarea.wrap_to(mut state: Textarea, at: u64, width: f32, font: ui.Font,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) -> u64 {
+    while !state.done && (state.lines.len() == 0 || state.tail <= at) { state.wrap_line(width,font,line) }
+    let lo = 0u64
+    let hi = state.lines.len()
+    while lo+1 < hi {
+        let mid = (lo+hi)/2
+        if state.lines[mid].start <= at { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+// The rule Blood's Linux host uses to break a line: at the last space that
+// fits, or between characters when a word is wider than the box.
+priv fn Textarea.wrap_line(mut state: Textarea, width: f32, font: ui.Font,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) {
+    let start = state.tail
+    let n = state.bytes.len()
+    let hard = start
+    let single = state.fitted is .Some(fit) && fit.single
+    while hard < n && (single || state.bytes[hard] != 10u8) { hard += 1 }
+    if single { state.finish(start,n); return }
+    // Double from a short guess, then halve, so a long paragraph stays cheap.
+    let fits = start
+    let over = hard
+    let step = 32u64
+    while fits < hard {
+        let to = if hard-fits <= step { hard } else { area_snap(state.bytes.view_of(),fits+step) }
+        if line(font,state.bytes,start.to_u32(),(to-start).to_u32()).w > width { over = to; break }
+        fits = to
+        step *= 2
+    }
+    if fits == hard { state.finish(start,hard); return }
+    loop {
+        let mid = area_snap(state.bytes.view_of(),fits+(over-fits)/2)
+        if mid <= fits { mid = ui.next_utf8_cluster(state.bytes.view_of(),fits,hard) }
+        if mid >= over { break }
+        if line(font,state.bytes,start.to_u32(),(mid-start).to_u32()).w > width { over = mid } else { fits = mid }
+    }
+    // Always take one character, however narrow the box.
+    if fits == start { fits = ui.next_utf8_cluster(state.bytes.view_of(),start,hard) }
+    if fits == hard { state.finish(start,hard); return }
+    let end = fits
+    let next = fits
+    if state.bytes[fits] == 32u8 && fits > start && state.bytes[fits-1] != 32u8 { next = fits+1 }
+    else {
+        let brk = fits
+        while brk > start && state.bytes[brk-1] != 32u8 { brk -= 1 }
+        if brk > start+1 { end = brk-1; next = brk }
+    }
+    // A trailing space that breaks the line ends the paragraph with it.
+    if next == hard { state.finish_at(start,end,hard); return }
+    state.lines.push(AreaLine { start,end,next })
+    state.tail = next
+}
+
+priv fn Textarea.finish(mut state: Textarea, start: u64, hard: u64) { state.finish_at(start,hard,hard) }
+
+priv fn Textarea.finish_at(mut state: Textarea, start: u64, end: u64, hard: u64) {
+    state.done = hard == state.bytes.len()
+    state.tail = if state.done { hard } else { hard+1 }
+    state.lines.push(AreaLine { start,end,next: state.tail })
+}
+
+priv fn Textarea.place(state: Textarea, row: AreaLine, at: u64, width: f32, font: ui.Font,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) -> f32 {
+    if at <= row.start { return 0.0 }
+    std.num.min<f32>(width,line(font,state.bytes,row.start.to_u32(),(at-row.start).to_u32()).w)
+}
+
+/// Call where Textarea.settle goes, for a field that takes digits or hides its
+/// text. The input method stays off while it has focus, so keys arrive as typed
+/// and a hidden password never reaches it. Returns whether the frame changed.
+pub fn direct_input<Msg>(mut scene: ui.Scene<Msg>, id: ui.Id) -> bool {
+    if scene.focused() != id || scene.slab.shown.ime_cursor.active == 0u32 { return false }
+    scene.slab.shown.ime_cursor = ui.ImeCursor.inactive()
+    true
+}
+
+// Step back to the start of a character.
+priv fn area_snap(bytes: [u8], at: u64) -> u64 {
+    let from = at
+    while from > 0 && at-from < 64 && bytes[from] != 10u8 && bytes[from] != 32u8 { from -= 1 }
+    ui.snap_utf8_cluster(bytes,from,bytes.len,at)
 }

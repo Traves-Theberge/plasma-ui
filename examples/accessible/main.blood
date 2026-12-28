@@ -23,8 +23,10 @@ pub fn main() -> u8 {
         loop {
             bridge.pump()
             if gallery.prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
-                let kind = scene.step_host_with(state,mut window,gallery.draw)
+                let kind = scene.step_host_with_deferred(state,mut window,gallery.draw)
                 gallery.settle_scroll(mut state,mut scene)
+                let settled = gallery.settle_inputs(mut state,mut scene,window)
+                if settled || !(kind is .Idle) { window.encode(scene,kind) }
                 let next = scene.wants_frame()
                 let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active: next }
                 if schedule.take_present(frame) {

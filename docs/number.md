@@ -20,7 +20,7 @@ Here the unit is one tenth of a decibel. Keep the returned editor in application
 | Invalid | `-1.25`, `1e2`, a foreign separator | Correct the draft or press Escape. |
 | Outside | `9` in the example | Submission returns focus to the invalid field. |
 
-The supported localization is a decimal point or comma with ASCII digits and an optional leading sign. Group separators and exponent notation are excluded. `decimal_comma` converts the separator inside incomplete and out-of-range drafts too. A malformed draft must be fixed before switching.
+The supported localization is a decimal point or comma with ASCII or full-width digits and an optional leading sign. Group separators and exponent notation are excluded. `decimal_comma` converts the separator inside incomplete and out-of-range drafts too. A malformed draft must be fixed before switching.
 
 Use `render` with a localized name and two named step messages. `input_editor_id(root)` gives the focus target. Pass field changes through `change` and button messages through `action`. Call `key` for the focused editor before ordinary key processing. Modified keys and active composition pass through. The application returns focus to the editor after each step so a button reaching its limit can become disabled safely. `disable` prevents editing and stepping.
 

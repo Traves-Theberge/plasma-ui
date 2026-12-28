@@ -606,3 +606,22 @@ The [private sample import checks](../loading.md) capture scanning with motion e
 | Contrast | Regular | 480 × 470 | [Empty](history/contrast-narrow-regular-empty.png) | [Edited](history/contrast-narrow-regular-edited.png) | [Undone](history/contrast-narrow-regular-undone.png) | [Start](history/contrast-narrow-regular-start.png) | [Typing](history/contrast-narrow-regular-typing.png) |
 | Contrast | Compact | 820 × 486 | [Empty](history/contrast-wide-compact-empty.png) | [Edited](history/contrast-wide-compact-edited.png) | [Undone](history/contrast-wide-compact-undone.png) | [Start](history/contrast-wide-compact-start.png) | [Typing](history/contrast-wide-compact-typing.png) |
 | Contrast | Compact | 480 × 470 | [Empty](history/contrast-narrow-compact-empty.png) | [Edited](history/contrast-narrow-compact-edited.png) | [Undone](history/contrast-narrow-compact-undone.png) | [Start](history/contrast-narrow-compact-start.png) | [Typing](history/contrast-narrow-compact-typing.png) |
+
+## Input methods
+
+[Private KWin checks](../ime.md#private-checks) of Japanese composition with IBus. The light window in the captures is the input method's own. [Korean](ime/dark-wide-regular-hangul.png) was captured once.
+
+| Theme | Density | Size | Track name | Notes | Left Notes | Hidden password |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Track name](ime/dark-wide-regular-field.png) | [Notes](ime/dark-wide-regular-notes.png) | [Left Notes](ime/dark-wide-regular-away.png) | [Hidden password](ime/dark-wide-regular-password.png) |
+| Dark | Regular | 480 × 470 | [Track name](ime/dark-narrow-regular-field.png) | [Notes](ime/dark-narrow-regular-notes.png) | [Left Notes](ime/dark-narrow-regular-away.png) | [Hidden password](ime/dark-narrow-regular-password.png) |
+| Dark | Compact | 820 × 486 | [Track name](ime/dark-wide-compact-field.png) | [Notes](ime/dark-wide-compact-notes.png) | [Left Notes](ime/dark-wide-compact-away.png) | [Hidden password](ime/dark-wide-compact-password.png) |
+| Dark | Compact | 480 × 470 | [Track name](ime/dark-narrow-compact-field.png) | [Notes](ime/dark-narrow-compact-notes.png) | [Left Notes](ime/dark-narrow-compact-away.png) | [Hidden password](ime/dark-narrow-compact-password.png) |
+| Light | Regular | 820 × 486 | [Track name](ime/light-wide-regular-field.png) | [Notes](ime/light-wide-regular-notes.png) | [Left Notes](ime/light-wide-regular-away.png) | [Hidden password](ime/light-wide-regular-password.png) |
+| Light | Regular | 480 × 470 | [Track name](ime/light-narrow-regular-field.png) | [Notes](ime/light-narrow-regular-notes.png) | [Left Notes](ime/light-narrow-regular-away.png) | [Hidden password](ime/light-narrow-regular-password.png) |
+| Light | Compact | 820 × 486 | [Track name](ime/light-wide-compact-field.png) | [Notes](ime/light-wide-compact-notes.png) | [Left Notes](ime/light-wide-compact-away.png) | [Hidden password](ime/light-wide-compact-password.png) |
+| Light | Compact | 480 × 470 | [Track name](ime/light-narrow-compact-field.png) | [Notes](ime/light-narrow-compact-notes.png) | [Left Notes](ime/light-narrow-compact-away.png) | [Hidden password](ime/light-narrow-compact-password.png) |
+| Contrast | Regular | 820 × 486 | [Track name](ime/contrast-wide-regular-field.png) | [Notes](ime/contrast-wide-regular-notes.png) | [Left Notes](ime/contrast-wide-regular-away.png) | [Hidden password](ime/contrast-wide-regular-password.png) |
+| Contrast | Regular | 480 × 470 | [Track name](ime/contrast-narrow-regular-field.png) | [Notes](ime/contrast-narrow-regular-notes.png) | [Left Notes](ime/contrast-narrow-regular-away.png) | [Hidden password](ime/contrast-narrow-regular-password.png) |
+| Contrast | Compact | 820 × 486 | [Track name](ime/contrast-wide-compact-field.png) | [Notes](ime/contrast-wide-compact-notes.png) | [Left Notes](ime/contrast-wide-compact-away.png) | [Hidden password](ime/contrast-wide-compact-password.png) |
+| Contrast | Compact | 480 × 470 | [Track name](ime/contrast-narrow-compact-field.png) | [Notes](ime/contrast-narrow-compact-notes.png) | [Left Notes](ime/contrast-narrow-compact-away.png) | [Hidden password](ime/contrast-narrow-compact-password.png) |

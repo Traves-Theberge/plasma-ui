@@ -234,8 +234,10 @@ pub fn main() -> u8 {
         let schedule = plasma.WindowSchedule.new()
         loop {
             if prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
-                let kind = scene.step_host_with(state,mut window,draw)
+                let kind = scene.step_host_with_deferred(state,mut window,draw)
                 settle_scroll(mut state,mut scene)
+                let settled = settle_inputs(mut state,mut scene,window)
+                if settled || !(kind is .Idle) { window.encode(scene,kind) }
                 let next = scene.wants_frame()
                 let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active: next }
                 if schedule.take_present(frame) {

@@ -49,6 +49,7 @@ For live desktop appearance changes, build with the libsystemd development heade
 
 - Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), Bash, Git, Clang 19 or newer, a Vulkan driver, wgpu-native v29 and the [Linux UI development libraries](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/ui/README.md#add-it-to-a-project).
 - The local gallery uses PangoCairo development headers and `pkg-config` for its Typography example. Check `pkg-config --cflags --libs pangocairo`. Install fonts covering Hebrew and emoji to reproduce the samples. Consumers using only the core `plasma` package keep their existing dependencies.
+- Install `wayland-scanner` for [input methods](ime.md#linux-build) on Wayland. Without it the gallery builds with a warning.
 - Put `blood` on your PATH or in `$HOME/.blood/bin`. Set `BLOOD_SOURCE` to the absolute path of a trusted [Blood v0.0.25 checkout](https://github.com/anomalyco/blood/tree/v0.0.25). The pinned commit is `427981f4d5a53da52eaa1f70b75170bd23c2de46`. The [launcher](../scripts/blood-env) also looks in `build/blood-0.0.25`, `build/blood` and `$HOME/git/blood-lab/blood-0.0.25`.
 - For the bundled Clang wrapper, place the wgpu-native header at `build/wgpu-native/include/webgpu/webgpu.h` and the library at `build/wgpu-native/lib/libwgpu_native.so`. The wrapper also checks `$HOME/git/blood-lab/tools/wgpu-native`. A system install or your own `BLOOD_CC` wrapper also works if it provides the same renderer.
 

@@ -47,7 +47,7 @@ Clearing drops the control's text but does not scrub memory. Copies from `value(
 ## Limits
 
 - **A pasted line break becomes a space.** Blood 0.0.25 makes this change before the control sees the text, so it cannot be told apart from a real trailing space. The control keeps it rather than alter a password. A password copied with its line break therefore ends in a space.
-- Text being composed in an input method is not drawn while hidden. This was checked in tests, not with a real input method.
+- While hidden, call [`direct_input`](ime.md#host-loop) to turn the input method off. Without it, the preview is blocked but composed text is still committed.
 - There is no strength meter, generator, password manager hook or Caps Lock warning.
 
 ## Reproduce

@@ -24,12 +24,29 @@ plasma_sdk() {
     return 1
 }
 
+# Absolute, since callers change directory before staging.
+PLASMA_IME_XML=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../linux/ime/text-input-unstable-v3.xml")
+
+# Blood 0.0.25 ships the Wayland input-method code without its generated
+# bindings, so the stock host never enables an input method. Add them to a stage.
+plasma_stage_ime() {
+    local out="$1/pkg/ui/linux/third_party/text-input-unstable-v3" xml=$PLASMA_IME_XML
+    if [[ -f $out-protocol.c ]]; then return; fi
+    if ! command -v wayland-scanner >/dev/null; then
+        echo "wayland-scanner is missing. This build won't support input methods." >&2
+        return
+    fi
+    wayland-scanner client-header "$xml" "$out-client-protocol.h"
+    wayland-scanner private-code "$xml" "$out-protocol.c"
+}
+
 # The external Linux UI cannot include this machine's local wgpu-native SDK.
 # Stage only the native dependency graph in a disposable workspace.
 plasma_stage_gallery() {
     local src=$1 stage=$2 example=${3:-gallery}
     mkdir "$stage/pkg"
     cp -R "$src"/pkg/{abi,color,gpu,motion,ui,verify} "$stage/pkg/"
+    plasma_stage_ime "$stage"
     cp -R plasma "examples/$example" "$stage/"
     local members=""
     if [[ $example == accessible ]]; then

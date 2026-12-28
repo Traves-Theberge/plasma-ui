@@ -672,6 +672,10 @@ history.record(change,"Mute Voice")
 
 Group related changes with `begin` and `end`, and join a drag with `merge`. `undo` and `redo` hand each change back for the application to apply. Declare `history_shortcuts` once, draw the pair with `buttons`, and call `settle` after a request to keep focus on a working button. The [example](../examples/gallery/history.blood) shows the full path. See the [size limit](history.md#size-limit).
 
+## Input methods
+
+Single-line fields compose text without extra code. For a [Textarea](inputs.md#textarea), use Blood's deferred step and call `settle` before encoding the frame. Call `direct_input` there for fields that should take keys as typed, such as codes, amounts and hidden passwords. Both return whether the frame changed. See the [host loop](ime.md#host-loop), [behavior by field](ime.md#behavior-by-field) and the [Linux build step](ime.md#linux-build).
+
 ## Labeled inputs
 
 Use [Field and label](inputs.md#field-and-label) for a stable editor ID, a required indicator and a separate description that can switch from help to validation. Keep the `ui.TextField` in application state.

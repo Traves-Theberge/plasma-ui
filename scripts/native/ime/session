@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Runs a command in a private KWin session with a private IBus.
+# Private home, D-Bus and Wayland socket: no access to the desktop session.
+# Usage: [PLASMA_IME_LANG=ko] [PLASMA_IME_SIZE=480,470] scripts/native/ime/session COMMAND [ARGS...]
+# The language picks the fallback font, since Blood draws with one of them.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+root=$PWD
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cat >"$tmp/bus.conf" <<BUS
+<busconfig>
+  <type>session</type><listen>unix:tmpdir=$tmp</listen><auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/>
+  </policy>
+</busconfig>
+BUS
+wayland-scanner client-header scripts/native/ime/fake-input.xml "$tmp/fake-input-client.h"
+wayland-scanner private-code scripts/native/ime/fake-input.xml "$tmp/fake-input.c"
+clang -O2 -Wall -Wextra -Werror -I"$tmp" scripts/native/ime/keys.c "$tmp/fake-input.c" -o "$tmp/keys" -lwayland-client -lm
+mkdir -p "$tmp/config/glib-2.0/settings"
+printf "[org/freedesktop/ibus/general]\npreload-engines=['anthy','hangul']\nengines-order=['anthy','hangul']\n" \
+    >"$tmp/config/glib-2.0/settings/keyfile"
+# Put every window at the top left without a frame, at one size.
+cat >"$tmp/config/kwinrulesrc" <<RULES
+[General]
+count=1
+rules=place
+[place]
+Description=place
+position=0,0
+positionrule=2
+size=${PLASMA_IME_SIZE:-820,486}
+sizerule=2
+noborder=true
+noborderrule=2
+title=Plasma UI
+titlematch=1
+RULES
+env -i PLASMA_PRIVATE_IME=1 PATH=/usr/bin:/bin LANG=C.UTF-8 FC_LANG="${PLASMA_IME_LANG:-ja}" HOME="$tmp" XDG_RUNTIME_DIR="$tmp" \
+    XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" \
+    GSETTINGS_BACKEND=keyfile GIO_USE_VFS=local XDG_SESSION_TYPE=wayland PLASMA_ROOT="$root" \
+    KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 \
+    dbus-run-session --config-file="$tmp/bus.conf" -- bash -euc '
+kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --no-kactivities --width 1000 --height 760 \
+    --socket private-ime --inputmethod "/usr/libexec/ibus-ui-gtk3 --enable-wayland-im --exec-daemon --daemon-args \"--panel disable\"" \
+    >"$HOME/kwin.log" 2>&1 &
+wm=$!
+trap "kill $wm 2>/dev/null || true; wait $wm || true" EXIT
+export WAYLAND_DISPLAY=private-ime
+for i in {1..100}; do
+    [[ -S "$HOME/$WAYLAND_DISPLAY" ]] && break
+    kill -0 "$wm"
+    sleep .1
+done
+for i in {1..60}; do
+    timeout 3 ibus engine anthy >/dev/null 2>&1 && break
+    sleep .1
+done
+[[ $(timeout 3 ibus engine) == anthy ]]
+"$@"
+' session "$@"

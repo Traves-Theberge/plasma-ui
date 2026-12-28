@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Compose Japanese and Korean in the real gallery, in private KWin sessions.
+# Needs KWin, IBus with the anthy and hangul engines, and wayland-scanner.
+# Run under the shared Blood lock after scripts/native/build plain.
+# Captures go to docs/screenshots/ime. Use --cost alone to count idle and typing frames.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+out=$PWD/docs/screenshots/ime
+mkdir -p "$out"
+if [[ ${1:-} == --cost ]]; then
+    exec scripts/native/ime/session python3 "$PWD/scripts/native/ime/check.py" cost "$out"
+fi
+# The two window sizes are separate sessions with nothing shared.
+PLASMA_IME_SIZE=820,486 scripts/native/ime/session python3 "$PWD/scripts/native/ime/check.py" wide "$out" &
+wide=$!
+PLASMA_IME_SIZE=480,470 scripts/native/ime/session python3 "$PWD/scripts/native/ime/check.py" narrow "$out" &
+narrow=$!
+status=0
+wait "$wide" || status=1
+wait "$narrow" || status=1
+exit "$status"

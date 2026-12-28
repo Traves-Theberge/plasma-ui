@@ -34,9 +34,9 @@ Retain the result of `Textarea.new(id,move text,window)` for a distinct document
 
 `TextareaRows` clamps the preferred row count between the minimum and maximum. In auto-grow mode, that preference is the floor. The measured content can grow up to the height cap and shrink again. The demo starts at two rows and offers Smaller and Larger between one and four. The conversion from rows to pixels depends on the host font.
 
-After modal filtering and before normal routing, pass decoded key, text and commit events to `Textarea.input` with the displayed field ID. Consume handled events. The adapter checks focus, visibility, pane ownership and the live document revision. It supports committed text, line breaks, grapheme deletion, Left and Right, line Home and End, Shift selection and Select All. The [gallery filter](../examples/gallery/inputs.blood) shows the event order.
+After modal filtering and before normal routing, pass decoded key, text and commit events to `Textarea.input` with the displayed field ID. Consume handled events. The adapter checks focus, visibility, pane ownership and the live document revision. It supports [input methods](ime.md), committed text, line breaks, grapheme deletion, Left and Right, line Home and End, Shift selection and Select All. The [gallery filter](../examples/gallery/inputs.blood) shows the event order.
 
-Pointer drag selection, automatic caret scrolling beyond the height cap, IME preedit, clipboard operations and undo in this multiline adapter remain outside this check. The [text and font metrics hold](PROGRESS.md#on-hold) remains open.
+Call `settle` between each step and its encode to draw the caret, selection and composed text and keep the caret in view. See the [host loop](ime.md#host-loop). Pointer selection, Up and Down, clipboard operations and undo are not supported yet. The [text and font metrics hold](PROGRESS.md#on-hold) remains open.
 
 ## Reproduce
 

@@ -110,9 +110,10 @@ priv fn InputOtp.enter(mut o: InputOtp, text: str, pasted: bool) -> OtpResult {
     while p < text.len {
         let c = std.text.decode_char(text,p)
         p += c.len
-        if otp_separator(c.c) { continue }
-        if c.c < '0' || c.c > '9' || n == o.spec.length { return .Rejected }
-        next[n] = (c.c-'0').to_u8()
+        let digit = ascii_form(c.c)
+        if otp_separator(digit) { continue }
+        if digit < '0' || digit > '9' || n == o.spec.length { return .Rejected }
+        next[n] = (digit-'0').to_u8()
         n += 1
     }
     if n == 0 { return .Ignored }

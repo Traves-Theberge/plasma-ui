@@ -165,11 +165,30 @@ pub fn filter_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window, 
         }
     }
     if scene.focused() == notes_id() && s.inputs.notes.len() == 1 &&
-        (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_COMMIT) {
+        (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_COMMIT ||
+            ev.kind == ui.engine.EV_PREEDIT) {
         let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
         return s.inputs.notes[0].input(mut scene,notes_id(),input)
     }
     false
+}
+
+/// Runs between each step and its encode, and returns whether it changed the
+/// frame. Notes needs the window's text measuring. Codes, numbers and hidden
+/// passwords take keys as typed.
+pub fn settle_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window) -> bool needs { ui.WindowHost } {
+    if !s.inputs.active { return false }
+    let changed = false
+    if s.inputs.notes.len() == 1 {
+        let p = s.palette()
+        let text = window.host_text()
+        changed = s.inputs.notes[0].settle(mut scene,notes_id(),window.ui_scale(),p,{ font,bytes,at,len => text.line(font,bytes,at,len) })
+    }
+    if s.inputs.codes.len() == 1 && plasma.direct_input(mut scene,code_id()) { changed = true }
+    if s.inputs.channels.len() == 1 && plasma.direct_input(mut scene,gain_id()) { changed = true }
+    if s.inputs.passwords.len() == 1 && !s.inputs.passwords[0].input.shown() &&
+        plasma.direct_input(mut scene,password_id()) { changed = true }
+    changed
 }
 
 fn inputs_example(d: InputsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {

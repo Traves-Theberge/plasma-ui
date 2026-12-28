@@ -19,26 +19,43 @@ pub fn NumberSpec.valid(s: NumberSpec) -> bool {
 @derive(Copy)
 pub enum NumberDraft { Valid(i64), Incomplete, Invalid, Outside }
 
-/// Accept an optional sign, ASCII digits and the configured decimal separator.
+// East Asian input methods and pages use full-width forms. Read them as ASCII.
+fn ascii_form(c: u32) -> u32 {
+    if c >= 0xFF01 && c <= 0xFF5E { return c-0xFEE0 }
+    match c {
+        0x3000 => 32
+        0x2212 | 0x30FC => 45
+        0x3001 => 44
+        0x3002 => 46
+        _ => c
+    }
+}
+
+/// Accept an optional sign, digits and the configured decimal separator, in
+/// ASCII or full-width forms.
 /// Bound the accumulator before multiplying even for an arbitrarily long paste.
 pub fn NumberSpec.parse(s: NumberSpec, text: str) -> NumberDraft {
     if !s.valid() { return .Invalid }
     if text.len == 0 { return .Incomplete }
-    let negative = text.byte(0) == 45u8
-    let start = if negative || text.byte(0) == 43u8 { 1u64 } else { 0u64 }
-    let decimal = if s.comma { 44u8 } else { 46u8 }
+    let sign = std.text.decode_char(text,0)
+    let negative = ascii_form(sign.c) == 45
+    let start = if negative || ascii_form(sign.c) == 43 { sign.len } else { 0u64 }
+    let decimal = if s.comma { 44u32 } else { 46u32 }
     let fraction = false
     let places = 0u64
     let value = 0i64
-    for i in start..text.len {
-        let c = text.byte(i)
+    let at = start
+    while at < text.len {
+        let next = std.text.decode_char(text,at)
+        at += next.len
+        let c = ascii_form(next.c)
         if c == decimal && !fraction && s.places > 0 { fraction = true; continue }
-        if c < 48u8 || c > 57u8 { return .Invalid }
+        if c < 48 || c > 57 { return .Invalid }
         if fraction {
             if places >= s.places { return .Invalid }
             places += 1
         }
-        if value <= 8000000 { value = value*10+(c-48u8).to_u64().to_i64() }
+        if value <= 8000000 { value = value*10+(c-48).to_u64().to_i64() }
     }
     if text.len == start || (fraction && places == 0) { return .Incomplete }
     for i in places..s.places { value *= 10 }
@@ -95,10 +112,13 @@ pub fn NumberInput.set_draft(mut n: NumberInput, text: str) {
 pub fn NumberInput.decimal_comma(mut n: NumberInput, comma: bool) -> bool {
     if n.spec.disabled || n.spec.comma == comma || n.draft() is .Invalid { return false }
     let next = ""
-    for i in 0..n.field.value.len {
-        let c = n.field.value.byte(i)
-        if c == 44u8 || c == 46u8 { next.push(if comma { "," } else { "." }) }
-        else { next.push(n.field.value[i..i+1]) }
+    let at = 0u64
+    while at < n.field.value.len {
+        let char = std.text.decode_char(n.field.value,at)
+        let c = ascii_form(char.c)
+        if c == 44 || c == 46 { next.push(if comma { "," } else { "." }) }
+        else { next.push(n.field.value[at..at+char.len]) }
+        at += char.len
     }
     n.spec.comma = comma
     n.field.set(next)

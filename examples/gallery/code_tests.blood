@@ -32,7 +32,7 @@ test "code length is bounded and entry completes once" {
 test "paste accepts separators and refuses malformed codes without losing digits" {
     let .Some(o) = move plasma.InputOtp.new(plasma.OtpSpec {}) else { assert false; return }
     assert pasted(mut o," 123-456\n") == .Completed && o.code() == "123456"
-    for bad in ["12a456","1234567","１２３456","12.456","•"] {
+    for bad in ["12a456","1234567","١٢٣456","12.456","•"] {
         assert pasted(mut o,bad) == .Rejected && o.code() == "123456"
     }
     assert pasted(mut o," - ") == .Ignored && o.code() == "123456"

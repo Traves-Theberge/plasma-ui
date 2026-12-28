@@ -9,7 +9,7 @@ let spec = plasma.OtpSpec { length: 6,group: 3,masked: false,required: true }
 let .Some(code) = move plasma.InputOtp.new(spec) else { return }
 ```
 
-Keep the [control](../plasma/input_otp.blood) in application state. A length of 1 to 12 is valid. `group` sets off every nth slot with a wider gap, and zero turns that off. Only ASCII digits count. `code()` returns a copy of the digits, and `complete()` tells whether every slot is filled. `reset()` overwrites the digits and works while the control is disabled.
+Keep the [control](../plasma/input_otp.blood) in application state. A length of 1 to 12 is valid. `group` sets off every nth slot with a wider gap, and zero turns that off. ASCII and full-width digits count. `code()` returns a copy of the digits, and `complete()` tells whether every slot is filled. `reset()` overwrites the digits and works while the control is disabled.
 
 | Input | Effect |
 | --- | --- |
@@ -45,7 +45,7 @@ Showing the digits makes them readable by a screen reader and by Copy. `reset` o
 ## Limits
 
 - The active slot has Blood's focus ring but not the cyan inner edge. Blood 0.0.25 tells a view nothing about focus, and only the focused node itself can change its edge.
-- Text being composed in an input method is not drawn. Committed digits work.
+- Input methods stay off here when the host calls [`direct_input`](ime.md#host-loop). Without it, text being composed is not drawn.
 - Codes with letters are not supported.
 - Slots read left to right in every layout direction.
 
