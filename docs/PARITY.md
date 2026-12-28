@@ -130,7 +130,7 @@ Finish action, selection and content primitives so later composites share disabl
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Button | G B S | PARTIAL | Five action kinds and disabled behavior exist. Add icon-only naming, loading, sizing and focus variants. |
+| Button | G B S | PARTIAL | Five action kinds, disabled behavior and [quiet button styling](../examples/gallery/quiet_tests.blood) exist. Add icon-only naming, loading, sizing and focus variants. |
 | Button Group | S | MISSING | Compose joined actions with consistent borders and keyboard movement. |
 | Toggle | G B S R | HAVE | [Controlled Mute](slider.md#mute-toggle) covers both states, stable names, keyboard, pointer, contrast and disabled behavior. The [Linux bridge](toggle.md) exposes pressed state on activation and refocus. See [captures](screenshots/README.md#toggle) and [cost](toggle.md#cost). |
 | Toggle Group | B S R | PARTIAL | Segments cover one required choice. Add multi-select, optional clearing, orientation and roving focus. |
@@ -225,7 +225,7 @@ Make field behavior reliable with native input and validation before adding more
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys and disabled states. Add a two-thumb interval and [desktop slider semantics](slider.md#desktop-accessibility). |
+| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys, disabled states and [grip and rail styles](api.md#controlled-slider). Add a two-thumb interval and [desktop slider semantics](slider.md#desktop-accessibility). |
 | Rating | G | MISSING | Provide clearable rating, read-only mode and keyboard movement. |
 | Color Picker | G B | MISSING | Offer channel entry, swatches, contrast and alpha handling. |
 
@@ -251,7 +251,7 @@ Build scrolling, virtualization and keyboard collections before toolbar and menu
 | Drag and drop | F | PARTIAL | [Captured in-window gestures](gestures.md) cover stable IDs, group and box selection, target feedback and cancellation. [LinX Sound Map](gestures.md#linx-sound-map-trial) verified both layouts and tested list changes in the shared model. Add typed transfers, external files, accessible keyboard alternatives and main gallery coverage. |
 | Collapsible | G B S R | MISSING | Provide controlled disclosure with expanded state. |
 | Accordion | G B S R | MISSING | Compose single and multiple disclosure sections with focus navigation. |
-| Tabs | G B S R | PARTIAL | [Horizontal tabs](api.md) pick on every arrow, Home and End. Add linked tab panels, a tab role, one Tab stop, vertical orientation and manual activation. |
+| Tabs | G B S R | PARTIAL | [`tabs_with`](api.md#tabs) is one Tab stop in both orientations and writing directions, with manual or automatic activation and a named panel. Gaps: Blood 0.0.24 has no tab, tab list or tab panel role; the optional Linux bridge gives `tabs` and `tabs_with` the page tab role but has no tab list role and no link from a tab to its panel; Orca has not heard it. |
 | Toolbar | G R | MISSING | Group actions with roving focus, labels and overflow. |
 
 #### 5.3 Menus
