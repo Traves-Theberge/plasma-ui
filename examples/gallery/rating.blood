@@ -1,0 +1,33 @@
+namespace gallery
+
+/// The proposed star count, including zero, or a switch to read-only.
+@derive(Copy)
+pub enum RatingEvent { Set(u64), ReadOnly }
+
+/// Review score owned by the gallery.
+@derive(Copy)
+pub struct RatingDemo {
+    value: u64 = 3
+    disabled: bool = false
+    read_only: bool = false
+}
+
+/// Accept edits while the review is writable.
+fn RatingDemo.handle(mut s: RatingDemo, event: RatingEvent) {
+    if event is .ReadOnly { s.read_only = !s.read_only }
+    if event is .Set(n) && n <= 5 && !s.disabled && !s.read_only { s.value = n }
+}
+
+/// Show the same localized score as text and as the range description.
+fn RatingDemo.view<Msg>(s: RatingDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |RatingEvent| -> Msg) {
+    let score = match s.value {
+        0 => "Unrated", 1 => "1 of 5", 2 => "2 of 5", 3 => "3 of 5", 4 => "4 of 5", _ => "5 of 5"
+    }
+    v.row("review",ui.Box { align: .Center,gap: p.metrics().gap }) { mut v =>
+        plasma.rating(mut v,"rating","Sound quality",s.value,score,
+            plasma.RatingSpec { disabled: s.disabled,read_only: s.read_only },p,|n| send(.Set(n)))
+        v.text("score",score,plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text))
+    }
+    v.spacer("gap",.Fill,.Fixed(p.metrics().gap))
+    plasma.toggle(mut v,"read-only","Read only",plasma.ToggleSpec { pressed: s.read_only },p,send(.ReadOnly))
+}

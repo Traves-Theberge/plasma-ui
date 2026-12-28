@@ -1,0 +1,23 @@
+namespace gallery.tests
+
+test "fade edges follow endpoints and reading direction" {
+    let empty = plasma.ScrollRange {}
+    let start = plasma.ScrollRange { viewport: 100.0,content: 300.0 }
+    let end = plasma.ScrollRange { offset: 200.0,..start }
+    let mid = plasma.ScrollRange { offset: 40.0,..start }
+    assert plasma.ScrollFade.edges(empty,empty,false) == plasma.ScrollFade {}
+    assert plasma.ScrollFade.edges(start,end,false) == plasma.ScrollFade { right: true,top: true }
+    assert plasma.ScrollFade.edges(start,start,true) == plasma.ScrollFade { left: true,bottom: true }
+    assert plasma.ScrollFade.edges(mid,mid,true) == plasma.ScrollFade { top: true,bottom: true,left: true,right: true }
+}
+
+test "fade is decorative behind the inset viewport" {
+    let s = RouteFixture {}
+    let w = ui.Scene.new<RouteMsg>(320.0,240.0)
+    route_step(mut s,mut w)
+    let fade = routes_root().child("row").child("frame").child("fade")
+    let r = w.rect_of(fade) ?? ui.Rect.zero()
+    let port = w.rect_of(plasma.scroll_viewport(routes_root())) ?? ui.Rect.zero()
+    assert r.x < port.x && r.y < port.y && r.bottom() > port.bottom() && r.right() > port.right()
+    assert w.control(fade) is .None && w.a11y.node(fade) is .None
+}

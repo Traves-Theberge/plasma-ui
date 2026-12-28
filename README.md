@@ -72,8 +72,8 @@ The switch starts off. The picture shows it on. Try Tab and Space, or click Auto
 
 | Group | Ready | Partly | Planned |
 | --- | --- | --- | --- |
-| [Navigation](docs/keyboard.md) | Keyboard navigation, Focus management, Focus Trap | Tabs, Menu, Context Menu, Command | — |
-| [Forms](docs/semantics.md) | Button, Toggle, Switch, Checkbox, Radio, Input, Textarea, Number Input, Input OTP, Password Toggle Field, Copy button | Select, Slider, Calendar, Date Picker, Time Field | Color Picker |
+| [Navigation](docs/keyboard.md) | Keyboard navigation, Focus management, Focus Trap, Breadcrumb, Pagination, Stepper, Accordion, Collapsible, Scroll Area | Tabs, Menu, Context Menu, Command | — |
+| [Forms](docs/semantics.md) | Button, Toggle, Switch, Checkbox, Radio, Input, Textarea, Number Input, Input OTP, Password Toggle Field, Copy button, Rating, Color Picker | Select, Slider, Calendar, Date Picker, Time Field | — |
 | [Overlays](docs/stack.md) | Popup, Popover, Dialog, Alert Dialog, Tooltip, Hover Card, Sheet, Drawer, Toast | — | — |
 | [Content](docs/api.md) | Card, Badge, Tag, Avatar, Image, Progress, Skeleton, Typography, Text Selection, History | Table, Data Table | — |
 

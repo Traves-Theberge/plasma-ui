@@ -1,0 +1,37 @@
+namespace plasma
+
+/// Physical edges with undisplayed content.
+@derive(Copy, Eq)
+pub struct ScrollFade {
+    top: bool = false
+    bottom: bool = false
+    left: bool = false
+    right: bool = false
+}
+
+/// Compute after layout, using the true clamped range on each axis.
+pub fn ScrollFade.edges(x: ScrollRange, y: ScrollRange, rtl: bool) -> ScrollFade {
+    let before = x.bound(x.offset) > 0.0
+    let after = x.bound(x.offset) < x.limit()
+    ScrollFade { top: y.bound(y.offset) > 0.0,bottom: y.bound(y.offset) < y.limit(),
+        left: if rtl { after } else { before },right: if rtl { before } else { after } }
+}
+
+/// Paint first in a stack, behind the inset viewport and focus ring. No hit target.
+pub fn ScrollFade.render<Msg>(f: ScrollFade, mut v: ui.View<Msg>, key: str, size: ui.Size, p: Palette) {
+    if !f.top && !f.bottom && !f.left && !f.right { return }
+    let d = p.tokens.space.related
+    if scroll_length(size.w) <= 2.0*d || scroll_length(size.h) <= 2.0*d { return }
+    v.canvas_static(key,size) { mut c =>
+        for i in 0..6u64 {
+            let t = (i.to_f32()+0.5)/6.0
+            let a = t*d
+            let stroke = ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(p.text,(1.0-t)*0.32),width: d/6.0 }
+            if f.top { c.line(ui.canvas.Pt.new(d,a),ui.canvas.Pt.new(size.w-d,a),stroke) }
+            if f.bottom { c.line(ui.canvas.Pt.new(d,size.h-a),ui.canvas.Pt.new(size.w-d,size.h-a),stroke) }
+            if f.left { c.line(ui.canvas.Pt.new(a,d),ui.canvas.Pt.new(a,size.h-d),stroke) }
+            if f.right { c.line(ui.canvas.Pt.new(size.w-a,d),ui.canvas.Pt.new(size.w-a,size.h-d),stroke) }
+        }
+    }
+    v.decorative()
+}

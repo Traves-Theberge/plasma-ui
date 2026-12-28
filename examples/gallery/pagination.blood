@@ -1,0 +1,23 @@
+namespace gallery
+
+/// A one-based results page.
+@derive(Copy)
+pub enum PaginationEvent { Go(u64) }
+
+/// Gallery search results.
+@derive(Copy)
+pub struct PaginationDemo {
+    page: u64 = 1
+    total: u64 = 42
+    disabled: bool = false
+}
+
+/// Reject unavailable pages.
+fn PaginationDemo.handle(mut s: PaginationDemo, event: PaginationEvent) {
+    if event is .Go(n) && !s.disabled && n > 0 && n <= s.total { s.page = n }
+}
+
+/// Render the results navigator.
+fn PaginationDemo.view<Msg>(s: PaginationDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |PaginationEvent| -> Msg) {
+    plasma.pagination(mut v,"results",s.page,s.total,plasma.PaginationSpec { disabled: s.disabled },p,|n| send(.Go(n)))
+}

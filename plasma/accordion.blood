@@ -1,0 +1,69 @@
+namespace plasma
+
+/// One section. Keep the key stable when sections move.
+pub struct AccordionItem {
+    key: str
+    label: str
+    open: bool = false
+    disabled: bool = false
+}
+
+/// Whether a section is open after a press on `index`. Compute every section
+/// from the same slice. Required keeps one open, Optional allows none, and
+/// Multiple changes only the pressed one.
+pub fn accordion_change(mode: ToggleMode, items: [AccordionItem], index: u64, at: u64) -> bool {
+    if at >= items.len { return false }
+    if index >= items.len || items[index].disabled { return items[at].open }
+    match mode {
+        .Required => at == index
+        .Optional => at == index && !items[at].open
+        .Multiple => if at == index { !items[at].open } else { items[at].open }
+    }
+}
+
+/// A section's native header, relative to the accordion's own ID.
+pub fn accordion_id(root: ui.Id, key: str) -> ui.Id {
+    if root.is_none() || key.len == 0 { ui.Id.none() } else { collapsible_id(root.child(key)) }
+}
+
+/// Up, Down, Home and End move between enabled headers and wrap. Returns the
+/// section to change, or none when only focus moved. Headers stay ordinary Tab
+/// stops, because the content of an open section comes between them.
+pub fn accordion_handle<Msg>(mut cmds: ui.Cmds<Msg>, order: [FocusTarget], event: NavEvent) -> Option<u64> {
+    let group = KeyGroup { before: ui.Id.none(), after: ui.Id.none(), axis: .Vertical }
+    let focus = RovingFocus {}
+    if focus.handle(mut cmds,group,order,event) is .Some(id) {
+        let at = focus_position(order,id)
+        if at < order.len { return .Some(at) }
+    }
+    .None
+}
+
+/// Draw the sections in order. Body receives the index of each open section.
+/// Blank or repeated keys and blank labels draw nothing.
+@inline
+pub fn accordion<Msg>(mut v: ui.View<Msg>, key: str, items: [AccordionItem], p: Palette,
+    send: |NavEvent| -> Msg, body: |mut ui.View<Msg>, u64| -> ()) {
+    if key.len == 0 || !accordion_valid(items) { return }
+    let group = KeyGroup { before: ui.Id.none(), after: ui.Id.none(), axis: .Vertical }
+    let line = v.style(ui.Style { bg: .Some(ink(p.border)) })
+    let root = v.open_col(key,ui.Box { w: .Fill })
+    defer v.end(move root)
+    for i in 0..items.len {
+        if i > 0 { v.rect("line${i}",ui.Box { w: .Fill, h: .Fixed(1.0), style: line }) }
+        let section = v.open_col(items[i].key,ui.Box { w: .Fill })
+        defer v.end(move section)
+        let c = Collapsible { open: items[i].open, disabled: items[i].disabled }
+        let id = collapsible_id(v.scope_id())
+        c.header_with(mut v,items[i].label,p,send(.Activate(id)),{ mut v => group_keys(mut v,group,send) })
+        if items[i].open { section_body(mut v,p,{ mut v => body(mut v,i) }) }
+    }
+}
+
+fn accordion_valid(items: [AccordionItem]) -> bool {
+    for i in 0..items.len {
+        if items[i].key.len == 0 || std.text.trim_start_view(items[i].label).len() == 0 { return false }
+        for j in 0..i { if items[i].key == items[j].key { return false } }
+    }
+    items.len > 0
+}

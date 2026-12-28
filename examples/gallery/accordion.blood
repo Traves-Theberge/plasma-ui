@@ -1,0 +1,70 @@
+namespace gallery
+
+@derive(Copy)
+pub enum SectionEvent { Nav(plasma.NavEvent), Details, Mode, Lock, Monitor }
+
+/// Three device sections, and one separate section below them.
+@derive(Copy)
+pub struct SectionDemo {
+    open: [bool;3] = [true,false,false]
+    details: bool = false
+    many: bool = false
+    locked: bool = false
+    monitor: bool = true
+}
+
+const SECTION_KEYS: [str;3] = ["input","output","network"]
+
+pub fn SectionDemo.items(d: SectionDemo) -> [plasma.AccordionItem;3] {
+    [plasma.AccordionItem { key: "input",label: "Input",open: d.open[0] },
+        plasma.AccordionItem { key: "output",label: "Output",open: d.open[1],disabled: d.locked },
+        plasma.AccordionItem { key: "network",label: "Network",open: d.open[2] }]
+}
+
+/// Root is the ID of the view that render was called in.
+pub fn SectionDemo.handle<Msg>(mut d: SectionDemo, event: SectionEvent, root: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Nav(nav) => {
+            let items = d.items()
+            let order = [plasma.FocusTarget { id: ui.Id.none() };3]
+            for i in 0..3u64 {
+                order[i] = plasma.FocusTarget { id: plasma.accordion_id(root.child("sections"),SECTION_KEYS[i]),disabled: items[i].disabled }
+            }
+            if plasma.accordion_handle(mut cmds,order,nav) is .Some(index) {
+                let mode: plasma.ToggleMode = if d.many { .Multiple } else { .Optional }
+                for i in 0..3u64 { d.open[i] = plasma.accordion_change(mode,items,index,i) }
+            }
+        }
+        .Details => d.details = !d.details
+        .Mode => {
+            d.many = !d.many
+            // Leaving Multiple keeps only the first open section.
+            let kept = false
+            if !d.many { for i in 0..3u64 { d.open[i] = d.open[i] && !kept; kept = kept || d.open[i] } }
+        }
+        .Lock => { d.locked = !d.locked; d.open[1] = false }
+        .Monitor => d.monitor = !d.monitor
+    }
+}
+
+priv fn section_nav(nav: plasma.NavEvent) -> Msg { .More(.Sections(.Nav(nav))) }
+
+fn SectionDemo.render(d: SectionDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let m = p.metrics()
+    v.row("options",ui.Box { gap: m.gap,align: .Center }) { mut v =>
+        plasma.toggle(mut v,"many","Open several",plasma.ToggleSpec { pressed: d.many },p,.More(.Sections(.Mode)))
+        plasma.toggle(mut v,"lock","Lock output",plasma.ToggleSpec { pressed: d.locked },p,.More(.Sections(.Lock)))
+    }
+    v.spacer("s1",.Fill,.Fixed(m.gap))
+    let items = d.items()
+    plasma.accordion(mut v,"sections",items,p,section_nav,{ mut v,i =>
+        if i == 0 { plasma.checkbox(mut v,"monitor","Monitor input",d.monitor,p,.More(.Sections(.Monitor))) }
+        else { v.text_box("text",if i == 1 { "Headphones, 48 kHz" } else { "Connected, 12 ms" },.Fill,.Hug,
+            plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)) }
+    })
+    v.spacer("s2",.Fill,.Fixed(m.inset))
+    plasma.Collapsible { open: d.details }.render(mut v,"details","Session details",p,.More(.Sections(.Details)),{ mut v =>
+        v.text_box("text","Started at 12:00. Nothing was dropped.",.Fill,.Hug,
+            plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted))
+    })
+}

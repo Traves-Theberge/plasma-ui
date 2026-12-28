@@ -1,0 +1,115 @@
+namespace plasma
+
+/// Straight sRGB bytes. Alpha 255 is opaque.
+@derive(Copy, Eq)
+pub struct Rgba {
+    r: u8
+    g: u8
+    b: u8
+    a: u8 = 255u8
+}
+
+/// Hue in degrees, saturation and value in the unit interval.
+@derive(Copy)
+pub struct Hsv {
+    h: f32
+    s: f32
+    v: f32
+}
+
+/// Unpack an application or palette color (0xRRGGBB).
+pub fn Rgba.rgb(bits: u32, a: u8 = 255u8) -> Rgba {
+    Rgba { r: ((bits >> 16u32) & 255u32).to_u8(),g: ((bits >> 8u32) & 255u32).to_u8(),
+        b: (bits & 255u32).to_u8(),a }
+}
+
+/// Pack the three color channels, omitting alpha.
+pub fn Rgba.packed(c: Rgba) -> u32 {
+    (c.r.to_u32() << 16u32) | (c.g.to_u32() << 8u32) | c.b.to_u32()
+}
+
+priv fn picker_degree(h: f32) -> f32 { if h > 0.0 { std.num.min<f32>(360.0,h) } else { 0.0 } }
+
+/// Gray and black retain the caller's last meaningful hue.
+pub fn Rgba.hsv(c: Rgba, previous: f32 = 0.0) -> Hsv {
+    let r = c.r.to_u64().to_f32()
+    let g = c.g.to_u64().to_f32()
+    let b = c.b.to_u64().to_f32()
+    let hi = std.num.max<f32>(r,std.num.max<f32>(g,b))
+    let d = hi-std.num.min<f32>(r,std.num.min<f32>(g,b))
+    if d == 0.0 { return Hsv { h: picker_degree(previous),s: 0.0,v: hi/255.0 } }
+    let sector = if hi == r { (g-b)/d } else if hi == g { 2.0+(b-r)/d } else { 4.0+(r-g)/d }
+    Hsv { h: (if sector < 0.0 { sector+6.0 } else { sector })*60.0,s: d/hi,v: hi/255.0 }
+}
+
+priv fn picker_byte(unit: f32) -> u8 { (ui.clamp01(unit)*255.0+0.5).to_u64().to_u8() }
+
+/// Clamp HSV to its domain and round to the nearest byte. Both endpoints are red.
+pub fn Hsv.rgba(hsv: Hsv, a: u8 = 255u8) -> Rgba {
+    let h = picker_degree(hsv.h)/60.0
+    let v = ui.clamp01(hsv.v)
+    let d = v*ui.clamp01(hsv.s)
+    let lo = picker_byte(v-d)
+    let hi = picker_byte(v)
+    let f = h-std.f32.floor(h)
+    let up = picker_byte(v-d*(1.0-f))
+    let down = picker_byte(v-d*f)
+    match h.to_u64() {
+        1 => Rgba { r: down,g: hi,b: lo,a }
+        2 => Rgba { r: lo,g: hi,b: up,a }
+        3 => Rgba { r: lo,g: down,b: hi,a }
+        4 => Rgba { r: up,g: lo,b: hi,a }
+        5 => Rgba { r: hi,g: lo,b: down,a }
+        _ => Rgba { r: hi,g: up,b: lo,a }
+    }
+}
+
+/// Parse only #RGB, #RRGGBB or #RRGGBBAA, case insensitive.
+pub fn Rgba.parse(text: str) -> Option<Rgba> {
+    if text.len != 4 && text.len != 7 && text.len != 9 { return .None }
+    if std.text.decode_char(text,0).c != '#' { return .None }
+    let bytes = [0u8,0u8,0u8,255u8]
+    for i in 1..text.len {
+        let ch = std.text.decode_char(text,i).c
+        let n = if ch >= '0' && ch <= '9' { ch-48u32 }
+            else if ch >= 'a' && ch <= 'f' { ch-87u32 }
+            else if ch >= 'A' && ch <= 'F' { ch-55u32 }
+            else { return .None }
+        if text.len == 4 { bytes[i-1] = (n*17u32).to_u8() }
+        else if i%2 == 1 { bytes[i/2] = (n*16u32).to_u8() }
+        else { bytes[i/2-1] += n.to_u8() }
+    }
+    .Some(Rgba { r: bytes[0],g: bytes[1],b: bytes[2],a: bytes[3] })
+}
+
+/// Canonical uppercase hex, omitting alpha for opaque colors.
+pub fn Rgba.hex(c: Rgba) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = "#"
+    for byte in [c.r,c.g,c.b,c.a] {
+        if out.len == 7 && c.a == 255u8 { break }
+        let hi = byte.to_u64()/16
+        let lo = byte.to_u64()%16
+        out.push(digits[hi..hi+1])
+        out.push(digits[lo..lo+1])
+    }
+    out
+}
+
+priv fn picker_linear(fg: u8, bg: u8, alpha: f64) -> f64 {
+    let x = (fg.to_u64().to_f64()*alpha+bg.to_u64().to_f64()*(1.0-alpha))/255.0
+    if x <= 0.04045 { x/12.92 } else { std.f64.pow((x+0.055)/1.055,2.4) }
+}
+
+priv fn picker_luma(c: Rgba, bg: Rgba) -> f64 {
+    let a = c.a.to_u64().to_f64()/255.0
+    0.2126*picker_linear(c.r,bg.r,a)+0.7152*picker_linear(c.g,bg.g,a)+0.0722*picker_linear(c.b,bg.b,a)
+}
+
+/// WCAG contrast after source-over compositing in sRGB against opaque 0xRRGGBB.
+pub fn Rgba.contrast(c: Rgba, background: u32) -> f64 {
+    let bg = Rgba.rgb(background)
+    let x = picker_luma(c,bg)+0.05
+    let y = picker_luma(bg,bg)+0.05
+    if x > y { x/y } else { y/x }
+}

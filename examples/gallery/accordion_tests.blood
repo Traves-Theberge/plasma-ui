@@ -1,0 +1,96 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct SectionsApp { demo: gallery.SectionDemo = gallery.SectionDemo {}, compact: bool = false, rtl: bool = false }
+
+priv fn sections_draw(s: SectionsApp, mut v: ui.View<gallery.Msg>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    let dir = v.style(ui.Style { direction: if s.rtl { .RightToLeft } else { .LeftToRight } })
+    v.col("root",ui.Box { w: .Fill,style: dir }) { mut v => s.demo.render(mut v,p) }
+}
+
+priv fn sections_on(mut s: SectionsApp, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .More(.Sections(event)) { s.demo.handle(event,ui.key("root"),mut cmds) }
+    move cmds
+}
+
+priv fn head(key: str) -> ui.Id { plasma.accordion_id(ui.key("root").child("sections"),key) }
+
+priv fn press(mut s: SectionsApp, mut w: ui.Scene<gallery.Msg>, mut sh: ui.FakeShell, key: ui.KeyIn) {
+    w.input_with(mut s,ui.Input.Key { key },sections_draw,sections_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},sections_draw)
+}
+
+test "accordion changes keep one open, allow none or change one" {
+    let items = [plasma.AccordionItem { key: "a",label: "A",open: true },
+        plasma.AccordionItem { key: "b",label: "B" },plasma.AccordionItem { key: "c",label: "C",disabled: true }]
+    assert plasma.accordion_change(.Required,items,0,0) && !plasma.accordion_change(.Optional,items,0,0)
+    assert !plasma.accordion_change(.Required,items,1,0) && plasma.accordion_change(.Required,items,1,1)
+    assert plasma.accordion_change(.Multiple,items,1,0) && plasma.accordion_change(.Multiple,items,1,1)
+    for mode in [plasma.ToggleMode.Required,plasma.ToggleMode.Optional,plasma.ToggleMode.Multiple] {
+        for at in 0..3u64 {
+            assert plasma.accordion_change(mode,items,2,at) == items[at].open
+            assert plasma.accordion_change(mode,items,9,at) == items[at].open
+        }
+        assert !plasma.accordion_change(mode,items,0,3)
+    }
+    assert plasma.accordion_id(ui.Id.none(),"a").is_none() && plasma.accordion_id(ui.key("x"),"").is_none()
+}
+
+test "keys open sections and skip a disabled header in both densities" {
+    for compact in [false,true] {
+        let s = SectionsApp { compact }
+        let w = ui.Scene.new<gallery.Msg>(440.0,470.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},sections_draw)
+        ui.dispatch_with(mut w,mut s,.More(.Sections(.Lock)),sections_draw,sections_on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},sections_draw)
+        w.input_with(mut s,.Focus(head("input")),sections_draw,sections_on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},sections_draw)
+        press(mut s,mut w,mut sh,.Down)
+        assert w.focused() == head("network") && s.demo.open == [true,false,false]
+        press(mut s,mut w,mut sh,.Enter)
+        assert s.demo.open == [false,false,true] && w.focused() == head("network")
+        press(mut s,mut w,mut sh,.Space)
+        assert s.demo.open == [false,false,false]
+        press(mut s,mut w,mut sh,.Down)
+        assert w.focused() == head("input")
+        press(mut s,mut w,mut sh,.End)
+        assert w.focused() == head("network")
+        press(mut s,mut w,mut sh,.Home)
+        assert w.focused() == head("input")
+    }
+}
+
+test "closed content has no rectangle and an open section takes the full width" {
+    for rtl in [false,true] {
+        let s = SectionsApp { rtl }
+        let w = ui.Scene.new<gallery.Msg>(440.0,470.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},sections_draw)
+        let body = ui.key("root").child("sections").child("input").child("body")
+        let r = w.rect_of(body) ?? ui.Rect.zero()
+        let h = w.rect_of(head("input")) ?? ui.Rect.zero()
+        assert r.w == 440.0 && r.h > 0.0 && h.w == 440.0 && h.h >= plasma.MIN_TARGET && h.y+h.h <= r.y
+        ui.dispatch_with(mut w,mut s,.More(.Sections(.Nav(.Activate(head("input"))))),sections_draw,sections_on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},sections_draw)
+        assert w.rect_of(body) is .None && w.focused() == head("input")
+    }
+}
+
+test "leaving several open keeps the first, and a separate section toggles alone" {
+    let s = SectionsApp {}
+    let w = ui.Scene.new<gallery.Msg>(440.0,470.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},sections_draw)
+    ui.dispatch_with(mut w,mut s,.More(.Sections(.Mode)),sections_draw,sections_on)
+    ui.dispatch_with(mut w,mut s,.More(.Sections(.Nav(.Activate(head("network"))))),sections_draw,sections_on)
+    assert s.demo.open == [true,false,true]
+    ui.dispatch_with(mut w,mut s,.More(.Sections(.Mode)),sections_draw,sections_on)
+    assert s.demo.open == [true,false,false]
+    let details = plasma.collapsible_id(ui.key("root").child("details"))
+    w.input_with(mut s,.Focus(details),sections_draw,sections_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},sections_draw)
+    press(mut s,mut w,mut sh,.Enter)
+    assert s.demo.details && s.demo.open == [true,false,false] && w.focused() == details
+}

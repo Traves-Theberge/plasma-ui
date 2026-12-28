@@ -1,0 +1,105 @@
+namespace gallery
+
+@derive(Copy, Eq)
+pub enum MorePage { Index, Sections, Interval, Colors, Rating, Pages, Path, Steps, Scroll }
+
+pub enum MoreEvent {
+    Show, Back, Open(MorePage)
+    Sections(SectionEvent), Interval(RangeEvent), Colors(ColorDemoEvent), Rating(RatingEvent)
+    Pages(PaginationEvent), Path(BreadcrumbEvent), Steps(StepperEvent), Scroll(ScrollDemoEvent)
+}
+
+const MORE_PAGES: [MorePage;8] = [.Sections,.Interval,.Colors,.Rating,.Pages,.Path,.Steps,.Scroll]
+
+/// Further components behind Slider & Toggle, one at a time.
+pub struct MoreDemo {
+    active: bool = false
+    page: MorePage = .Index
+    sections: SectionDemo = SectionDemo {}
+    interval: RangeDemo = RangeDemo {}
+    colors: ColorDemo = ColorDemo {}
+    rating: RatingDemo = RatingDemo {}
+    pages: PaginationDemo = PaginationDemo {}
+    path: BreadcrumbDemo = BreadcrumbDemo {}
+    steps: StepperDemo = StepperDemo {}
+    scroll: ScrollDemo = ScrollDemo {}
+}
+
+fn more_link() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("header").child("more")
+}
+
+fn more_root() -> ui.Id { body_id(SLIDER).child("demo") }
+
+priv fn more_entry(page: MorePage) -> ui.Id { body_id(SLIDER).child("index").child(more_key(page)) }
+
+priv fn more_key(page: MorePage) -> str { 
+    match page {
+        .Index => "index", .Sections => "sections", .Interval => "interval", .Colors => "colors"
+        .Rating => "rating", .Pages => "pages", .Path => "path", .Steps => "steps", .Scroll => "scroll"
+    }
+ }
+
+fn more_title(page: MorePage) -> str { 
+    match page {
+        .Index => "More", .Sections => "Accordion", .Interval => "Range Slider", .Colors => "Color Picker"
+        .Rating => "Rating", .Pages => "Pagination", .Path => "Breadcrumb", .Steps => "Stepper", .Scroll => "Scroll Area"
+    }
+ }
+
+fn MoreDemo.handle(mut d: MoreDemo, move event: MoreEvent, mut cmds: ui.Cmds<Msg>) {
+    if !d.active {
+        if event is .Show { d.active = true; cmds.focus(more_entry(.Sections)) }
+        return
+    }
+    match move event {
+        .Show => ()
+        // The first Back returns to the list, the second to the sliders.
+        .Back => {
+            if d.page == .Index { d = MoreDemo {}; cmds.focus(more_link()) }
+            else { let from = d.page; d.page = .Index; cmds.focus(more_entry(from)) }
+        }
+        .Open(page) => d.page = page
+        .Sections(e) => if d.page == .Sections { d.sections.handle(e,more_root(),mut cmds) }
+        .Interval(e) => if d.page == .Interval { d.interval.handle(e) }
+        .Colors(e) => if d.page == .Colors { color_demo_handle(mut d.colors,move e) }
+        .Rating(e) => if d.page == .Rating { d.rating.handle(e) }
+        .Pages(e) => if d.page == .Pages { d.pages.handle(e) }
+        .Path(e) => if d.page == .Path { d.path.handle(e) }
+        .Steps(e) => if d.page == .Steps { d.steps.handle(e) }
+        .Scroll(e) => if d.page == .Scroll { d.scroll.handle(e) }
+    }
+}
+
+fn more_example(d: MoreDemo, mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
+    if d.page == .Index {
+        v.col("index",ui.Box { gap: p.metrics().gap,align: .Start }) { mut v =>
+            v.spacer("top",.Fill,.Fixed(p.metrics().gap))
+            for page in MORE_PAGES {
+                plasma.button(mut v,more_key(page),more_title(page),.Normal,p,.More(.Open(page)))
+            }
+        }
+        return
+    }
+    v.col("demo",ui.Box { w: .Fill }) { mut v =>
+        v.spacer("top",.Fill,.Fixed(p.metrics().gap))
+        match d.page {
+            .Index => ()
+            .Sections => d.sections.render(mut v,p)
+            .Interval => d.interval.view(mut v,p,{ e => Msg.More(.Interval(e)) })
+            .Colors => color_demo_view(d.colors,mut v,p,{ move e => Msg.More(.Colors(move e)) },std.num.min<f32>(352.0,width))
+            .Rating => d.rating.view(mut v,p,{ e => Msg.More(.Rating(e)) })
+            .Pages => d.pages.view(mut v,p,{ e => Msg.More(.Pages(e)) })
+            .Path => d.path.view(mut v,p,{ e => Msg.More(.Path(e)) })
+            .Steps => d.steps.view(mut v,p,{ e => Msg.More(.Steps(e)) },width)
+            .Scroll => d.scroll.view(mut v,p,{ e => Msg.More(.Scroll(e)) })
+        }
+    }
+}
+
+/// Read the scroll position after layout and input.
+fn settle_more(mut s: State, mut scene: ui.Scene<Msg>) {
+    if s.more.active && s.more.page == .Scroll {
+        let _ = s.more.scroll.area.settle(mut scene,more_root().child("patch").child("routes"))
+    }
+}

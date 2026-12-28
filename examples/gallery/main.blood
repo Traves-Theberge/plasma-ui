@@ -34,6 +34,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         if s.page == 9 && !s.loading.active && s.root.depth() == 0 { s.media.handle(event,mut cmds) }
         return move cmds
     }
+    if msg is .More(_) {
+        if s.page == SLIDER && s.root.depth() == 0 {
+            if move msg is .More(event) { s.more.handle(move event,mut cmds) }
+        }
+        return move cmds
+    }
     if msg is .Choices(event) {
         if s.page == 2 && s.root.depth() == 0 { s.choices.handle(event,mut cmds) }
         return move cmds
@@ -214,6 +220,7 @@ pub fn settle_scroll(mut state: State, mut scene: ui.Scene<Msg>) {
     settle_menus(mut state,mut scene)
     settle_commands(mut state,mut scene)
     settle_reader(mut state,mut scene)
+    settle_more(mut state,mut scene)
 }
 
 pub fn main() -> u8 {

@@ -2,7 +2,7 @@
 
 **Definition of done · Plasma 0.2.0 on Blood 0.0.25 · 2026-12-27**
 
-**Measured inventory, assessed against source.** 75 HAVE / 22 PARTIAL / 56 MISSING of 153 distinct capabilities. These counts measure scope. Work per capability varies. Existing usable behavior is recorded even where an entire reference family is incomplete.
+**Measured inventory, assessed against source.** 85 HAVE / 22 PARTIAL / 46 MISSING of 153 distinct capabilities. These counts measure scope. Work per capability varies. Existing usable behavior is recorded even where an entire reference family is incomplete.
 
 **Measured change.** Intake was 0 HAVE / 42 PARTIAL / 111 MISSING. [Focus Trap](focus.md) brought the inventory to 1 HAVE / 41 PARTIAL / 111 MISSING. [Focus management](management.md) brought it to 2 HAVE / 40 PARTIAL / 111 MISSING. [Keyboard navigation](keyboard.md) moved from PARTIAL to HAVE. The [accessibility semantics pass](semantics.md) moved the count from 3 HAVE / 39 PARTIAL / 111 MISSING to 4 HAVE / 38 PARTIAL / 111 MISSING. Native screen-reader delivery remains a separate requirement. The [Git consumer check](consumer.md#verified-git-dependency) moved Packaging to HAVE, bringing the total to 5 HAVE / 37 PARTIAL / 111 MISSING. The [mixer controls](slider.md) moved Slider and Toggle from MISSING to PARTIAL. The read-only meter is tracked with LinX and does not count as Progress. The [in-window gesture trial](gestures.md) moved Drag and drop from MISSING to PARTIAL. The [opt-in Linux bridge](semantics.md#linux-package-verification) moved the count from 5 HAVE / 40 PARTIAL / 108 MISSING to 6 HAVE / 39 PARTIAL / 108 MISSING. [Theme](theme.md) then moved from PARTIAL to HAVE, bringing the count to 7 HAVE / 38 PARTIAL / 108 MISSING. [Theme tokens](tokens.md) advanced from PARTIAL to HAVE, bringing the count to 8 HAVE / 37 PARTIAL / 108 MISSING. [Density](density.md) closed milestone 1.3 at 9 HAVE / 36 PARTIAL / 108 MISSING. [Direction](direction.md) opened 1.4 at 10 HAVE / 36 PARTIAL / 107 MISSING. [Localization](localization.md) moved from MISSING to HAVE, bringing the count to 11 HAVE / 36 PARTIAL / 106 MISSING. [Motion](motion.md) moved from MISSING to HAVE, bringing the count to 12 HAVE / 36 PARTIAL / 105 MISSING. [Layout and resizing](layout.md) moved from PARTIAL to HAVE, bringing the count to 13 HAVE / 35 PARTIAL / 105 MISSING. [Invalidation and scheduling](scheduling.md) moved from PARTIAL to HAVE, bringing the count to 14 HAVE / 34 PARTIAL / 105 MISSING. [Testing and profiling](profiling.md) closed milestone 1.5 at 15 HAVE / 33 PARTIAL / 105 MISSING. [Root View](root.md) moved from MISSING to HAVE, bringing the count to 16 HAVE / 33 PARTIAL / 104 MISSING. [Slot](slot.md) moved from MISSING to HAVE, bringing the count to 17 HAVE / 33 PARTIAL / 103 MISSING. [Portal](portal.md) moved from MISSING to HAVE, bringing the count to 18 HAVE / 33 PARTIAL / 102 MISSING. The [Toggle speech fix](toggle.md) moved Toggle from PARTIAL to HAVE, bringing the count to 19 HAVE / 32 PARTIAL / 102 MISSING. [Dismissable Layer](layer.md) moved from PARTIAL to HAVE, bringing the count to 20 HAVE / 31 PARTIAL / 102 MISSING. [Overlay and dialog stack](stack.md) closed milestone 2.1 at 21 HAVE / 30 PARTIAL / 102 MISSING. [Placement and collision](placement.md) opened milestone 2.2 at 22 HAVE / 30 PARTIAL / 101 MISSING. [Popup](popup.md) moved through 22 HAVE / 31 PARTIAL / 100 MISSING to 23 HAVE / 30 PARTIAL / 100 MISSING. [Popover](popover.md) moved through 23 HAVE / 31 PARTIAL / 99 MISSING to 24 HAVE / 30 PARTIAL / 99 MISSING, closing milestone 2.2. [Dialog](dialog.md) brought the inventory to 25 HAVE / 29 PARTIAL / 99 MISSING. [Tabs](api.md) moved from MISSING to PARTIAL, bringing the count to 25 HAVE / 30 PARTIAL / 98 MISSING. [Alert Dialog](alert-dialog.md) closed milestone 2.3 at 26 HAVE / 29 PARTIAL / 98 MISSING. [Hover surfaces and panels](surfaces.md), [notifications](toast.md) and [action groups](actions.md) brought the working tree to 35 HAVE / 27 PARTIAL / 91 MISSING. [Binary and exclusive choices](choices.md) closed milestone 3.2 at 39 HAVE / 24 PARTIAL / 90 MISSING. [Icons and images](media.md) closed milestone 3.3 at 44 HAVE / 24 PARTIAL / 85 MISSING. [Labels, type and links](labels.md) closed milestone 3.4 at 49 HAVE / 23 PARTIAL / 81 MISSING. [Content layout](content.md) closed milestone 3.5 at 56 HAVE / 21 PARTIAL / 76 MISSING. [Feedback and loading](loading.md) closed milestone 3.6 at 61 HAVE / 20 PARTIAL / 72 MISSING. [Labeled inputs](inputs.md) closed milestone 4.1 at 66 HAVE / 17 PARTIAL / 70 MISSING. [Number Input and Form](number.md) brought milestone 4.2 to two of four and the inventory to 68 HAVE / 16 PARTIAL / 69 MISSING. The merged pull requests brought the count to 68 HAVE / 26 PARTIAL / 59 MISSING. [Input OTP](otp.md) brought milestone 4.2 to three of four at 69 HAVE / 26 PARTIAL / 58 MISSING. [Password Toggle Field](password.md) closed milestone 4.2 at 70 HAVE / 26 PARTIAL / 57 MISSING. [Text Selection](text-selection.md) opened milestone 4.3 at 71 HAVE / 25 PARTIAL / 57 MISSING. [History](history.md) brought it to two of five at 72 HAVE / 24 PARTIAL / 57 MISSING. [IME](ime.md) and [Clipboard integration](clipboard.md) brought it to four of five at 74 HAVE / 22 PARTIAL / 57 MISSING. [Copy button](copy-button.md) closed milestone 4.3 at 75 HAVE / 22 PARTIAL / 56 MISSING.
 
@@ -225,9 +225,9 @@ Make field behavior reliable with native input and validation before adding more
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys, disabled states and [grip and rail styles](api.md#controlled-slider). The [Linux reader](slider.md#linux-slider-reader) exposes the range and formatted value. A two-thumb interval and assistive value setting remain open. |
-| Rating | G | MISSING | Provide clearable rating, read-only mode and keyboard movement. |
-| Color Picker | G B | MISSING | Offer channel entry, swatches, contrast and alpha handling. |
+| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys, disabled states and [grip and rail styles](api.md#controlled-slider). The [Linux reader](slider.md#linux-slider-reader) exposes the range and formatted value. A [two-thumb interval](range-slider.md) passed its [checks](example-checks.md). Setting the value from assistive technology remains [blocked by Blood](range-slider.md#accessibility-and-limits). |
+| Rating | G | HAVE | [Whole-star score with clearing, read-only mode and keys](rating.md) · [Checks](example-checks.md) |
+| Color Picker | G B | HAVE | [Plane, hue, alpha, hex and channel entry, swatches and contrast](color-picker.md) · [Checks](example-checks.md) |
 
 ### 5. Collections and navigation
 
@@ -237,9 +237,9 @@ Build scrolling, virtualization and keyboard collections before toolbar and menu
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Scroll Area | G S R | MISSING | Expose scrolling beyond the gallery’s raw Blood viewport. |
-| Scrollbar | B | MISSING | Provide thumb sizing, tracks and keyboard control. |
-| Scroll Fade | S | MISSING | Indicate overflow without hiding focus. |
+| Scroll Area | G S R | HAVE | [Named viewport on either or both axes, with keys, wheel and focus reveal](scroll-area.md) · [Checks](example-checks.md) |
+| Scrollbar | B | HAVE | [Proportional thumb, track paging, capture and keys](scrollbar.md) · [Checks](example-checks.md) |
+| Scroll Fade | S | HAVE | [Edge hints in the gutter, clear of content and focus rings](scroll-fade.md) · [Checks](example-checks.md) |
 | Virtualization | F | PARTIAL | Picker windows are bounded manually. Add keyed ranges, overscan, variable heights and focus retention. |
 | Virtual List | G B | MISSING | Build a general virtual list with reveal, selection and accessible counts. |
 | List | G | MISSING | Generalize keyed rows, keyboard selection and empty states. |
@@ -249,8 +249,8 @@ Build scrolling, virtualization and keyboard collections before toolbar and menu
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
 | Drag and drop | F | PARTIAL | [Captured in-window gestures](gestures.md) cover stable IDs, group and box selection, target feedback and cancellation. [LinX Sound Map](gestures.md#linx-sound-map-trial) verified both layouts and tested list changes in the shared model. Add typed transfers, external files, accessible keyboard alternatives and main gallery coverage. |
-| Collapsible | G B S R | MISSING | Provide controlled disclosure with expanded state. |
-| Accordion | G B S R | MISSING | Compose single and multiple disclosure sections with focus navigation. |
+| Collapsible | G B S R | HAVE | [Controlled section with expanded state](accordion.md#collapsible) · [Checks](example-checks.md) |
+| Accordion | G B S R | HAVE | [Single, optional or multiple open sections with header navigation](accordion.md#accordion) · [Checks](example-checks.md) |
 | Tabs | G B S R | PARTIAL | [`tabs_with`](api.md#tabs) is one Tab stop in both orientations and writing directions, with manual or automatic activation and a named panel. Gaps: Blood 0.0.25 has no tab, tab list or tab panel role; the optional Linux bridge gives `tabs` and `tabs_with` the page tab role but has no tab list role and no link from a tab to its panel; Orca has not heard it. |
 | Toolbar | G R | MISSING | Group actions with roving focus, labels and overflow. |
 
@@ -271,9 +271,9 @@ Build scrolling, virtualization and keyboard collections before toolbar and menu
 | Navigation Menu | S R | MISSING | Compose links, nested panels and current-item semantics. |
 | Nav Stack | B | MISSING | Handle push, pop, back and view restoration. |
 | Sidebar | G S | MISSING | Extract a reusable collapsible navigation shell with sections and active states. |
-| Breadcrumb | S | MISSING | Expose a path, current item and overflow. |
-| Pagination | G B S | MISSING | Provide range, disabled boundaries and keyboard navigation. |
-| Stepper | G | MISSING | Track steps, completion, error and optional navigation. |
+| Breadcrumb | S | HAVE | [Path links, current item and an overflow button](breadcrumb.md) · [Checks](example-checks.md) |
+| Pagination | G B S | HAVE | [Fixed-size page range with disabled boundaries and keys](pagination.md) · [Checks](example-checks.md) |
+| Stepper | G | HAVE | [Progress, completion, error and optional navigation on both axes](stepper.md) · [Checks](example-checks.md) |
 
 ### 6. Composite workflows and desktop layout
 

@@ -433,6 +433,12 @@ elif sys.argv[1:2] and sys.argv[1] in ("--share-dark", "--share-light", "--share
     if mode != "speech":
         counts = struct.Struct("=7Q")
     share.verify(sys.modules[__name__], mode)
+elif sys.argv[1:2] and sys.argv[1] in ("--more-dark", "--more-light", "--more-contrast", "--more-speech"):
+    import more
+    mode = sys.argv[1].split("-")[-1]
+    if mode != "speech":
+        counts = struct.Struct("=7Q")
+    more.verify(sys.modules[__name__], mode)
 elif sys.argv[1:2] and sys.argv[1] in ("--inputs-dark", "--inputs-light", "--inputs-contrast", "--inputs-speech"):
     import inputs
     mode = sys.argv[1].split("-")[-1]

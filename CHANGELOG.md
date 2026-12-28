@@ -17,6 +17,9 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Input methods](docs/ime.md) such as Japanese and Korean in text fields, including multi-line notes. On Linux this needs Wayland and the bindings described in the guide.
 - [Copy, cut and paste](docs/clipboard.md) in multi-line notes, and a result for every field when the clipboard refuses or has no text.
 - [Copy button](docs/copy-button.md) that shows whether the copy worked, and vector icons in `Button`.
+- [Accordion and Collapsible](docs/accordion.md), [Breadcrumb](docs/breadcrumb.md), [Pagination](docs/pagination.md) and [Stepper](docs/stepper.md).
+- [Range Slider](docs/range-slider.md), [Rating](docs/rating.md) and an inline [Color Picker](docs/color-picker.md) with alpha and contrast.
+- [Scroll Area](docs/scroll-area.md) on either or both axes, with [scrollbars](docs/scrollbar.md) and [edge fades](docs/scroll-fade.md).
 - [History](docs/history.md) for undo and redo of application changes, with grouping, a size limit, shortcuts and buttons.
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.
 - [Component guides](docs/components/) with examples that are compiled by `./scripts/check-guides`.

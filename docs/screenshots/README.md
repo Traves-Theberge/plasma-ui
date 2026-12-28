@@ -663,3 +663,143 @@ The [private sample import checks](../loading.md) capture scanning with motion e
 | Contrast | Regular | 480 × 470 | [Ready](copy-button/contrast-narrow-regular-ready.png) | [Copied](copy-button/contrast-narrow-regular-copied.png) | [Refused](copy-button/contrast-narrow-regular-refused.png) | [Closed](copy-button/contrast-narrow-regular-closed.png) |
 | Contrast | Compact | 820 × 486 | [Ready](copy-button/contrast-wide-compact-ready.png) | [Copied](copy-button/contrast-wide-compact-copied.png) | [Refused](copy-button/contrast-wide-compact-refused.png) | [Closed](copy-button/contrast-wide-compact-closed.png) |
 | Contrast | Compact | 480 × 470 | [Ready](copy-button/contrast-narrow-compact-ready.png) | [Copied](copy-button/contrast-narrow-compact-copied.png) | [Refused](copy-button/contrast-narrow-compact-refused.png) | [Closed](copy-button/contrast-narrow-compact-closed.png) |
+
+## Examples behind More
+
+[Private Xvfb checks](../example-checks.md) of eight pages.
+
+### Accordion
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Details](accordion/dark-wide-regular-details.png) · [Locked](accordion/dark-wide-regular-locked.png) · [Open](accordion/dark-wide-regular-open.png) |
+| Dark | Regular | 480 × 470 | [Details](accordion/dark-narrow-regular-details.png) · [Locked](accordion/dark-narrow-regular-locked.png) · [Open](accordion/dark-narrow-regular-open.png) |
+| Dark | Compact | 820 × 486 | [Details](accordion/dark-wide-compact-details.png) · [Locked](accordion/dark-wide-compact-locked.png) · [Open](accordion/dark-wide-compact-open.png) |
+| Dark | Compact | 480 × 470 | [Details](accordion/dark-narrow-compact-details.png) · [Locked](accordion/dark-narrow-compact-locked.png) · [Open](accordion/dark-narrow-compact-open.png) |
+| Light | Regular | 820 × 486 | [Details](accordion/light-wide-regular-details.png) · [Locked](accordion/light-wide-regular-locked.png) · [Open](accordion/light-wide-regular-open.png) |
+| Light | Regular | 480 × 470 | [Details](accordion/light-narrow-regular-details.png) · [Locked](accordion/light-narrow-regular-locked.png) · [Open](accordion/light-narrow-regular-open.png) |
+| Light | Compact | 820 × 486 | [Details](accordion/light-wide-compact-details.png) · [Locked](accordion/light-wide-compact-locked.png) · [Open](accordion/light-wide-compact-open.png) |
+| Light | Compact | 480 × 470 | [Details](accordion/light-narrow-compact-details.png) · [Locked](accordion/light-narrow-compact-locked.png) · [Open](accordion/light-narrow-compact-open.png) |
+| Contrast | Regular | 820 × 486 | [Details](accordion/contrast-wide-regular-details.png) · [Locked](accordion/contrast-wide-regular-locked.png) · [Open](accordion/contrast-wide-regular-open.png) |
+| Contrast | Regular | 480 × 470 | [Details](accordion/contrast-narrow-regular-details.png) · [Locked](accordion/contrast-narrow-regular-locked.png) · [Open](accordion/contrast-narrow-regular-open.png) |
+| Contrast | Compact | 820 × 486 | [Details](accordion/contrast-wide-compact-details.png) · [Locked](accordion/contrast-wide-compact-locked.png) · [Open](accordion/contrast-wide-compact-open.png) |
+| Contrast | Compact | 480 × 470 | [Details](accordion/contrast-narrow-compact-details.png) · [Locked](accordion/contrast-narrow-compact-locked.png) · [Open](accordion/contrast-narrow-compact-open.png) |
+
+### Range Slider
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Moved](range-slider/dark-wide-regular-moved.png) · [Ready](range-slider/dark-wide-regular-ready.png) |
+| Dark | Regular | 480 × 470 | [Moved](range-slider/dark-narrow-regular-moved.png) · [Ready](range-slider/dark-narrow-regular-ready.png) |
+| Dark | Compact | 820 × 486 | [Moved](range-slider/dark-wide-compact-moved.png) · [Ready](range-slider/dark-wide-compact-ready.png) |
+| Dark | Compact | 480 × 470 | [Moved](range-slider/dark-narrow-compact-moved.png) · [Ready](range-slider/dark-narrow-compact-ready.png) |
+| Light | Regular | 820 × 486 | [Moved](range-slider/light-wide-regular-moved.png) · [Ready](range-slider/light-wide-regular-ready.png) |
+| Light | Regular | 480 × 470 | [Moved](range-slider/light-narrow-regular-moved.png) · [Ready](range-slider/light-narrow-regular-ready.png) |
+| Light | Compact | 820 × 486 | [Moved](range-slider/light-wide-compact-moved.png) · [Ready](range-slider/light-wide-compact-ready.png) |
+| Light | Compact | 480 × 470 | [Moved](range-slider/light-narrow-compact-moved.png) · [Ready](range-slider/light-narrow-compact-ready.png) |
+| Contrast | Regular | 820 × 486 | [Moved](range-slider/contrast-wide-regular-moved.png) · [Ready](range-slider/contrast-wide-regular-ready.png) |
+| Contrast | Regular | 480 × 470 | [Moved](range-slider/contrast-narrow-regular-moved.png) · [Ready](range-slider/contrast-narrow-regular-ready.png) |
+| Contrast | Compact | 820 × 486 | [Moved](range-slider/contrast-wide-compact-moved.png) · [Ready](range-slider/contrast-wide-compact-ready.png) |
+| Contrast | Compact | 480 × 470 | [Moved](range-slider/contrast-narrow-compact-moved.png) · [Ready](range-slider/contrast-narrow-compact-ready.png) |
+
+### Color Picker
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Changed](color-picker/dark-wide-regular-changed.png) · [Ready](color-picker/dark-wide-regular-ready.png) |
+| Dark | Regular | 480 × 470 | [Changed](color-picker/dark-narrow-regular-changed.png) · [Ready](color-picker/dark-narrow-regular-ready.png) |
+| Dark | Compact | 820 × 486 | [Changed](color-picker/dark-wide-compact-changed.png) · [Ready](color-picker/dark-wide-compact-ready.png) |
+| Dark | Compact | 480 × 470 | [Changed](color-picker/dark-narrow-compact-changed.png) · [Ready](color-picker/dark-narrow-compact-ready.png) |
+| Light | Regular | 820 × 486 | [Changed](color-picker/light-wide-regular-changed.png) · [Ready](color-picker/light-wide-regular-ready.png) |
+| Light | Regular | 480 × 470 | [Changed](color-picker/light-narrow-regular-changed.png) · [Ready](color-picker/light-narrow-regular-ready.png) |
+| Light | Compact | 820 × 486 | [Changed](color-picker/light-wide-compact-changed.png) · [Ready](color-picker/light-wide-compact-ready.png) |
+| Light | Compact | 480 × 470 | [Changed](color-picker/light-narrow-compact-changed.png) · [Ready](color-picker/light-narrow-compact-ready.png) |
+| Contrast | Regular | 820 × 486 | [Changed](color-picker/contrast-wide-regular-changed.png) · [Ready](color-picker/contrast-wide-regular-ready.png) |
+| Contrast | Regular | 480 × 470 | [Changed](color-picker/contrast-narrow-regular-changed.png) · [Ready](color-picker/contrast-narrow-regular-ready.png) |
+| Contrast | Compact | 820 × 486 | [Changed](color-picker/contrast-wide-compact-changed.png) · [Ready](color-picker/contrast-wide-compact-ready.png) |
+| Contrast | Compact | 480 × 470 | [Changed](color-picker/contrast-narrow-compact-changed.png) · [Ready](color-picker/contrast-narrow-compact-ready.png) |
+
+### Rating
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Focus](rating/dark-wide-regular-focus.png) · [Read only](rating/dark-wide-regular-read-only.png) · [Three](rating/dark-wide-regular-three.png) |
+| Dark | Regular | 480 × 470 | [Focus](rating/dark-narrow-regular-focus.png) · [Read only](rating/dark-narrow-regular-read-only.png) · [Three](rating/dark-narrow-regular-three.png) |
+| Dark | Compact | 820 × 486 | [Focus](rating/dark-wide-compact-focus.png) · [Read only](rating/dark-wide-compact-read-only.png) · [Three](rating/dark-wide-compact-three.png) |
+| Dark | Compact | 480 × 470 | [Focus](rating/dark-narrow-compact-focus.png) · [Read only](rating/dark-narrow-compact-read-only.png) · [Three](rating/dark-narrow-compact-three.png) |
+| Light | Regular | 820 × 486 | [Focus](rating/light-wide-regular-focus.png) · [Read only](rating/light-wide-regular-read-only.png) · [Three](rating/light-wide-regular-three.png) |
+| Light | Regular | 480 × 470 | [Focus](rating/light-narrow-regular-focus.png) · [Read only](rating/light-narrow-regular-read-only.png) · [Three](rating/light-narrow-regular-three.png) |
+| Light | Compact | 820 × 486 | [Focus](rating/light-wide-compact-focus.png) · [Read only](rating/light-wide-compact-read-only.png) · [Three](rating/light-wide-compact-three.png) |
+| Light | Compact | 480 × 470 | [Focus](rating/light-narrow-compact-focus.png) · [Read only](rating/light-narrow-compact-read-only.png) · [Three](rating/light-narrow-compact-three.png) |
+| Contrast | Regular | 820 × 486 | [Focus](rating/contrast-wide-regular-focus.png) · [Read only](rating/contrast-wide-regular-read-only.png) · [Three](rating/contrast-wide-regular-three.png) |
+| Contrast | Regular | 480 × 470 | [Focus](rating/contrast-narrow-regular-focus.png) · [Read only](rating/contrast-narrow-regular-read-only.png) · [Three](rating/contrast-narrow-regular-three.png) |
+| Contrast | Compact | 820 × 486 | [Focus](rating/contrast-wide-compact-focus.png) · [Read only](rating/contrast-wide-compact-read-only.png) · [Three](rating/contrast-wide-compact-three.png) |
+| Contrast | Compact | 480 × 470 | [Focus](rating/contrast-narrow-compact-focus.png) · [Read only](rating/contrast-narrow-compact-read-only.png) · [Three](rating/contrast-narrow-compact-three.png) |
+
+### Pagination
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [First](pagination/dark-wide-regular-first.png) · [Last](pagination/dark-wide-regular-last.png) · [Middle](pagination/dark-wide-regular-middle.png) |
+| Dark | Regular | 480 × 470 | [First](pagination/dark-narrow-regular-first.png) · [Last](pagination/dark-narrow-regular-last.png) · [Middle](pagination/dark-narrow-regular-middle.png) |
+| Dark | Compact | 820 × 486 | [First](pagination/dark-wide-compact-first.png) · [Last](pagination/dark-wide-compact-last.png) · [Middle](pagination/dark-wide-compact-middle.png) |
+| Dark | Compact | 480 × 470 | [First](pagination/dark-narrow-compact-first.png) · [Last](pagination/dark-narrow-compact-last.png) · [Middle](pagination/dark-narrow-compact-middle.png) |
+| Light | Regular | 820 × 486 | [First](pagination/light-wide-regular-first.png) · [Last](pagination/light-wide-regular-last.png) · [Middle](pagination/light-wide-regular-middle.png) |
+| Light | Regular | 480 × 470 | [First](pagination/light-narrow-regular-first.png) · [Last](pagination/light-narrow-regular-last.png) · [Middle](pagination/light-narrow-regular-middle.png) |
+| Light | Compact | 820 × 486 | [First](pagination/light-wide-compact-first.png) · [Last](pagination/light-wide-compact-last.png) · [Middle](pagination/light-wide-compact-middle.png) |
+| Light | Compact | 480 × 470 | [First](pagination/light-narrow-compact-first.png) · [Last](pagination/light-narrow-compact-last.png) · [Middle](pagination/light-narrow-compact-middle.png) |
+| Contrast | Regular | 820 × 486 | [First](pagination/contrast-wide-regular-first.png) · [Last](pagination/contrast-wide-regular-last.png) · [Middle](pagination/contrast-wide-regular-middle.png) |
+| Contrast | Regular | 480 × 470 | [First](pagination/contrast-narrow-regular-first.png) · [Last](pagination/contrast-narrow-regular-last.png) · [Middle](pagination/contrast-narrow-regular-middle.png) |
+| Contrast | Compact | 820 × 486 | [First](pagination/contrast-wide-compact-first.png) · [Last](pagination/contrast-wide-compact-last.png) · [Middle](pagination/contrast-wide-compact-middle.png) |
+| Contrast | Compact | 480 × 470 | [First](pagination/contrast-narrow-compact-first.png) · [Last](pagination/contrast-narrow-compact-last.png) · [Middle](pagination/contrast-narrow-compact-middle.png) |
+
+### Breadcrumb
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Collapsed](breadcrumb/dark-wide-regular-collapsed.png) · [Open](breadcrumb/dark-wide-regular-open.png) · [Visited](breadcrumb/dark-wide-regular-visited.png) |
+| Dark | Regular | 480 × 470 | [Collapsed](breadcrumb/dark-narrow-regular-collapsed.png) · [Open](breadcrumb/dark-narrow-regular-open.png) · [Visited](breadcrumb/dark-narrow-regular-visited.png) |
+| Dark | Compact | 820 × 486 | [Collapsed](breadcrumb/dark-wide-compact-collapsed.png) · [Open](breadcrumb/dark-wide-compact-open.png) · [Visited](breadcrumb/dark-wide-compact-visited.png) |
+| Dark | Compact | 480 × 470 | [Collapsed](breadcrumb/dark-narrow-compact-collapsed.png) · [Open](breadcrumb/dark-narrow-compact-open.png) · [Visited](breadcrumb/dark-narrow-compact-visited.png) |
+| Light | Regular | 820 × 486 | [Collapsed](breadcrumb/light-wide-regular-collapsed.png) · [Open](breadcrumb/light-wide-regular-open.png) · [Visited](breadcrumb/light-wide-regular-visited.png) |
+| Light | Regular | 480 × 470 | [Collapsed](breadcrumb/light-narrow-regular-collapsed.png) · [Open](breadcrumb/light-narrow-regular-open.png) · [Visited](breadcrumb/light-narrow-regular-visited.png) |
+| Light | Compact | 820 × 486 | [Collapsed](breadcrumb/light-wide-compact-collapsed.png) · [Open](breadcrumb/light-wide-compact-open.png) · [Visited](breadcrumb/light-wide-compact-visited.png) |
+| Light | Compact | 480 × 470 | [Collapsed](breadcrumb/light-narrow-compact-collapsed.png) · [Open](breadcrumb/light-narrow-compact-open.png) · [Visited](breadcrumb/light-narrow-compact-visited.png) |
+| Contrast | Regular | 820 × 486 | [Collapsed](breadcrumb/contrast-wide-regular-collapsed.png) · [Open](breadcrumb/contrast-wide-regular-open.png) · [Visited](breadcrumb/contrast-wide-regular-visited.png) |
+| Contrast | Regular | 480 × 470 | [Collapsed](breadcrumb/contrast-narrow-regular-collapsed.png) · [Open](breadcrumb/contrast-narrow-regular-open.png) · [Visited](breadcrumb/contrast-narrow-regular-visited.png) |
+| Contrast | Compact | 820 × 486 | [Collapsed](breadcrumb/contrast-wide-compact-collapsed.png) · [Open](breadcrumb/contrast-wide-compact-open.png) · [Visited](breadcrumb/contrast-wide-compact-visited.png) |
+| Contrast | Compact | 480 × 470 | [Collapsed](breadcrumb/contrast-narrow-compact-collapsed.png) · [Open](breadcrumb/contrast-narrow-compact-open.png) · [Visited](breadcrumb/contrast-narrow-compact-visited.png) |
+
+### Stepper
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Across](stepper/dark-wide-regular-across.png) · [Down](stepper/dark-wide-regular-down.png) |
+| Dark | Regular | 480 × 470 | [Across](stepper/dark-narrow-regular-across.png) · [Down](stepper/dark-narrow-regular-down.png) |
+| Dark | Compact | 820 × 486 | [Across](stepper/dark-wide-compact-across.png) · [Down](stepper/dark-wide-compact-down.png) |
+| Dark | Compact | 480 × 470 | [Across](stepper/dark-narrow-compact-across.png) · [Down](stepper/dark-narrow-compact-down.png) |
+| Light | Regular | 820 × 486 | [Across](stepper/light-wide-regular-across.png) · [Down](stepper/light-wide-regular-down.png) |
+| Light | Regular | 480 × 470 | [Across](stepper/light-narrow-regular-across.png) · [Down](stepper/light-narrow-regular-down.png) |
+| Light | Compact | 820 × 486 | [Across](stepper/light-wide-compact-across.png) · [Down](stepper/light-wide-compact-down.png) |
+| Light | Compact | 480 × 470 | [Across](stepper/light-narrow-compact-across.png) · [Down](stepper/light-narrow-compact-down.png) |
+| Contrast | Regular | 820 × 486 | [Across](stepper/contrast-wide-regular-across.png) · [Down](stepper/contrast-wide-regular-down.png) |
+| Contrast | Regular | 480 × 470 | [Across](stepper/contrast-narrow-regular-across.png) · [Down](stepper/contrast-narrow-regular-down.png) |
+| Contrast | Compact | 820 × 486 | [Across](stepper/contrast-wide-compact-across.png) · [Down](stepper/contrast-wide-compact-down.png) |
+| Contrast | Compact | 480 × 470 | [Across](stepper/contrast-narrow-compact-across.png) · [Down](stepper/contrast-narrow-compact-down.png) |
+
+### Scroll Area
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Moved](scroll-area/dark-wide-regular-moved.png) · [Start](scroll-area/dark-wide-regular-start.png) |
+| Dark | Regular | 480 × 470 | [Moved](scroll-area/dark-narrow-regular-moved.png) · [Start](scroll-area/dark-narrow-regular-start.png) |
+| Dark | Compact | 820 × 486 | [Moved](scroll-area/dark-wide-compact-moved.png) · [Start](scroll-area/dark-wide-compact-start.png) |
+| Dark | Compact | 480 × 470 | [Moved](scroll-area/dark-narrow-compact-moved.png) · [Start](scroll-area/dark-narrow-compact-start.png) |
+| Light | Regular | 820 × 486 | [Moved](scroll-area/light-wide-regular-moved.png) · [Start](scroll-area/light-wide-regular-start.png) |
+| Light | Regular | 480 × 470 | [Moved](scroll-area/light-narrow-regular-moved.png) · [Start](scroll-area/light-narrow-regular-start.png) |
+| Light | Compact | 820 × 486 | [Moved](scroll-area/light-wide-compact-moved.png) · [Start](scroll-area/light-wide-compact-start.png) |
+| Light | Compact | 480 × 470 | [Moved](scroll-area/light-narrow-compact-moved.png) · [Start](scroll-area/light-narrow-compact-start.png) |
+| Contrast | Regular | 820 × 486 | [Moved](scroll-area/contrast-wide-regular-moved.png) · [Start](scroll-area/contrast-wide-regular-start.png) |
+| Contrast | Regular | 480 × 470 | [Moved](scroll-area/contrast-narrow-regular-moved.png) · [Start](scroll-area/contrast-narrow-regular-start.png) |
+| Contrast | Compact | 820 × 486 | [Moved](scroll-area/contrast-wide-compact-moved.png) · [Start](scroll-area/contrast-wide-compact-start.png) |
+| Contrast | Compact | 480 × 470 | [Moved](scroll-area/contrast-narrow-compact-moved.png) · [Start](scroll-area/contrast-narrow-compact-start.png) |

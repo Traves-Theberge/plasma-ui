@@ -1,0 +1,46 @@
+namespace gallery
+
+/// Messages for the routing matrix example.
+@derive(Copy)
+pub enum ScrollDemoEvent { Scroll(plasma.ScrollEvent), Source, Destination }
+
+/// A small two-axis patch bay with a selectable endpoint on each row.
+pub struct ScrollDemo {
+    area: plasma.ScrollArea = plasma.ScrollArea.new()
+    spec: plasma.ScrollSpec = plasma.ScrollSpec { width: 204.0,height: 112.0,axes: .Both,content_width: 360.0 }
+    destination: bool = false
+    short: bool = false
+}
+
+/// Accept scroll requests and remember the selected side.
+pub fn ScrollDemo.handle(mut s: ScrollDemo, event: ScrollDemoEvent) {
+    match event {
+        .Scroll(e) => s.area.handle(e)
+        .Source => s.destination = false
+        .Destination => s.destination = true
+    }
+}
+
+/// Mount under "patch" → "routes". Call area.settle with that root after the step.
+pub fn ScrollDemo.view<Msg>(s: ScrollDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |ScrollDemoEvent| -> Msg) {
+    v.scope("patch",|move e: ScrollDemoEvent| -> Msg { send(e) }) { mut v =>
+        s.matrix(mut v,p)
+    }
+}
+
+priv fn ScrollDemo.matrix(s: ScrollDemo, mut v: ui.View<ScrollDemoEvent>, p: plasma.Palette) {
+    s.area.render(mut v,"routes","Audio routes",s.spec,p,|e| ScrollDemoEvent.Scroll(e)) { mut v =>
+        let count = if s.short { 1u64 } else { 8u64 }
+        for i in 0..count {
+            let row = v.open_row_at("route",i,ui.Box { pad: ui.Insets.all(p.tokens.space.stack) })
+            let source = plasma.Button { disabled: s.spec.disabled,kind: if s.destination { .Quiet } else { .Normal } }
+            let dest = plasma.Button { disabled: s.spec.disabled,kind: if s.destination { .Normal } else { .Quiet } }
+            source.render(mut v,"source",match i {
+                0 => "Voice",1 => "Game",2 => "Music",3 => "Chat",4 => "System",5 => "Alerts",6 => "Line",_ => "Aux"
+            },p,.Source)
+            v.spacer("gap",.Fill,.Fixed(1.0))
+            dest.render(mut v,"dest",if i%2 == 0 { "Monitor" } else { "Stream" },p,.Destination)
+            v.end(move row)
+        }
+    }
+}

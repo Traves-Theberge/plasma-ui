@@ -1,0 +1,94 @@
+namespace gallery
+
+priv fn stepper_draw(s: StepperDemo, mut v: ui.View<StepperEvent>) {
+    s.view(mut v,plasma.Palette {},|event| event)
+}
+
+priv fn stepper_on(mut s: StepperDemo, move event: StepperEvent, move cmds: ui.Cmds<StepperEvent>) -> ui.Cmds<StepperEvent> {
+    s.handle(event)
+    move cmds
+}
+
+test "setup order follows layout and Tab skips the locked finish step" {
+    for vertical in [false,true] {
+        let s = StepperDemo { vertical }
+        let w = ui.Scene.new<StepperEvent>(440.0,320.0)
+        let sh = ui.FakeShell {}
+        let root = ui.key("setup")
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},stepper_draw)
+        let first = root.child("room").child("control")
+        assert std.text.contains(w.a11y.speak(root.child("test").child("control")),"Error")
+        let a = w.rect_of(first) ?? ui.Rect.zero()
+        let b = w.rect_of(root.child("finish").child("control")) ?? ui.Rect.zero()
+        assert a.w >= plasma.MIN_TARGET && b.x+b.w <= 440.0
+        if vertical { assert b.y > a.y && b.x == a.x }
+        else { assert b.x > a.x && b.y == a.y }
+        for key in [ui.KeyIn.Tab,.Tab,.Tab,.Space] {
+            w.input_with(mut s,.Key { key },stepper_draw,stepper_on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},stepper_draw)
+        }
+        assert s.current == 2
+        w.input_with(mut s,.Key { key: .Tab },stepper_draw,stepper_on)
+        assert w.focused() == first
+        w.input_with(mut s,.Key { key: .Enter },stepper_draw,stepper_on)
+        assert s.current == 0
+    }
+}
+
+test "passive and disabled steps cannot navigate" {
+    for disabled in [false,true] {
+        let s = StepperDemo { disabled,navigate: disabled }
+        let w = ui.Scene.new<StepperEvent>(440.0,320.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},stepper_draw)
+        w.input_with(mut s,.Key { key: .Tab },stepper_draw,stepper_on)
+        assert w.focused().is_none()
+    }
+}
+
+// Exercise callback wrapping and the four examples together in a narrow pane.
+@derive(Copy)
+priv enum PaneEvent {
+    Score(RatingEvent)
+    Page(PaginationEvent)
+    File(BreadcrumbEvent)
+    Setup(StepperEvent)
+}
+
+priv fn navigation_pane(theme: plasma.Theme, mut v: ui.View<PaneEvent>) {
+    let p = theme.palette()
+    let style = plasma.direction_style(mut v,.RightToLeft)
+    v.col("pane",ui.Box { style,gap: p.metrics().gap }) { mut v =>
+        RatingDemo {}.view(mut v,p,|e| .Score(e))
+        PaginationDemo { page: 9 }.view(mut v,p,|e| .Page(e))
+        BreadcrumbDemo {}.view(mut v,p,|e| .File(e))
+        StepperDemo {}.view(mut v,p,|e| .Setup(e))
+    }
+}
+
+test "RTL gallery targets mirror within the pane at both densities in all themes" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let theme = plasma.Theme { mode,density }
+            let w = ui.Scene.new<PaneEvent>(440.0,340.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(theme,mut sh,ui.OutlineText {},navigation_pane)
+            let pane = ui.key("pane")
+            let pages = pane.child("results").child("pages")
+            let files = pane.child("files").child("path")
+            let setup = pane.child("setup")
+            let score = w.rect_of(pane.child("review").child("rating").child("control")) ?? ui.Rect.zero()
+            assert score.w == 5.0*theme.palette().metrics().control
+            for pair in [
+                (pages.child("prev").child("control"),pages.child("next").child("control")),
+                (files.index(0).child("item").child("control"),files.index(3).child("item").child("current")),
+                (setup.child("room").child("control"),setup.child("finish").child("control"))
+            ] {
+                let a = w.rect_of(pair.0) ?? ui.Rect.zero()
+                let b = w.rect_of(pair.1) ?? ui.Rect.zero()
+                assert a.x > b.x && b.x >= 0.0 && a.x+a.w <= 440.0
+                assert a.w >= plasma.MIN_TARGET && b.w >= plasma.MIN_TARGET
+            }
+        }
+    }
+}

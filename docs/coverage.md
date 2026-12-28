@@ -36,6 +36,11 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | [Single-line input with optional adornments](inputs.md#input-and-group) | `input`, `input_with_clear`, `InputGroup` | HAVE |
 | [Resizable multiline text](inputs.md#textarea) | `Textarea`, `TextareaRows`, `textarea` | HAVE |
 | [Copy button with success and refusal](copy-button.md) | `CopyButton` | HAVE |
+| [Sections](accordion.md) (working tree) | `Collapsible`, `accordion` | HAVE |
+| [Paths](breadcrumb.md), [pages](pagination.md) and [steps](stepper.md) (working tree) | `breadcrumb`, `pagination`, `stepper` | HAVE |
+| [Scores](rating.md) and [colors](color-picker.md) (working tree) | `rating`, `ColorPicker` | HAVE |
+| [Scrolling](scroll-area.md) (working tree) | `ScrollArea`, `Scrollbar`, `ScrollFade` | HAVE |
+| [Intervals](range-slider.md) (working tree) | `range_slider` | PARTIAL |
 | Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |
 | [Notifications](api.md#notifications) (working tree) | `ToastQueue`, `Toast` | HAVE |
 | Inline notice | `notice` | PARTIAL |
@@ -64,11 +69,11 @@ This sorts the MISSING rows by whether Blood 0.0.24 or 0.0.25 offers a counterpa
 
 **Compose or build yourself:**
 
-- **Both revisions, desktop apps:** table, data table, tree, resizable panes, dock, sidebar, toolbar, menubar, context menu, command palette, status bar, title bar, breadcrumb, pagination and stepper.
-- **Both revisions, input:** one-time code, password reveal, date picker, calendar, time field, color picker and rating.
-- **Both revisions, content:** collapsible, code block, diff and text view.
+- **Both revisions, desktop apps:** table, data table, tree, resizable panes, dock, sidebar, toolbar, menubar, context menu, command palette, status bar and title bar.
+- **Both revisions, input:** one-time code, password reveal, date picker, calendar and time field.
+- **Both revisions, content:** code block, diff and text view.
 - **Both revisions, chat and AI:** messages, prompt input, reasoning, tool calls, sources, tasks and the rest of roadmap phase 8 except confirmation.
-- **Earlier revision only:** number input, input group, shimmer, aspect ratio, group box, description list, item, link, tag, accessible icon, visually hidden, button group, hover card, sheet, toggle, popup, placement, portal, root view, slot, direction, localization and drag and drop.
+- **Earlier revision only:** breadcrumb, pagination, stepper, collapsible, color picker, rating, scroll area, number input, input group, shimmer, aspect ratio, group box, description list, item, link, tag, accessible icon, visually hidden, button group, hover card, sheet, toggle, popup, placement, portal, root view, slot, direction, localization and drag and drop.
 
 Some of these are short compositions. A context menu can start from `ui.kit.menu_with`, and a collapsible from one accordion section.
 

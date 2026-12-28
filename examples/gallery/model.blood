@@ -10,6 +10,7 @@ pub enum Msg {
     Surface(SurfaceEvent),
     Actions(ActionEvent),
     Choices(ChoiceEvent),
+    More(MoreEvent),
     Inputs(InputsEvent),
     Loading(LoadingEvent),
     Media(MediaEvent),
@@ -55,6 +56,7 @@ pub struct State {
     media: MediaDemo = MediaDemo {}
     artwork: Artwork = Artwork {}
     choices: ChoiceDemo = ChoiceDemo {}
+    more: MoreDemo = MoreDemo {}
     actions: ActionDemo = ActionDemo {}
     notifications: Notifications = Notifications {}
     surfaces: Surfaces = Surfaces {}
@@ -172,7 +174,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
     if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
         .Menus(_) => () // Opening and closing change focus. See on.
-        .DateInput(_) | .Rename(_) | .Calendar(_) | .Tabs(_) | .Table(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .DateInput(_) | .Rename(_) | .Calendar(_) | .Tabs(_) | .Table(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .More(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
         .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
         .Commands(_) => () // Opening and closing change focus. See on.
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
@@ -195,6 +197,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             s.focus.gesture.cancel()
             forget_tip(mut s.root)
             s.menus = MenusDemo {}
+            s.more = MoreDemo {}
             if i != OVERLAY { stop(mut s); s.configuring = false }
             s.commands = CommandsDemo {}
             s.choosing = false
@@ -322,7 +325,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             11 => { forget_tip(mut s.root); s.focus = FocusDemo {} }
             12 => s.management.reset()
             13 => if s.commands.active { s.commands = CommandsDemo { active: true } } else { s.keys = KeyboardDemo {} }
-            14 => s.mixer = Mixer {}
+            14 => if s.more.active { s.more = MoreDemo { active: true, page: s.more.page } } else { s.mixer = Mixer {} }
             _ => {
                 stop(mut s)
                 s.keyboard = true
@@ -368,7 +371,7 @@ pub fn State.matches(s: State, i: u64) -> bool {
     (i == 8 && std.text.contains("alert dialog destructive warning retry busy",q)) ||
     (i == 7 && std.text.contains("layout adaptive container resizing breakpoint",q)) ||
     (i == 4 && std.text.contains("motion transition animation settings row",q)) ||
-    (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter",q)) ||
+    (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter more accordion collapsible sections range color picker rating pagination breadcrumb stepper scroll area scrollbar fade",q)) ||
     (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin shortcut sheet",q)) ||
     (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus drag and drop command palette search actions",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
 }

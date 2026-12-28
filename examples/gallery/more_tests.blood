@@ -1,0 +1,49 @@
+namespace gallery.tests
+
+test "Back returns focus to the opened example, then to More, and Reset keeps the page" {
+    let s = gallery.State { page: 14 }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    for page in gallery.MORE_PAGES {
+        ui.dispatch_with(mut w,mut s,.More(.Show),gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        let first = w.focused()
+        assert w.rect_of(first) is .Some(_)
+        ui.dispatch_with(mut w,mut s,.More(.Open(page)),gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        ui.dispatch_with(mut w,mut s,.Reset,gallery.draw,gallery.on)
+        assert s.more.active && s.more.page == page
+        ui.dispatch_with(mut w,mut s,.More(.Back),gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert w.rect_of(w.focused()) is .Some(_) && (w.focused() == first) == (page == .Sections)
+        ui.dispatch_with(mut w,mut s,.More(.Back),gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert !s.more.active && w.rect_of(w.focused()) is .Some(_)
+    }
+    ui.dispatch_with(mut w,mut s,.More(.Show),gallery.draw,gallery.on)
+    ui.dispatch_with(mut w,mut s,.Page(3),gallery.draw,gallery.on)
+    assert !s.more.active
+}
+
+// The Scroll Area example maps its messages through View.scope, which costs three
+// allocations per redraw. The control itself allocates nothing.
+test "warm redraws use no Blood heap outside a mapped scope" {
+    for page in gallery.MORE_PAGES {
+        let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true, page } }
+        let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+        let sh = ui.FakeShell {}
+        for _ in 0..20u64 {
+            w.invalidate()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            gallery.settle_more(mut s,mut w)
+        }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 {
+            w.invalidate()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        }
+        let used = std.perf.heap_allocs()-before
+        assert used == if page == .Scroll { 300 } else { 0 }
+    }
+}

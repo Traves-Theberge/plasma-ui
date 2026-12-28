@@ -1,0 +1,127 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum RouteMsg { Demo(gallery.ScrollDemoEvent) }
+
+struct RouteFixture {
+    demo: gallery.ScrollDemo = gallery.ScrollDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+}
+
+fn routes_root() -> ui.Id { ui.key("outer").child("patch").child("routes") }
+
+fn draw_routes(s: RouteFixture, mut v: ui.View<RouteMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    v.scroll("outer",ui.Box { h: .Fill,style }) { mut v =>
+        s.demo.view(mut v,s.theme.palette(),|e| RouteMsg.Demo(e))
+        v.spacer("extra",.Fill,.Fixed(500.0))
+    }
+}
+
+fn route_on(mut s: RouteFixture, move msg: RouteMsg, move cmds: ui.Cmds<RouteMsg>) -> ui.Cmds<RouteMsg> {
+    match move msg { .Demo(e) => s.demo.handle(e) }
+    move cmds
+}
+
+fn route_step(mut s: RouteFixture, mut w: ui.Scene<RouteMsg>) {
+    let sh = ui.FakeShell {}
+    for _ in 0..4u64 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_routes)
+        if !s.demo.area.settle(mut w,routes_root()) { return }
+    }
+    assert false
+}
+
+fn route_input(mut s: RouteFixture, mut w: ui.Scene<RouteMsg>, e: ui.Input) {
+    w.input_with(mut s,e,draw_routes,route_on)
+    route_step(mut s,mut w)
+}
+
+test "area keys follow focus and a nested wheel reaches the outer viewport at the limit" {
+    let s = RouteFixture {}
+    let w = ui.Scene.new<RouteMsg>(320.0,240.0)
+    route_step(mut s,mut w)
+    assert s.demo.area.y.limit() > 112.0 && !w.wants_frame()
+    let id = plasma.scroll_area_id(routes_root())
+    route_input(mut s,mut w,.Key { key: .Tab })
+    assert w.focused() == id
+    route_input(mut s,mut w,.Key { key: .Down })
+    assert s.demo.area.y.offset == 28.0
+    route_input(mut s,mut w,.Key { key: .PageDown })
+    assert s.demo.area.y.offset == 140.0
+    route_input(mut s,mut w,.Key { key: .Home })
+    route_input(mut s,mut w,.Key { key: .Space })
+    assert s.demo.area.y.offset == 112.0
+    route_input(mut s,mut w,.Key { key: .End })
+    assert s.demo.area.y.offset == s.demo.area.y.limit()
+    route_input(mut s,mut w,.Wheel { x: 100.0,y: 50.0,dy: 31.0 })
+    assert w.scroll_of(ui.key("outer")) == 31.0
+    route_input(mut s,mut w,.Wheel { x: 100.0,y: 50.0,dy: -20.0 })
+    assert s.demo.area.y.offset == s.demo.area.y.limit()-20.0
+}
+
+test "focus reveals both axes and restores the reading start across palettes and densities" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let s = RouteFixture { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<RouteMsg>(320.0,240.0)
+                route_step(mut s,mut w)
+                let port = plasma.scroll_viewport(routes_root())
+                let rows = port.child("align").child("content").child("route")
+                let last = plasma.button_id(rows.index(7).child("dest"))
+                assert w.slab.v.decl.find(last) is .Some(_)
+                assert s.demo.area.reveal(mut w,routes_root(),last)
+                route_step(mut s,mut w)
+                route_input(mut s,mut w,.Focus(last))
+                assert w.focused() == last && s.demo.area.x.offset > 0.0 && s.demo.area.y.offset > 0.0
+                let r = w.rect_of(last) ?? ui.Rect.zero()
+                let frame = w.rect_of(port) ?? ui.Rect.zero()
+                assert r.w > 0.0 && r.x >= frame.x && r.right() <= frame.right() && r.bottom() <= frame.bottom()
+                route_input(mut s,mut w,.Key { key: .Enter })
+                assert s.demo.destination
+                let first = plasma.button_id(rows.index(0).child("source"))
+                assert s.demo.area.reveal(mut w,routes_root(),first)
+                route_step(mut s,mut w)
+                route_input(mut s,mut w,.Focus(first))
+                assert w.focused() == first
+                assert s.demo.area.x.offset <= 1.0 && s.demo.area.y.offset <= 1.0
+            }
+        }
+    }
+}
+
+test "short disabled and single-axis areas have no phantom movement" {
+    let s = RouteFixture {}
+    let w = ui.Scene.new<RouteMsg>(320.0,240.0)
+    s.demo.short = true
+    s.demo.spec.axes = .Vertical
+    route_step(mut s,mut w)
+    assert s.demo.area.x.limit() == 0.0 && s.demo.area.y.limit() == 0.0
+    assert w.rect_of(routes_root().child("row").child("vertical")) is .None
+    s.demo.spec.axes = .Horizontal
+    w.invalidate()
+    route_step(mut s,mut w)
+    route_input(mut s,mut w,.Wheel { x: 100.0,y: 50.0,dx: 22.0,dy: 0.0 })
+    assert s.demo.area.x.offset == 22.0
+    s.demo.spec.disabled = true
+    w.invalidate()
+    route_step(mut s,mut w)
+    assert w.control(plasma.scroll_area_id(routes_root())) is .None
+    assert s.demo.area.x.limit() == 0.0
+}
+
+test "settle reveals a partially clipped child once and allows subsequent wheel movement" {
+    let s = RouteFixture {}
+    let w = ui.Scene.new<RouteMsg>(320.0,240.0)
+    route_step(mut s,mut w)
+    let port = plasma.scroll_viewport(routes_root())
+    let first = plasma.button_id(port.child("align").child("content").child("route").index(0).child("source"))
+    route_input(mut s,mut w,.Wheel { x: 100.0,y: 50.0,dy: 14.0 })
+    assert s.demo.area.y.offset == 14.0
+    route_input(mut s,mut w,.Focus(first))
+    assert w.focused() == first && s.demo.area.y.offset < 4.0
+    route_input(mut s,mut w,.Wheel { x: 100.0,y: 50.0,dy: 14.0 })
+    assert s.demo.area.y.offset >= 14.0 && !w.wants_frame()
+}

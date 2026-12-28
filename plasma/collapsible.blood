@@ -1,0 +1,67 @@
+namespace plasma
+
+/// A controlled section. The application owns whether it is open.
+pub struct Collapsible {
+    open: bool = false
+    disabled: bool = false
+    /// Spoken after the name while closed. Empty adds nothing.
+    closed_note: str = "collapsed"
+}
+
+/// The native header button. Focus it before closing a section from code, so
+/// focus isn't left on a control that has just gone.
+pub fn collapsible_id(root: ui.Id) -> ui.Id { root.child("header").child("control") }
+
+/// Draw the header, and the body only while open. Closed content is not in the
+/// tree, so it has no Tab stops and nothing for a screen reader to find.
+@inline
+pub fn Collapsible.render<Msg>(c: Collapsible, mut v: ui.View<Msg>, key: str, label: str, p: Palette,
+    move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    if key.len == 0 || std.text.trim_start_view(label).len() == 0 { return }
+    let root = v.open_col(key,ui.Box { w: .Fill })
+    defer v.end(move root)
+    c.header(mut v,label,p,move msg)
+    if c.open { section_body(mut v,p,body) }
+}
+
+@inline
+fn section_body<Msg>(mut v: ui.View<Msg>, p: Palette, body: |mut ui.View<Msg>| -> ()) {
+    let space = p.tokens.space
+    let area = v.open_col("body",ui.Box { w: .Fill, pad: ui.Insets {
+        left: space.inset, right: space.inset, top: space.stack, bottom: space.block } })
+    defer v.end(move area)
+    body(mut v)
+}
+
+fn Collapsible.header<Msg>(c: Collapsible, mut v: ui.View<Msg>, label: str, p: Palette, move msg: Msg) {
+    c.header_with(mut v,label,p,move msg,{ _ => () })
+}
+
+/// Bind extra keys right after the native button, before its decorative face.
+@inline
+fn Collapsible.header_with<Msg>(c: Collapsible, mut v: ui.View<Msg>, label: str, p: Palette, move msg: Msg,
+    keys: |mut ui.View<Msg>| -> ()) {
+    let m = p.metrics()
+    let clear = ui.Color.clear()
+    let fg = if c.disabled { p.disabled_ink() } else { p.text }
+    let action = v.style(ui.Style {
+        bg: .Some(clear), color: .Some(clear), hover_bg: .Some(if c.disabled { clear } else { ink(p.hover) }),
+        border: .Some(clear), border_w: p.tokens.interaction.stroke, pressed_border: .Some(ink(p.focus)),
+        radius: p.tokens.corners.control, font: ui.Font.sized(0.0,0u8), pad: ui.Insets.zero()
+    })
+    let text = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,fg)
+    let head = v.open_stack("header",ui.Box { w: .Fill, min_h: m.control })
+    defer v.end(move head)
+    v.button_box("control",label,.Fill,.Fill,action,move msg)
+    let state = (if c.open { ui.EXPANDED } else { 0u8 }) | (if c.disabled { ui.DISABLED } else { 0u8 })
+    v.describe(state,if c.open { "" } else { c.closed_note })
+    if !c.disabled { keys(mut v) }
+    // The wrapped label sets the height of the whole clickable header.
+    v.row("face",ui.Box { w: .Fill, min_h: m.control, align: .Center, gap: m.gap,
+        pad: ui.Insets.xy(p.tokens.space.inset,m.row_pad) }) { mut v =>
+        v.decorative()
+        let way: Way = if c.open { .Down } else if v.rtl() { .Start } else { .End }
+        chevron(mut v,way,if c.disabled { fg } else { p.muted })
+        v.text_box("label",label,.Fill,.Hug,text)
+    }
+}

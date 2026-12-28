@@ -1,0 +1,71 @@
+namespace gallery
+
+priv fn pagination_draw(s: PaginationDemo, mut v: ui.View<PaginationEvent>) {
+    s.view(mut v,plasma.Palette {},|event| event)
+}
+
+priv fn pagination_on(mut s: PaginationDemo, move event: PaginationEvent, move cmds: ui.Cmds<PaginationEvent>) -> ui.Cmds<PaginationEvent> {
+    s.handle(event)
+    move cmds
+}
+
+test "range keeps its length, unique pages and endpoints even near overflow" {
+    for total in 0..80u64 {
+        for page in 0..82u64 {
+            let r = plasma.page_range(page,total)
+            assert r.len == std.num.min<u64>(7,total)
+            if total == 0 { assert r.current == 0; continue }
+            assert r.slots[0] == 1 && r.slots[r.len-1] == total
+            let found = false
+            let last = 0u64
+            for i in 0..r.len {
+                let n = r.slots[i]
+                if n == 0 { continue }
+                assert n > last && (n == last+1 || r.slots[i-1] == 0)
+                last = n
+                if n == r.current { found = true }
+            }
+            assert found
+        }
+    }
+    let top = std.u64.MAX
+    assert plasma.page_range(top,top).slots[5] == top-1
+    assert plasma.page_range(top-4,top).slots[4] == top-3
+}
+
+test "page buttons skip disabled ends and request the last page" {
+    let s = PaginationDemo { total: std.u64.MAX }
+    let w = ui.Scene.new<PaginationEvent>(440.0,100.0)
+    let sh = ui.FakeShell {}
+    let root = ui.key("results").child("pages")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},pagination_draw)
+    w.input_with(mut s,.Key { key: .Tab },pagination_draw,pagination_on)
+    assert w.focused() == root.index(0).child("control")
+    assert w.a11y.speak(w.focused()) == "Page 1, button, Current page, selected"
+    w.input_with(mut s,.Key { key: .Right },pagination_draw,pagination_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},pagination_draw)
+    assert s.page == 2
+    w.input_with(mut s,.Key { key: .End },pagination_draw,pagination_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},pagination_draw)
+    assert s.page == s.total
+    let r = w.rect_of(root.child("next").child("control")) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.x+r.w <= 440.0
+    w.input_with(mut s,.Down { x: r.x+3.0,y: r.y+3.0 },pagination_draw,pagination_on)
+    w.input_with(mut s,.Up { x: r.x+3.0,y: r.y+3.0 },pagination_draw,pagination_on)
+    assert s.page == s.total
+}
+
+test "empty and single-page results have no adjacent destinations" {
+    for total in [0u64,1] {
+        let s = PaginationDemo { total }
+        let w = ui.Scene.new<PaginationEvent>(440.0,100.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},pagination_draw)
+        let pages = ui.key("results").child("pages")
+        for key in ["prev","next"] {
+            assert std.text.contains(w.a11y.speak(pages.child(key).child("control")),"dimmed")
+        }
+        w.input_with(mut s,.Key { key: .Tab },pagination_draw,pagination_on)
+        assert w.focused().is_none() == (total == 0)
+    }
+}

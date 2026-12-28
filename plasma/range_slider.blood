@@ -1,0 +1,126 @@
+namespace plasma
+
+/// One application-owned endpoint and its accessible name and value text.
+pub struct RangeThumb {
+    label: str
+    value: f32
+    formatted: str
+}
+
+/// Stable focus and accessibility target within a range slider.
+pub fn range_thumb_id(root: ui.Id, upper: bool) -> ui.Id {
+    root.child("targets").child(if upper { "upper" } else { "lower" })
+}
+
+// Round a gap boundary inward if f32 conversion would make the gap smaller.
+priv fn gap_limit(other: f32, gap: f32, upper: bool) -> f32 {
+    let x = if upper { other.to_f64()+gap.to_f64() } else { other.to_f64()-gap.to_f64() }
+    let n = x.to_f32()
+    if (if upper { n.to_f64()-other.to_f64() } else { other.to_f64()-n.to_f64() }) >= gap.to_f64() { return n }
+    let bits = std.f32.to_bits(n)
+    std.f32.from_bits(if (n > 0.0) == upper { bits+1u32 } else { bits-1u32 })
+}
+
+priv fn range_target<Msg>(mut v: ui.View<Msg>, thumb: RangeThumb, current: f32, other: f32, upper: bool, span: f32,
+    s: SliderSpec, limits: SliderSpec, rtl: bool, action: ui.StyleId, change: |f32,f32| -> Msg) {
+    let tick = bounded(advance(current,1,s),limits)
+    let w = if s.vertical { ui.Sizing.Fill } else { ui.Sizing.Fixed(span) }
+    let h = if s.vertical { ui.Sizing.Fixed(span) } else { ui.Sizing.Fill }
+    v.button_box(if upper { "upper" } else { "lower" },thumb.label,w,h,action,if upper { change(other,tick) } else { change(tick,other) })
+    v.describe(if s.disabled { ui.DISABLED } else { 0u8 },thumb.formatted)
+    // Both thumbs report the whole rail, so a percent means the same on each.
+    // Orca also ignores the minimum, so narrowed limits read as over 100 percent.
+    v.describe_range(current,s.min,s.max,!s.disabled,true)
+    if s.disabled { return }
+    v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+        if ev.kind is .Cancel { return .None }
+        // Capture freezes the pressed zone's original outer edge. Recover the
+        // full rail even after a redraw has moved the midpoint under the drag.
+        let reverse = s.vertical || rtl
+        let r = ev.rect
+        if s.vertical {
+            if !upper { r.y = r.bottom()-s.length }
+            r.h = s.length
+        } else {
+            if upper != rtl { r.x = r.right()-s.length }
+            r.w = s.length
+        }
+        let next = bounded(pointer_value(ui.DragEvent { rect: r, ..ev },s,reverse),limits)
+        if next == current { .None } else { .Some(if upper { change(other,next) } else { change(next,other) }) }
+    })
+    v.on_input(|move ev| {
+        match adjust<f32>(move ev,s,current,rtl,{ n => n }) {
+            .Send(n) => {
+                let next = bounded(n,limits)
+                if next == current { .Take } else { .Send(if upper { change(other,next) } else { change(next,other) }) }
+            }
+            .Take => .Take
+            .Pass => .Pass
+        }
+    })
+}
+
+/// Draw two controlled stops. The pure callback constructs a proposal for
+/// both values. The application decides whether to accept it. Gap is in
+/// value units. Supply distinct names and reserve the requested axis length.
+pub fn range_slider<Msg>(mut v: ui.View<Msg>, key: str, lower: RangeThumb, upper: RangeThumb,
+    gap: f32, spec: SliderSpec, p: Palette, change: |f32,f32| -> Msg) {
+    if key.len == 0 || std.text.trim_start_view(lower.label).len() == 0 ||
+        std.text.trim_start_view(upper.label).len() == 0 || lower.label == upper.label { return }
+    let s = spec.safe()
+    let width = s.max.to_f64()-s.min.to_f64()
+    let distance = gap
+    if !std.f32.is_finite(gap) || gap < 0.0 || gap.to_f64() > width {
+        s.disabled = true
+        distance = 0.0
+    }
+    let lo = bounded(lower.value,s)
+    let hi = bounded(upper.value,s)
+    if lo != lower.value || hi != upper.value || hi.to_f64()-lo.to_f64() < distance.to_f64() {
+        s.disabled = true
+        lo = s.min
+        hi = s.max
+    }
+    let left = SliderSpec { max: gap_limit(hi,distance,false), ..s }
+    let right = SliderSpec { min: gap_limit(lo,distance,true), ..s }
+    let rtl = !s.vertical && v.rtl()
+    let reverse = s.vertical || rtl
+    let travel = slider_travel(s.length)
+    let a = SLIDER_END_INSET
+    let b = SLIDER_END_INSET
+    if width > 0.0 {
+        a += travel*((lo.to_f64()-s.min.to_f64())/width).to_f32()
+        b += travel*((hi.to_f64()-s.min.to_f64())/width).to_f32()
+    }
+    // Shared stop at either extreme: give its center to the movable thumb.
+    let split = if lo == hi && lo == s.min { a-1.0 }
+        else if lo == hi && hi == s.max { b+1.0 } else { a+(b-a)*0.5 }
+    let cross = p.metrics().control
+    let w = if s.vertical { cross } else { s.length }
+    let h = if s.vertical { s.length } else { cross }
+    let action = slider_action(mut v,s,p)
+    v.stack(key,ui.Box { w: .Fixed(w),h: .Fixed(h) }) { mut v =>
+        let box = ui.Box { w: .Fill,h: .Fill }
+        let targets = if s.vertical { v.open_col("targets",box) } else { v.open_row("targets",box) }
+        for first in [true,false] {
+            if first == s.vertical {
+                range_target(mut v,upper,hi,lo,true,s.length-split,s,right,rtl,action,change)
+            } else {
+                range_target(mut v,lower,lo,hi,false,split,s,left,rtl,action,change)
+            }
+        }
+        v.end(move targets)
+        v.canvas("rail",ui.Size { w,h }) { mut c,_ =>
+            let center = cross*0.5
+            let rail = if s.disabled { p.outline } else { s.style.rail ?? p.track }
+            let fill = if s.disabled { p.track } else { s.style.fill ?? p.accent }
+            let start = if reverse { s.length-a } else { a }
+            let end = if reverse { s.length-b } else { b }
+            stroke(mut c,s.vertical,SLIDER_END_INSET,s.length-SLIDER_END_INSET,center,4.0,rail)
+            stroke(mut c,s.vertical,start,end,center,4.0,fill)
+            slider_grip(mut c,s,p,center,start)
+            slider_grip(mut c,s,p,center,end)
+        }
+        v.decorative()
+    }
+}

@@ -504,9 +504,9 @@ pub fn Menu.context<Msg>(m: Menu, mut v: ui.View<Msg>, root: RootView, send: |Me
 }
 
 @derive(Copy)
-priv enum Way { Down, Up, Start, End }
+enum Way { Down, Up, Start, End }
 
-priv fn chevron<Msg>(mut v: ui.View<Msg>, way: Way, color: u32) {
+fn chevron<Msg>(mut v: ui.View<Msg>, way: Way, color: u32) {
     v.canvas("chevron",ui.Size { w: 12.0,h: 12.0 }) { mut c,_ =>
         let pen = ui.canvas.StrokeStyle { width: 1.4, ink: ink(color), caps: ui.CAP_ROUND }
         let (a,b,d) = match way {
