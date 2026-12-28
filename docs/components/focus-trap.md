@@ -19,7 +19,7 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
 
 ## API and states
 
-Store `FocusTrap.new()` in application state. `enter` needs commands and live opener and initial IDs. It rejects missing IDs and duplicate entry. `leave` restores the opener. `focus_trap` draws a titled panel with a Close button, dismissal message and body.
+Store `FocusTrap.new()` in application state. `enter` needs commands and live opener and initial IDs. It rejects empty IDs and duplicate entry. It cannot tell if a nonempty ID is still mounted. `leave` restores the opener. `focus_trap` requires `Msg: std.Clone` and draws a titled panel with a Close button, dismissal message and body.
 
 ## Keyboard
 

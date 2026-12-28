@@ -19,7 +19,7 @@ pub fn draw(mut v: ui.View<Msg>, root: plasma.RootView,
 
 ## API and states
 
-A `Portal` carries a host ID, origin ID and owning `FocusScope`. Declare the origin first. `render` takes the current root, destination key, `PortalLayout` and content builder. Alignment and justification default to center with zero padding. The result reports whether the destination was accepted.
+A `Portal` carries a host ID, origin ID and owning `FocusScope`. Call directly in the top-level host stack after emitting a distinct origin. `render` returns false in nested containers, under a modal, for a stale owner or with an empty or duplicate destination key. `render` takes the current root, destination key, `PortalLayout` and content builder. Alignment and justification default to center with zero padding. The result reports whether the destination was accepted.
 
 ## Keyboard
 

@@ -18,7 +18,7 @@ pub fn may_handle(root: plasma.RootView, owner: plasma.FocusScope) -> bool {
 
 ## API and states
 
-Create `RootView.new` with a fresh nonempty lifetime ID. `attached` reports whether the root can render. `render` takes the view, stack key, `Theme`, `SystemAppearance` and a callback receiving a palette and plane. It draws `.Content` first and only the current `.Layer` above it. `close` retires the root without focusing a closing window.
+Create `RootView.new` with a fresh nonempty lifetime ID. `attached` reports whether the root can render. `render` takes the view, stack key, `Theme`, `SystemAppearance` and a callback receiving a palette and plane. A detached root draws nothing. A mounted root draws `.Content` first and only the current `.Layer` above it. `close` retires the root without focusing a closing window.
 
 ## Keyboard
 

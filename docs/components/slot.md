@@ -18,7 +18,7 @@ pub fn draw(mut v: ui.View<Msg>, locked: bool, p: plasma.Palette) -> plasma.Slot
 
 ## API and states
 
-Pass the view, fallback value, disabled flag and child builder to `slot`. Its `SlotRef` reports `.Empty`, `.Multiple` or `.Attached`. Only the attached case supplies a usable child ID. Bind `on_click`, `map_click` or `on_key` immediately, before declaring a sibling.
+Pass the view, fallback value, disabled flag and child builder to `slot`. Its `SlotRef` reports `.Empty`, `.Multiple` or `.Attached`. Only the attached case supplies a usable child ID. Bind before the next sibling and check the Boolean result. `on_click` is a fallback for passive content. It fails on the example button, which already has an action. Use `map_click` to compose that action. `on_key` preserves traversal, built-in activation, editing and duplicate shortcuts.
 
 ## Keyboard
 
