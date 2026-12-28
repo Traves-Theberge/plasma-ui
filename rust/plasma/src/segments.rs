@@ -25,6 +25,21 @@ fn key_target(index: usize, count: usize, rtl: bool, key: &str) -> Option<usize>
     wrap(index, count, forward)
 }
 
+fn strip_target(i: usize, count: usize, rtl: bool, tabs: bool, key: &str) -> Option<usize> {
+    match key {
+        "home" if tabs && count > 1 => Some(0),
+        "end" if tabs && count > 1 => Some(count - 1),
+        _ => key_target(i, count, rtl, key),
+    }
+}
+#[test]
+fn tab_endpoints_and_direction() {
+    assert_eq!(strip_target(1, 3, true, true, "home"), Some(0));
+    assert_eq!(strip_target(1, 3, false, true, "end"), Some(2));
+    assert_eq!(strip_target(0, 3, true, true, "right"), Some(2));
+    assert_eq!(strip_target(0, 1, false, true, "end"), None);
+    assert_eq!(strip_target(0, 3, false, false, "end"), None);
+}
 impl Plasma {
     /// Keep one handle per option on the host. Focus the picked handle
     /// when committing a change, as in Blood's segment_id callback.
@@ -34,6 +49,29 @@ impl Plasma {
         labels: &[(&str, &FocusHandle)],
         selected: usize,
         rtl: bool,
+        pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
+    ) -> Div {
+        self.strip(id, labels, selected, rtl, false, pick)
+    }
+    /// Controlled page tabs on the caller's background. Pass an out-of-range
+    /// index for no selection. The caller commits selection and moves focus.
+    pub fn tabs(
+        self,
+        id: &'static str,
+        labels: &[(&str, &FocusHandle)],
+        selected: usize,
+        rtl: bool,
+        pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
+    ) -> Div {
+        self.strip(id, labels, selected, rtl, true, pick)
+    }
+    fn strip(
+        self,
+        id: &'static str,
+        labels: &[(&str, &FocusHandle)],
+        selected: usize,
+        rtl: bool,
+        tabs: bool,
         pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
     ) -> Div {
         if labels.is_empty() {
@@ -52,9 +90,11 @@ impl Plasma {
             .items_center()
             .flex_none()
             .gap(px(self.space.seam))
-            .px(px(self.space.mini))
-            .bg(rgb(p.control))
-            .rounded(px(self.corners.panel));
+            .when(!tabs, |r| {
+                r.px(px(self.space.mini))
+                    .bg(rgb(p.control))
+                    .rounded(px(self.corners.panel))
+            });
         for (i, &(label, handle)) in labels.iter().enumerate() {
             let active = selected == i;
             let fill = if active { p.hover } else { p.control };
@@ -68,7 +108,8 @@ impl Plasma {
                     if event.keystroke.modifiers.modified() || window.default_prevented() {
                         return;
                     }
-                    let Some(target) = key_target(i, count, rtl, event.keystroke.key.as_str())
+                    let Some(target) =
+                        strip_target(i, count, rtl, tabs, event.keystroke.key.as_str())
                     else {
                         return;
                     };
@@ -86,10 +127,18 @@ impl Plasma {
                 .h(px(m.control))
                 .min_w(px(MIN_TARGET))
                 .px(px(m.action_pad))
-                .bg(rgb(fill))
+                .bg(if tabs {
+                    gpui::transparent_black()
+                } else {
+                    rgb(fill).into()
+                })
                 .text_color(rgb(ink))
                 .border(px(stroke))
-                .border_color(rgb(border))
+                .border_color(if tabs {
+                    gpui::transparent_black()
+                } else {
+                    rgb(border).into()
+                })
                 .hover(move |style| style.bg(rgb(p.hover)))
                 .active(move |style| style.border_color(rgb(p.focus)))
                 .focus_visible(move |style| style.bg(rgb(p.hover)).border_color(rgb(p.focus)))
@@ -104,6 +153,18 @@ impl Plasma {
                         })
                         .child(label.to_owned()),
                 );
+            let option = option.when(tabs && active, |b| {
+                b.relative().child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left(px(m.action_pad))
+                        .right(px(m.action_pad))
+                        .h(px(2.))
+                        .rounded(px(self.corners.mark))
+                        .bg(rgb(p.accent)),
+                )
+            });
             rail = rail.child(option);
         }
         rail

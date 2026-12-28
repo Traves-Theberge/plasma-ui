@@ -72,7 +72,7 @@ impl<'a> AlertDialog<'a> {
             self.cancel,
         ]
         .iter()
-        .all(|s| !s.trim().is_empty())
+        .all(|s| s.chars().any(|ch| !ch.is_whitespace() && !ch.is_control()))
     }
     /// The caller maps the returned focus ID to its retained Cancel handle.
     pub fn open(
@@ -290,6 +290,13 @@ mod tests {
         assert_eq!(r.depth(), 0);
     }
     #[test]
+    fn rejects_control_only_and_unicode_blank_labels() {
+        for s in ["\u{a0}", "\u{1}\u{85}", "\u{2003}"] {
+            assert!(!AlertDialog::new(s, "Explain", "OK").valid());
+        }
+        assert!(AlertDialog::new("確認", "説明", "OK").valid());
+    }
+    #[test]
     fn repeats_never_advance_a_decision() {
         for k in ["space", "enter", "escape"] {
             assert!(alert_repeat(k, true));
@@ -371,7 +378,13 @@ impl AlertDialog<'_> {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(m.scroll)
-            .child(hint(ui, self.description).flex_none());
+            .child(
+                hint(ui, self.description)
+                    .line_height(px(
+                        ui.scale.body + if phase == AlertPhase::Ready { 6. } else { 5. }
+                    ))
+                    .flex_none(),
+            );
         let panel = m
             .frame(ui, size)
             .child(heading(ui, self.title).flex_none())

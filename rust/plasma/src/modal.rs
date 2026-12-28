@@ -219,7 +219,7 @@ impl<'a> DialogSpec<'a> {
                 d.child(hint(ui, self.description).flex_none())
             })
             .child(body)
-            .on_key_down(move |e, w, cx| {
+            .capture_key_down(move |e, w, cx| {
                 let mods = e.keystroke.modifiers;
                 if mods.control || mods.alt || mods.platform || w.default_prevented() {
                     return;
@@ -265,7 +265,21 @@ fn page(scroll: &ScrollHandle, up: bool) {
 /// Call on focus entry or resize. Ordinary redraws preserve wheel position.
 pub fn reveal(scroll: &ScrollHandle, row: Option<usize>) {
     if let Some(i) = row {
-        scroll.scroll_to_item(i);
+        // GPUI applies a queued scroll_to_item during prepaint, after reading
+        // the current offset. Reveal already measured rows on this keypress.
+        let Some(item) = scroll.bounds_for_item(i) else {
+            scroll.scroll_to_item(i);
+            return;
+        };
+        let viewport = scroll.bounds();
+        let mut offset = scroll.offset();
+        if item.top() + offset.y < viewport.top() || item.size.height > viewport.size.height {
+            offset.y = viewport.top() - item.top();
+        } else if item.bottom() + offset.y > viewport.bottom() {
+            offset.y = viewport.bottom() - item.bottom();
+        }
+        offset.y = offset.y.clamp(-scroll.max_offset().y, px(0.));
+        scroll.set_offset(offset);
     } else {
         scroll.set_offset(Default::default());
     }

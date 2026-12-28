@@ -55,6 +55,31 @@ fn workspace() -> DialogSpec<'static> {
 }
 impl Modals {
     pub fn new(w: &mut Window, cx: &mut Context<Gallery>) -> Self {
+        let handles = std::array::from_fn(|_| cx.focus_handle());
+        // GPUI Kit can route Tab at the window root before element key handlers.
+        // Reveal the committed destination for keyboard and programmatic focus.
+        for (id, row) in [(CLOSE, None), (PIN, Some(0)), (BACK, Some(KEYS.len() + 2))] {
+            cx.on_focus(&handles[id], w, move |this, w, cx| {
+                let owner = this.layers.root.current();
+                if owner.key() != WORK {
+                    return;
+                }
+                // The focus event runs at the end of GPUI's paint. Invalidate
+                // the next frame only if the same dialog still owns focus.
+                let view = cx.entity().downgrade();
+                w.on_next_frame(move |w, cx| {
+                    let _ = view.update(cx, |this, cx| {
+                        let m = &this.modals;
+                        if this.layers.root.owns(owner) && m.handles[id].is_focused(w) {
+                            reveal(&m.scroll, row);
+                            cx.notify();
+                            w.refresh();
+                        }
+                    });
+                });
+            })
+            .detach();
+        }
         cx.observe_window_bounds(w, |this, w, cx| {
             if this.layers.root.current().key() != WORK {
                 return;
@@ -70,7 +95,7 @@ impl Modals {
         })
         .detach();
         Self {
-            handles: std::array::from_fn(|_| cx.focus_handle()),
+            handles,
             scroll: Default::default(),
             state: Default::default(),
             origin: 0,
@@ -88,7 +113,7 @@ impl Modals {
                 failure: "History is busy. Nothing was cleared.",
                 ..AlertDialog::new(
                     "Clear sample history?",
-                    "This removes all entries from the demo. You can’t undo this action.",
+                    "This clears all demo entries. You can’t undo it.",
                     "Clear history",
                 )
             }

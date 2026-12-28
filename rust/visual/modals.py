@@ -29,7 +29,7 @@ def drive(snap,key):
     snap("cancel")
     snap("danger",(53,101))
     snap("blocked",(6,120))
-    snap("cancel-click",(275,207))
+    snap("cancel-click",(275,198))
     snap("fresh",(53,101))
     key(tab)
     snap("accept")
@@ -116,6 +116,9 @@ def verify():
         assert diff("workspace","paged",(50,104,420,294))
         assert not diff("workspace","paged",(43,27,419,78))
         assert diff("back","pin",(43,89,422,301))
+        # A changed body can still have keyboard focus below the viewport.
+        for state in ("back", "reverse"):
+            assert (0,229,255) in frame(state).crop((41,273,161,309)).getdata(),(d,state)
         assert not diff("workspace","wrapped",(43,90,422,300))
         assert not diff("back","reverse",(43,90,422,300))
         assert not diff("danger","blocked",(247,189,414,226))
@@ -131,6 +134,12 @@ def verify():
         else:
             assert by_name["Clear sample history?"]["role"]=="AlertDialog"
             assert "Cancel" in by_name
+            if name=="busy":
+                assert by_name["Clearing sample history…"]["role"]=="Status"
+                assert not by_name["Clear history"].get("on_action")
+            elif name=="failed":
+                assert by_name["History is busy. Nothing was cleared."]["role"]=="Alert"
+                assert "Click" in by_name["Retry"]["on_action"]
     print(len(names),"paired modal states passed")
 if "--verify" in sys.argv:verify()
 elif "--compare" in sys.argv:compare()

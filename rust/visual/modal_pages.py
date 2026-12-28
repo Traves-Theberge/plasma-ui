@@ -9,7 +9,7 @@ def exercise(snap,key):
         key(0xff57)
         for _ in old:key(0xff08)
         for c in query:key(ord(c))
-        snap(query,(63,84))
+        snap("modal-dialog" if query=="dialog" else query,(63,84))
     choose("dialog")
     snap("workspace-page",(272,158))
     key(0xff09)
@@ -39,6 +39,17 @@ def exercise(snap,key):
     snap("alert-light",(843,20))
     snap("alert-light-open",(405,158))
     key(0xff1b)
+    choose("tabs","alert")
+    snap("tabs-devices",(320,158))
+    key(0xff57)
+    snap("tabs-end")
+    key(0xff53)
+    snap("tabs-wrap")
+    key(0xff51)
+    snap("tabs-left")
+    key(0xff50)
+    snap("tabs-home")
+    snap("tabs-dark",(790,20))
 
 def verify():
     def diff(a,b,box):
@@ -52,6 +63,14 @@ def verify():
     assert diff("alert-danger","alert-running",(340,330,715,469))
     assert not diff("alert-aborted","alert-late",(202,117,769,479))
     assert frame("alert-light-open").getpixel((532,400))[0]>190
+    page=(218,179,405,207)
+    assert diff("tabs","tabs-devices",page)
+    assert diff("tabs-devices","tabs-end",page)
+    assert not diff("tabs","tabs-wrap",page)
+    assert not diff("tabs-end","tabs-left",page)
+    assert not diff("tabs","tabs-home",page)
+    assert diff("tabs-home","tabs-dark",page)
+    print("Tabs click, Home, End, wrapped arrows and theme change passed")
     print("Gallery workspace traversal, alert disable, completion, cancellation, late result and light palette passed")
 
 if __name__=="__main__":

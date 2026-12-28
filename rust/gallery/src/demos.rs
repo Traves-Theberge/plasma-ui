@@ -79,6 +79,34 @@ impl Gallery {
         list.child(ui.checkbox("protected", "Protected files", CheckState::Unchecked, false))
     }
 
+    pub(super) fn tabs_demo(&self, ui: Plasma, cx: &mut Context<Self>) -> Div {
+        let pages = [
+            ("General", &self.versions[0]),
+            ("Devices", &self.versions[1]),
+            ("Accounts", &self.versions[2]),
+        ];
+        ui.column()
+            .items_start()
+            .child(ui.tabs(
+                "settings",
+                &pages,
+                self.tab_index,
+                false,
+                cx.listener(|this, index: &usize, w, cx| {
+                    this.tab_index = *index;
+                    this.versions[*index].focus(w, cx);
+                    cx.notify();
+                }),
+            ))
+            .child(ui.label(
+                [
+                    "Workspace preferences",
+                    "Connected devices",
+                    "Account profiles",
+                ][self.tab_index],
+            ))
+    }
+
     pub(super) fn segments(&self, ui: Plasma, cx: &mut Context<Self>) -> Div {
         let versions = [
             ("5.0.6", &self.versions[0]),

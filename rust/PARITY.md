@@ -26,6 +26,8 @@ Use the same [scoring rule and reference families](../docs/PARITY.md#scoring-rul
 
 **Measured 2026-12-27** · [Popover and menu navigation](README.md#batch-8--popover-and-menu-navigation) moved Rust from 12 complete, 41 partial, 100 missing to 13 complete, 40 partial, 100 missing. Popover graduated, closing milestone 2.2. No missing row moved this batch.
 
+**Measured 2026-12-27** · [Dialogs and horizontal tabs](README.md#batch-9--dialogs-and-horizontal-tabs) moved Rust from 13 complete, 40 partial, 100 missing to 15 complete, 39 partial, 99 missing. Both dialogs graduated. Tabs entered partial.
+
 | Milestone | Capability | Rust | Evidence and remaining work |
 |---|---|---|---|
 | 1.1 | Focus Trap | PARTIAL | [Kit trap and return](screenshots/layers/dark-back.png) in two modal depths, including a single target. Verify inline trap, reader isolation and disabled changes. |
@@ -52,8 +54,8 @@ Use the same [scoring rule and reference families](../docs/PARITY.md#scoring-rul
 | 2.2 | Placement and collision | HAVE | [Logical sides, scale, clipping, insets, flip, shift and reduced offers](plasma/src/placement.rs). [Paired bounds and construction costs](screenshots/anchors/evidence.txt). |
 | 2.2 | Popup | HAVE | [Managed lifetime and focus handoff](plasma/src/popup/managed.rs), [paired board](screenshots/anchors/shift.png), [scene](screenshots/anchors/nodes.json), [opener replacement](visual/menus.py) and [measurement](README.md#batch-7-verification). |
 | 2.2 | Popover | HAVE | [Controlled modal and nonmodal API](plasma/src/popup/managed/popover.rs), [gallery](gallery/src/columns.rs), [native comparison](visual/columns.py), [scene](screenshots/columns/nodes.json) and [costs](screenshots/columns/evidence.txt). |
-| 2.3 | Dialog | PARTIAL | [Named dialog](screenshots/layers/light-details.png) with Close, Escape and return. Check overflow, caller sizing and reader output. |
-| 2.3 | Alert Dialog | PARTIAL | [Confirmation](plasma/src/confirmation.rs) with Cancel first, Escape and Tab then Enter. Verify alert semantics, scrim, focus restoration and busy states. |
+| 2.3 | Dialog | HAVE | [Bounded body](screenshots/modals/back.png), header, dismissal, focus wrap and [scene](screenshots/modals/back.json). [Measurements](screenshots/modals/evidence.txt). |
+| 2.3 | Alert Dialog | HAVE | [Cancel first](screenshots/modals/light-alert.png), disabled, busy, [failure](screenshots/modals/failed.json), retry and stale tickets. [Measurements](screenshots/modals/evidence.txt). |
 | 2.4 | Tooltip | PARTIAL | [Hover and focus description](gallery/src/batch.rs). Verify timing, collision and reader behavior. |
 | 2.4 | Hover Card | MISSING | — |
 | 2.4 | Sheet | MISSING | — |
@@ -116,7 +118,7 @@ Use the same [scoring rule and reference families](../docs/PARITY.md#scoring-rul
 | 5.2 | Drag and drop | MISSING | — |
 | 5.2 | Collapsible | MISSING | — |
 | 5.2 | Accordion | MISSING | — |
-| 5.2 | Tabs | MISSING | — |
+| 5.2 | Tabs | PARTIAL | [Horizontal tabs](screenshots/gallery/tabs-devices.png) select on click, arrows, Home and End. Add roles, panel links, roving focus, manual and vertical modes. |
 | 5.2 | Toolbar | MISSING | — |
 | 5.3 | Menu | PARTIAL | [Per-level typeahead and scroll](plasma/src/menu.rs), [Home and End](screenshots/gallery/recent-end.png). Test dynamic replacement, hover intent and deeper stacks. |
 | 5.3 | Dropdown Menu | PARTIAL | [Scale-aware committed anchor](gallery/src/batch.rs). Check live removal during drag, scrolling during relayout and trigger return after inventory changes. |

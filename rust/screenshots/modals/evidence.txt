@@ -1,0 +1,9 @@
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 83 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Ran 7 tests in 2.579s
+Idle 2s CPU seconds 0.0 redraws 0
+Render count 82 construction allocations ['modals 1 35', 'modals 71 121', 'modals 71 122', 'modals 72 72', 'modals 72 76', 'modals 72 78']
+29 paired modal states passed
+Tabs click, Home, End, wrapped arrows and theme change passed
+Gallery workspace traversal, alert disable, completion, cancellation, late result and light palette passed

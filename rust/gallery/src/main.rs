@@ -21,6 +21,7 @@ mod modals;
 mod typography;
 
 struct Gallery {
+    tab_index: usize,
     modals: modals::Modals,
     columns: columns::Columns,
     menus: menus::Menus,
@@ -289,6 +290,12 @@ const PAGES: &[Page] = &[
         "Alert dialog",
         "Cancel has initial focus. Clear history simulates a failure after two seconds. Retry succeeds."
     ),
+    demo!(
+        Segments,
+        tabs_demo,
+        "Tabs",
+        "Choose a page with arrows, Home or End."
+    ),
 ];
 
 impl Page {
@@ -363,6 +370,13 @@ impl Render for Gallery {
                 }
                 use std::sync::atomic::Ordering::Relaxed;
                 if std::env::args().any(|v| v == "--modals") {
+                    if let Some(path) = std::env::var_os("PLASMA_TREE") {
+                        window.on_next_frame(move |w, _| {
+                            if let Some(json) = w.debug_a11y_tree_json() {
+                                std::fs::write(path, json).unwrap();
+                            }
+                        });
+                    }
                     let start = support::CALLS.load(Relaxed);
                     let node = self.modal_fixture(window, cx);
                     eprintln!(
@@ -715,6 +729,7 @@ fn main() {
                         )
                         .detach();
                         Gallery {
+                            tab_index: 0,
                             modals: modals::Modals::new(window, cx),
                             columns: columns::Columns::new(window, cx),
                             menus: menus::Menus::new(cx),
