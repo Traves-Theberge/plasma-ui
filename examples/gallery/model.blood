@@ -124,6 +124,7 @@ pub fn State.feedback(s: State) -> (plasma.AnnouncementKind,str) {
     if s.inputs.active { return s.inputs.feedback() }
     if s.loading.active { return s.loading.feedback() }
     if s.notifications.active { return s.notifications.feedback() }
+    if s.page == KEYBOARD { return (.Status,s.keys.file.status()) }
     if s.page == 6 && !s.labels.active { return (.Status,s.connection()) }
     if s.page == 5 && s.value.trim().len == 0 { return (.Validation,REQUIRED_NAME) }
     if s.page == OVERLAY && s.configuring { return (.Validation,s.draft.issue()) }
@@ -169,6 +170,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             s.actions = ActionDemo {}
             s.surfaces = Surfaces {}
             s.notifications.reset(false)
+            s.keys.file.drag.cancel()
             s.focus.inline = plasma.FocusTrap.new()
             s.focus.view = PopoverDemo {}
             s.focus.placement = PlacementDemo {}
@@ -348,7 +350,7 @@ pub fn State.matches(s: State, i: u64) -> bool {
     (i == 4 && std.text.contains("motion transition animation settings row",q)) ||
     (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter",q)) ||
     (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin shortcut sheet",q)) ||
-    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
+    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus drag and drop",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
 }
 
 pub fn State.preferences(s: State) -> plasma.Theme {
