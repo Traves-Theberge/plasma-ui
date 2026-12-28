@@ -41,7 +41,7 @@ static void plasma_action_class_init(PlasmaActionClass *cls) { (void)cls; }
 
 static bool pressable(AtkRole role) {
     return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON ||
-        role == ATK_ROLE_CHECK_BOX || role == ATK_ROLE_RADIO_BUTTON;
+        role == ATK_ROLE_CHECK_BOX || role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_PAGE_TAB;
 }
 
 static gint action_count(AtkAction *action) {
@@ -197,6 +197,7 @@ static void state(PlasmaNode *node, AtkStateType key, bool active) {
 #define PLASMA_TOGGLE_ROLE 254u
 #define PLASMA_ALERT_ROLE 253u
 #define PLASMA_BUSY_LABEL 252u
+#define PLASMA_TAB_ROLE 251u
 static AtkRole role(uint8_t kind) {
     switch (kind) {
         case UI_A11Y_ROLE_GRID: return ATK_ROLE_TABLE;
@@ -208,6 +209,7 @@ static AtkRole role(uint8_t kind) {
         case PLASMA_BUSY_LABEL:
         case UI_A11Y_ROLE_LABEL: return ATK_ROLE_LABEL;
         case PLASMA_TOGGLE_ROLE: return ATK_ROLE_TOGGLE_BUTTON;
+        case PLASMA_TAB_ROLE: return ATK_ROLE_PAGE_TAB;
         case UI_A11Y_ROLE_BUTTON: return ATK_ROLE_PUSH_BUTTON;
         case UI_A11Y_ROLE_TEXT_FIELD: return ATK_ROLE_ENTRY;
         case UI_A11Y_ROLE_SWITCH: return ATK_ROLE_CHECK_BOX;
