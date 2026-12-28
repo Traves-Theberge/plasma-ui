@@ -188,10 +188,12 @@ test "footer actions join the modal order without scrolling back to the top" {
     let last = plasma.FocusTarget { id: plasma.dialog_body(key).child("item11") }
     let order = [close,origin,first,last,apply]
     assert plasma.dialog_tab(mut w,s.root,owner,order,false) is .Some(id) && id == first.id
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
     w.input_with(mut s,.Focus(first.id),footer_demo,gallery.on)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
     assert w.scroll_of(plasma.dialog_body(key)) == 0.0
     assert plasma.dialog_tab(mut w,s.root,owner,order,false) is .Some(id) && id == last.id
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
     w.input_with(mut s,.Focus(last.id),footer_demo,gallery.on)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
     let at = w.scroll_of(plasma.dialog_body(key))
@@ -202,6 +204,7 @@ test "footer actions join the modal order without scrolling back to the top" {
     assert w.focused() == apply.id && w.scroll_of(plasma.dialog_body(key)) == at
     assert std.text.contains(w.a11y.speak(apply.id),"Apply")
     assert plasma.dialog_tab(mut w,s.root,owner,order,true) is .Some(id) && id == last.id
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
     w.input_with(mut s,.Focus(last.id),footer_demo,gallery.on)
     let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
     assert w.scroll_of(plasma.dialog_body(key)) == at
