@@ -2,13 +2,13 @@ namespace gallery.tests
 
 // WCAG 2.2 asks 3:1 for the parts of a control that are not text. These are
 // pairs the built-in palettes meet and no other test holds them to.
-test "solid button fills and level segments stand out in every palette" {
+test "solid button fills stand out in every palette, level segments in dark and light" {
     for mode in 0..3u64 {
         for accent in 0..5u64 {
             let s = gallery.State { theme: mode, accent }
             let p = s.palette()
             // The edge of a danger button, then of a primary or warning
-            // button on a control-coloured panel.
+            // button on a control-colored panel.
             for bg in [p.background,p.surface,p.control] {
                 assert ui.tokens.contrast_ratio(p.danger_fill,bg) >= 3.0
             }
