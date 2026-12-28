@@ -19,6 +19,28 @@ pub fn draw(mut v: ui.View<Msg>, keep: bool, p: plasma.Palette) {
 
 `setting` takes a key, label, checked Boolean, palette and message. `setting_row` adds detail, height and optional availability. Height zero follows density. A positive height respects the [row minimum](../../plasma/density.blood). See `switch_row` for the equivalent spec. `.Disabled` keeps the value visible but prevents activation. The default is `.Enabled`.
 
+`plasma.SettingsRow` pairs a label and optional detail with a trailing control supplied by the caller. Its fields are `label: str`, `detail: str` defaulting to empty and `row_min: f32` defaulting to `320.0`. `render` takes the parent `plasma.Container`, palette and a callback that receives the view and `Axis`. At or above `row_min` the trailing control hugs its content in a horizontal row. Below `row_min` it stacks under the text and uses the full width. The row adds no focus stop, activation or disabled state; the trailing control owns its name, input bindings and disabled state.
+
+## Trailing control
+
+```blood
+namespace demo
+
+pub enum Msg { Reset }
+
+pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
+    let space = plasma.Container.new(v.width())
+    let row = plasma.SettingsRow {
+        label: "Default settings",
+        detail: "Turn on the keyboard and end the session."
+    }
+    row.render(mut v, "defaults", space, p) { mut v, _axis =>
+        plasma.button(mut v, "restore", "Restore defaults", .Normal, p, .Reset)
+        v.describe(0u8, row.detail)
+    }
+}
+```
+
 ## Keyboard
 
 | Key | Result |
