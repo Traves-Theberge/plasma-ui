@@ -22,7 +22,33 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
 
 ## API and states
 
-`card_style` takes the current view and palette and returns a style ID with surface fill, panel corners and card elevation. Apply it to the container. Titles, actions and any selected state belong to the content.
+`card_style` takes the current view, palette and an optional `edge: Option<ui.Color>` that defaults to `.None`, and returns a style ID with surface fill, panel corners and card elevation. Apply it to the container. `.Some(color)` draws a border in that color with width `p.tokens.interaction.stroke`; `.None` leaves `border` empty and sets width `0.0`. A transparent color still records the border and keeps the stroke width. `card_surface` takes the palette and the same optional edge and returns the unregistered `ui.Style`, for callers that add hover or clipping behavior before registering it. Titles, actions and any selected state belong to the content.
+
+## Edge and surface
+
+```blood
+namespace demo
+
+pub enum Msg { Save }
+
+pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette, show_edge: bool) {
+    let edge: Option<ui.Color> = if show_edge {
+        .Some(plasma.ink(p.outline))
+    } else {
+        .None
+    }
+    let style = plasma.card_style(mut v, p, edge)
+    v.col("draft", ui.Box { style, pad: ui.Insets.all(12.0), gap: p.metrics().gap }) { mut v =>
+        v.text("name", "Meeting notes",
+            plasma.type_style(mut v, p.tokens.type_scale.heading, ui.FACE_SEMIBOLD, p.text))
+        plasma.button(mut v, "save", "Save draft", .Primary, p, .Save)
+    }
+}
+
+pub fn surface(p: plasma.Palette) -> ui.Style {
+    plasma.card_surface(p, .Some(ui.Color.clear()))
+}
+```
 
 ## Keyboard
 
