@@ -772,6 +772,21 @@ Open **Switch → Motion** and change **Loop outro**. The switch reports its new
 To animate a switch, initialize `Transition.rest(checked)`, advance it with `.Control`, the user's motion preference and monotonic nanoseconds, then pass `position: .Some(knob.value())` in `SwitchSpec`. Invalidate when the value changes and join `knob.wakeup()` with the host's other deadlines, including on the first tick. Omit the position for immediate changes. Values clamp to the rail and nonfinite positions fall back to the checked endpoint.
 
 See the [gallery](../examples/gallery/motion.blood) and [geometry and accessibility tests](../examples/gallery/transition_tests.blood).
+## Settings row
+
+Use [SettingsRow](../plasma/settings_row.blood) for a label, optional detail and a trailing control. The **Switch** page pairs a description with **Restore defaults**. For a switch that activates from anywhere in its row, use `switch_row`.
+
+```blood
+let row = plasma.SettingsRow { label: "Keyboard", detail: "Choose a layout.", row_min: 340.0 }
+row.render(mut v,"keyboard",plasma.Container.new(inner),p) { mut v,_axis =>
+    plasma.button(mut v,"choose","Choose keyboard layout",.Normal,p,.Choose)
+    v.describe(0u8,row.detail)
+}
+```
+
+Pass the parent’s actual width in logical points. At `row_min` and above the trailing slot hugs its content. Below that width it stacks below the text and offers the full width. Choose a threshold that leaves room for the longest translated control. The callback receives the axis so a field can use a fixed width in a row and fill a column. Keep the same key across layouts.
+
+Blood 0.0.24 has no labelled-by link between siblings. A screen reader focused on the control will not automatically announce the row's label or detail. Use a self-contained control name and attach the detail with `v.describe` when appropriate. The row leaves existing field values and semantics untouched. It adds no activation, focus stop or disabled state. Give the trailing control its own accessible name and apply its disabled state there. The [tests](../examples/gallery/settings_row_tests.blood) exercise buttons and text input in both directions and densities.
 
 ## Controlled Toggle
 

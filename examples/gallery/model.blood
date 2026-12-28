@@ -345,7 +345,7 @@ pub fn State.matches(s: State, i: u64) -> bool {
     (i == 1 && std.text.contains("surfaces tooltip hover card sheet drawer actions button group toggle group icon loading",q)) ||
     (i == 8 && std.text.contains("alert dialog destructive warning retry busy",q)) ||
     (i == 7 && std.text.contains("layout adaptive container resizing breakpoint",q)) ||
-    (i == 4 && std.text.contains("motion transition animation",q)) ||
+    (i == 4 && std.text.contains("motion transition animation settings row",q)) ||
     (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter",q)) ||
     (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin shortcut sheet",q)) ||
     (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
