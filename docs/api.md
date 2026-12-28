@@ -81,7 +81,7 @@ Start with `plasma.Palette {}`, `plasma.Palette.light()` or `plasma.Palette.cont
 | `success`, `warning`, `error` | Semantic foregrounds |
 | `danger_fill`, `danger_text`, `warning_text` | Action colors. Warning buttons use `warning` as their fill. |
 
-`p.tone(tone)` accepts `plasma.Tone.Info`, `.Success`, `.Warning` or `.Error`. Info uses the accent. `plasma.ink(color)` returns a Blood `ui.Color`. Keep foregrounds legible when overriding the palette. The gallery tests use `ui.tokens.contrast_ratio` to check selected color pairs across the three built-in themes and five gallery accents. They do not certify custom themes or a particular screen reader.
+`p.tone(tone)` accepts `plasma.Tone.Info`, `.Success`, `.Warning` or `.Error`. Info uses the accent. `plasma.ink(color)` returns a Blood `ui.Color`. Keep foregrounds legible when overriding the palette. The gallery tests use `ui.tokens.contrast_ratio` to check selected color pairs across the three built-in themes and five gallery accents. They do not certify custom themes or a particular screen reader. [Boundary tests](../examples/gallery/boundary_tests.blood) also hold the danger fill to 3:1 against background, surface and control, the accent and warning fills to 3:1 against control, and level segments to 3:1 against their track in dark and light.
 
 Switches and checkboxes use an inset outline on the full keyboard target. The same `pressed_border` appears during a press. Keep `focus` legible on all surrounding surfaces, including hovered rows. The gallery uses a contrasting inner border on colored swatches.
 
