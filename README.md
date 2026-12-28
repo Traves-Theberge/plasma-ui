@@ -72,9 +72,10 @@ The switch starts off. The picture shows it on. Try Tab and Space, or click Auto
 
 | Group | Ready | Partly | Planned |
 | --- | --- | --- | --- |
-| [Navigation](docs/keyboard.md) | Keyboard navigation, Focus management, Focus Trap | Tabs | — |
-| [Forms](docs/semantics.md) | Toggle | Button, Switch, Checkbox, Input, Select, Slider | Color Picker |
-| [Overlays](docs/stack.md) | Popup, Popover, Dialog, Alert Dialog | — | Tooltip, Toast |
+| [Navigation](docs/keyboard.md) | Keyboard navigation, Focus management, Focus Trap | Tabs, Menu, Context Menu | — |
+| [Forms](docs/semantics.md) | Button, Toggle, Switch, Checkbox, Radio, Input, Textarea, Number Input | Select, Slider, Calendar, Date Picker, Time Field | Color Picker |
+| [Overlays](docs/stack.md) | Popup, Popover, Dialog, Alert Dialog, Tooltip, Hover Card, Sheet, Drawer, Toast | — | — |
+| [Content](docs/api.md) | Card, Badge, Tag, Avatar, Image, Progress, Skeleton, Typography | Table, Data Table | — |
 
 [All capabilities and remaining work](docs/PARITY.md) · [Gallery in light](docs/screenshots/density/after-appearance-light.png) · [Gallery in dark](docs/screenshots/density/after-appearance-dark.png)
 

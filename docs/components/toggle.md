@@ -28,7 +28,7 @@ pub fn draw(mut v: ui.View<Msg>, bold: bool, p: plasma.Palette) {
 
 ## Accessibility
 
-The visible label sits over a button. `toggle_id(root)` identifies that button. Blood 0.0.24 marks checked or adds localized unchecked text. The [optional Linux bridge](../toggle.md) exposes the pressed state. Without `name`, the button uses its visible label.
+The visible label sits over a button. `toggle_id(root)` identifies that button. Blood 0.0.25 marks checked or adds localized unchecked text. The [optional Linux bridge](../toggle.md) exposes the pressed state. Without `name`, the button uses its visible label.
 
 **Use** the same name in both states. **Avoid** changing “Bold” to “Remove bold” when selected.
 

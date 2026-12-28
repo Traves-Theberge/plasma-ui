@@ -4,10 +4,10 @@ This guide targets [Plasma 0.2.0 on Blood 0.0.25](consumer.md#verified-git-depen
 
 | Library area | Source files |
 | --- | --- |
-| Appearance | [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [layout](../plasma/layout.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood) |
-| Content and inputs | [activity](../plasma/activity.blood), [drag](../plasma/drag.blood), [forms](../plasma/forms.blood), [level](../plasma/level.blood), [localization](../plasma/localization.blood), [selection](../plasma/selection.blood), [slider](../plasma/slider.blood), [toggle](../plasma/toggle.blood) |
+| Appearance | [aspect ratio](../plasma/aspect_ratio.blood), [button](../plasma/button.blood), [button group](../plasma/button_group.blood), [card](../plasma/card.blood), [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [group box](../plasma/group_box.blood), [icon](../plasma/icon.blood), [layout](../plasma/layout.blood), [separator](../plasma/separator.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood), [typography](../plasma/typography.blood), [visually hidden](../plasma/visually_hidden.blood) |
+| Content and inputs | [activity](../plasma/activity.blood), [avatar](../plasma/avatar.blood), [badge](../plasma/badge.blood), [calendar](../plasma/calendar.blood), [check selection](../plasma/check_selection.blood), [date](../plasma/date.blood), [description list](../plasma/description_list.blood), [drag](../plasma/drag.blood), [editable](../plasma/editable.blood), [empty](../plasma/empty.blood), [field](../plasma/field.blood), [form](../plasma/form.blood), [forms](../plasma/forms.blood), [image](../plasma/image.blood), [inline alert](../plasma/inline_alert.blood), [input](../plasma/input.blood), [input group](../plasma/input_group.blood), [item](../plasma/item.blood), [kbd](../plasma/kbd.blood), [keyboard drag](../plasma/keyboard_drag.blood), [label](../plasma/label.blood), [level](../plasma/level.blood), [link](../plasma/link.blood), [loading clock](../plasma/loading_clock.blood), [localization](../plasma/localization.blood), [number input](../plasma/number_input.blood), [progress](../plasma/progress.blood), [radio](../plasma/radio.blood), [selection](../plasma/selection.blood), [settings row](../plasma/settings_row.blood), [shimmer](../plasma/shimmer.blood), [skeleton](../plasma/skeleton.blood), [slider](../plasma/slider.blood), [spinner](../plasma/spinner.blood), [switch](../plasma/switch.blood), [table](../plasma/table.blood), [tag](../plasma/tag.blood), [textarea](../plasma/textarea.blood), [toggle](../plasma/toggle.blood), [toggle group](../plasma/toggle_group.blood) |
 | Focus and host | [announcements](../plasma/announcements.blood), [focus](../plasma/focus.blood), [keyboard](../plasma/keyboard.blood), [root](../plasma/root.blood), [schedule](../plasma/schedule.blood), [scopes](../plasma/scopes.blood), [slot](../plasma/slot.blood) |
-| Layers | [alert](../plasma/alert.blood), [dialog](../plasma/dialog.blood), [layer](../plasma/layer.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [stack](../plasma/stack.blood) |
+| Layers | [alert](../plasma/alert.blood), [dialog](../plasma/dialog.blood), [dialog surface](../plasma/dialog_surface.blood), [drawer](../plasma/drawer.blood), [hover card](../plasma/hover_card.blood), [layer](../plasma/layer.blood), [menu](../plasma/menu.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [sheet](../plasma/sheet.blood), [shortcut sheet](../plasma/shortcut_sheet.blood), [stack](../plasma/stack.blood), [toast](../plasma/toast.blood), [toast queue](../plasma/toast_queue.blood), [tooltip](../plasma/tooltip.blood) |
 
 The package has no entry point, declares `caps: []` and exports no native callbacks.
 
@@ -322,7 +322,7 @@ menu.trigger(mut v,s.menu,root,"edit","Edit",plasma.ButtonSpec {},p,{ ev => .Men
 | Escape | Close one level, then the menu. Focus returns to the opener. |
 | Tab | Close the menu and return to the opener. |
 
-Moving the pointer toward an open submenu keeps it open while crossing other entries. Each entry announces its name, shortcut or submenu, position and state. Blood 0.0.24 has no menu role and no Menu key, so entries are exposed as buttons, switches and radios in a named group and the keyboard opens a context menu with Shift+F10 only. Menus cannot open inside a dialog yet.
+Moving the pointer toward an open submenu keeps it open while crossing other entries. Each entry announces its name, shortcut or submenu, position and state. Blood 0.0.25 has no menu role and no Menu key, so entries are exposed as buttons, switches and radios in a named group and the keyboard opens a context menu with Shift+F10 only. Menus cannot open inside a dialog yet.
 
 ## Dialog
 
@@ -783,7 +783,7 @@ Both `group_entry` calls are needed: without the second, Shift+Tab from after th
 | Home and End | Go to the first or last enabled tab. |
 | Enter and Space | Select the focused tab. |
 
-A vertical set carries its accent bar on the side toward the panel and aligns labels to the start edge. Both follow the layout direction. Blood 0.0.24 has no tab, tab list or tab panel role. Without the Linux bridge a tab reads as a button with its position, and `tab_panel` names the page with a clear heading one point tall. The [optional Linux bridge](#optional-linux-screen-reader-bridge) maps each tab to a page tab role. Screen-reader speech for this set is not yet checked.
+A vertical set carries its accent bar on the side toward the panel and aligns labels to the start edge. Both follow the layout direction. Blood 0.0.25 has no tab, tab list or tab panel role. Without the Linux bridge a tab reads as a button with its position, and `tab_panel` names the page with a clear heading one point tall. The [optional Linux bridge](#optional-linux-screen-reader-bridge) maps each tab to a page tab role. Screen-reader speech for this set is not yet checked.
 
 ## Level indicators
 
@@ -897,7 +897,7 @@ row.render(mut v,"keyboard",plasma.Container.new(inner),p) { mut v,_axis =>
 
 Pass the parent’s actual width in logical points. At `row_min` and above the trailing slot hugs its content. Below that width it stacks below the text and offers the full width. Choose a threshold that leaves room for the longest translated control. The callback receives the axis so a field can use a fixed width in a row and fill a column. Keep the same key across layouts.
 
-Blood 0.0.24 has no labelled-by link between siblings. A screen reader focused on the control will not automatically announce the row's label or detail. Use a self-contained control name and attach the detail with `v.describe` when appropriate. The row leaves existing field values and semantics untouched. It adds no activation, focus stop or disabled state. Give the trailing control its own accessible name and apply its disabled state there. The [tests](../examples/gallery/settings_row_tests.blood) exercise buttons and text input in both directions and densities.
+Blood 0.0.25 has no labelled-by link between siblings. A screen reader focused on the control will not automatically announce the row's label or detail. Use a self-contained control name and attach the detail with `v.describe` when appropriate. The row leaves existing field values and semantics untouched. It adds no activation, focus stop or disabled state. Give the trailing control its own accessible name and apply its disabled state there. The [tests](../examples/gallery/settings_row_tests.blood) exercise buttons and text input in both directions and densities.
 
 ## Controlled Toggle
 

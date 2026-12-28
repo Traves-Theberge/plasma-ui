@@ -12,7 +12,7 @@ Keep the same view key across redraws. If a list can change order, use the item'
 | Turn a setting on or off | `setting` or `switch_row` | The name stays fixed when checked changes. The track and caption should not add extra stops. |
 | Select some or all items | `checkbox` or `checkbox_with` | Test the empty, mixed and checked states. Blood exposes a switch role. Mixed uses a clear checked bit and the value `mixed`. |
 | Correct a value | `field` | Pass the current note on each draw. The ordinary scene appends the note to the accessible name. The value contains only the editable text. |
-| Adjust a quantity | `slider` | Supply a formatted value with units. Check Home, End and arrows. Blood 0.0.24 exposes a button with range information in the generic desktop tree. |
+| Adjust a quantity | `slider` | Supply a formatted value with units. Check Home, End and arrows. Blood 0.0.25 exposes a button with range information in the generic desktop tree. |
 | Choose one item | `segments` | Check the selected button. The group does not provide native radio semantics. |
 
 See the [scene checks](semantics.md#scene-contracts), [field API](api.md#accessible-fields-and-checks) and [slider tests](slider.md).

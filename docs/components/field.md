@@ -30,7 +30,7 @@ pub fn draw(mut v: ui.View<Msg>, draft: str, error: str, p: plasma.Palette) {
 
 ## Accessibility
 
-The editable target is the `input` child. The field attempts to include the note in its name on Blood 0.0.24. Verify spoken results through the bridge you ship.
+The editable target is the `input` child. The field attempts to include the note in its name on Blood 0.0.25. Verify spoken results through the bridge you ship.
 
 **Use** a correction that explains what to enter. **Avoid** replacing the stable key when validation changes.
 
