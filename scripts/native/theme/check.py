@@ -409,6 +409,12 @@ elif sys.argv[1:2] and sys.argv[1] in ("--otp-dark", "--otp-light", "--otp-contr
     if mode != "speech":
         counts = struct.Struct("=7Q")
     otp.verify(sys.modules[__name__], mode)
+elif sys.argv[1:2] and sys.argv[1] in ("--password-dark", "--password-light", "--password-contrast", "--password-speech"):
+    import password
+    mode = sys.argv[1].split("-")[-1]
+    if mode != "speech":
+        counts = struct.Struct("=7Q")
+    password.verify(sys.modules[__name__], mode)
 elif sys.argv[1:2] and sys.argv[1] in ("--inputs-dark", "--inputs-light", "--inputs-contrast", "--inputs-speech"):
     import inputs
     mode = sys.argv[1].split("-")[-1]

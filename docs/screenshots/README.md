@@ -531,6 +531,25 @@ The [private sample import checks](../loading.md) capture scanning with motion e
 | Contrast | Compact | 820 × 486 | [Empty](otp/contrast-wide-compact-empty.png) | [Partial](otp/contrast-wide-compact-partial.png) | [Mismatch](otp/contrast-wide-compact-mismatch.png) | [Masked](otp/contrast-wide-compact-masked.png) | [Accepted](otp/contrast-wide-compact-accepted.png) |
 | Contrast | Compact | 480 × 470 | [Empty](otp/contrast-narrow-compact-empty.png) | [Partial](otp/contrast-narrow-compact-partial.png) | [Mismatch](otp/contrast-narrow-compact-mismatch.png) | [Masked](otp/contrast-narrow-compact-masked.png) | [Accepted](otp/contrast-narrow-compact-accepted.png) |
 
+## Password
+
+[Private Xvfb checks](../password.md#private-checks) of the password field and its visibility toggle.
+
+| Theme | Density | Size | Empty | Hidden | Shown | Error | Done |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Empty](password/dark-wide-regular-empty.png) | [Hidden](password/dark-wide-regular-hidden.png) | [Shown](password/dark-wide-regular-shown.png) | [Mismatch](password/dark-wide-regular-mismatch.png) | [Accepted](password/dark-wide-regular-accepted.png) |
+| Dark | Regular | 480 × 470 | [Empty](password/dark-narrow-regular-empty.png) | [Hidden](password/dark-narrow-regular-hidden.png) | [Shown](password/dark-narrow-regular-shown.png) | [Mismatch](password/dark-narrow-regular-mismatch.png) | [Accepted](password/dark-narrow-regular-accepted.png) |
+| Dark | Compact | 820 × 486 | [Empty](password/dark-wide-compact-empty.png) | [Hidden](password/dark-wide-compact-hidden.png) | [Shown](password/dark-wide-compact-shown.png) | [Mismatch](password/dark-wide-compact-mismatch.png) | [Accepted](password/dark-wide-compact-accepted.png) |
+| Dark | Compact | 480 × 470 | [Empty](password/dark-narrow-compact-empty.png) | [Hidden](password/dark-narrow-compact-hidden.png) | [Shown](password/dark-narrow-compact-shown.png) | [Mismatch](password/dark-narrow-compact-mismatch.png) | [Accepted](password/dark-narrow-compact-accepted.png) |
+| Light | Regular | 820 × 486 | [Empty](password/light-wide-regular-empty.png) | [Hidden](password/light-wide-regular-hidden.png) | [Shown](password/light-wide-regular-shown.png) | [Mismatch](password/light-wide-regular-mismatch.png) | [Accepted](password/light-wide-regular-accepted.png) |
+| Light | Regular | 480 × 470 | [Empty](password/light-narrow-regular-empty.png) | [Hidden](password/light-narrow-regular-hidden.png) | [Shown](password/light-narrow-regular-shown.png) | [Mismatch](password/light-narrow-regular-mismatch.png) | [Accepted](password/light-narrow-regular-accepted.png) |
+| Light | Compact | 820 × 486 | [Empty](password/light-wide-compact-empty.png) | [Hidden](password/light-wide-compact-hidden.png) | [Shown](password/light-wide-compact-shown.png) | [Mismatch](password/light-wide-compact-mismatch.png) | [Accepted](password/light-wide-compact-accepted.png) |
+| Light | Compact | 480 × 470 | [Empty](password/light-narrow-compact-empty.png) | [Hidden](password/light-narrow-compact-hidden.png) | [Shown](password/light-narrow-compact-shown.png) | [Mismatch](password/light-narrow-compact-mismatch.png) | [Accepted](password/light-narrow-compact-accepted.png) |
+| Contrast | Regular | 820 × 486 | [Empty](password/contrast-wide-regular-empty.png) | [Hidden](password/contrast-wide-regular-hidden.png) | [Shown](password/contrast-wide-regular-shown.png) | [Mismatch](password/contrast-wide-regular-mismatch.png) | [Accepted](password/contrast-wide-regular-accepted.png) |
+| Contrast | Regular | 480 × 470 | [Empty](password/contrast-narrow-regular-empty.png) | [Hidden](password/contrast-narrow-regular-hidden.png) | [Shown](password/contrast-narrow-regular-shown.png) | [Mismatch](password/contrast-narrow-regular-mismatch.png) | [Accepted](password/contrast-narrow-regular-accepted.png) |
+| Contrast | Compact | 820 × 486 | [Empty](password/contrast-wide-compact-empty.png) | [Hidden](password/contrast-wide-compact-hidden.png) | [Shown](password/contrast-wide-compact-shown.png) | [Mismatch](password/contrast-wide-compact-mismatch.png) | [Accepted](password/contrast-wide-compact-accepted.png) |
+| Contrast | Compact | 480 × 470 | [Empty](password/contrast-narrow-compact-empty.png) | [Hidden](password/contrast-narrow-compact-hidden.png) | [Shown](password/contrast-narrow-compact-shown.png) | [Mismatch](password/contrast-narrow-compact-mismatch.png) | [Accepted](password/contrast-narrow-compact-accepted.png) |
+
 ## Channel form
 
 [Private Xvfb checks](../number.md#private-checks) of the numeric editor, lower limit, invalid submission and locally saved decimal-comma setting.
