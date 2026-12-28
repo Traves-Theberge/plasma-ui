@@ -103,7 +103,7 @@ Build the root and layer stack before anchoring popovers. Menus and pickers need
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Dialog | G B S R | HAVE | [Controlled dialogs](api.md#dialog) keep a named header above a bounded scroll body. See [traversal and dismissal](dialog.md#controller-checks), [AT-SPI and Orca](dialog.md#private-gallery), [captures](screenshots/README.md#dialog), [idle measurements](dialog.md#native-costs) and [release probes](dialog.md#release-probes). |
+| Dialog | G B S R | HAVE | [Controlled dialogs](api.md#dialog) keep a named header above a bounded scroll body or host a [custom surface](api.md#custom-modal-surface). See [traversal and dismissal](dialog.md#controller-checks), [AT-SPI and Orca](dialog.md#private-gallery), [captures](screenshots/README.md#dialog), [idle measurements](dialog.md#native-costs) and [release probes](dialog.md#release-probes). |
 | Alert Dialog | G B S R | HAVE | [Explicit confirmations](api.md#alert-dialog) support ordinary and destructive actions, cancellation, busy state and Retry. See [controller checks](alert-dialog.md#controller-checks), [Linux alert semantics and Orca](alert-dialog.md#private-gallery), [captures](screenshots/README.md#alert-dialog), [idle samples](alert-dialog.md#native-costs), [release probes](alert-dialog.md#release-probes) and [compatibility](alert-dialog.md#compatibility). |
 
 #### 2.4 Hover surfaces and side panels
