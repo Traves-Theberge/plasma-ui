@@ -1,0 +1,34 @@
+namespace gallery.tests
+
+priv fn grid(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    gallery.table_sample(mut v,s.palette())
+}
+
+priv fn cell(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .TableCell(i) { s.profile = i; cmds.focus(plasma.table_cell_id(ui.key("jobs"),3,i)) }
+    move cmds
+}
+
+test "table cells announce their heading and traverse by column and row" {
+    for mode in 0..4u64 {
+        let s = gallery.State { compact: mode%2 == 1,theme: mode/2 }
+        let w = ui.Scene.new<gallery.Msg>(480.0,240.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},grid)
+        let id = plasma.table_cell_id(ui.key("jobs"),3,1)
+        assert w.a11y.speak(id) == "State, Ready, button, 1 / 3"
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && r.h >= 24.0
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },grid,cell)
+        w.input_with(mut s,.Up { x,y },grid,cell)
+        assert s.profile == 1
+        let keys: Vec<(ui.KeyIn,u64)> = [(.Down,4),(.Right,5),(.Home,3),(.End,5),(.Left,4),(.Up,1)]
+        for k in keys {
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},grid)
+            w.input_with(mut s,.Key { key: k.0 },grid,cell)
+            assert s.profile == k.1 && w.focused() == plasma.table_cell_id(ui.key("jobs"),3,k.1)
+        }
+    }
+}

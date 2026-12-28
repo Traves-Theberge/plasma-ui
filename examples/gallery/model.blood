@@ -7,6 +7,7 @@ pub const FOCUS: u64 = 11
 pub const OVERLAY: u64 = 10
 
 pub enum Msg {
+    TableCell(u64),
     PickerCode(u64),
     Motion, MotionMode(u64), Outro,
     Typography, TextSize(u64), TextWrap,
@@ -133,7 +134,7 @@ priv fn stop(mut s: State) {
 pub fn State.update(mut s: State, move msg: Msg) {
     if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
-        .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .TableCell(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
         .Balance(n) => if s.page == SLIDER { s.mixer.balance = n }

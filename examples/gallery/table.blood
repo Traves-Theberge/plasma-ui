@@ -1,0 +1,9 @@
+namespace gallery
+
+pub fn table_sample(mut v: ui.View<Msg>, p: plasma.Palette) {
+    plasma.table(mut v,"jobs",[
+        plasma.TableColumn { title: "Job" },
+        plasma.TableColumn { title: "State",align: .Center },
+        plasma.TableColumn { title: "Files",align: .End }
+    ],["Archive","Ready","128","Export","Active","24","Index","Queued","6"],p,{ i => .TableCell(i) })
+}
