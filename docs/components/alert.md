@@ -28,7 +28,7 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
 
 ## Accessibility
 
-Tone changes color. State the problem in words too. A notice alone does not send an announcement, move focus or offer a dismissal action.
+The title is a heading and the stripe is decorative. [Live announcements](../api.md#live-announcements) require host support. State the problem in words too. A notice alone does not send an announcement, move focus or offer a dismissal action.
 
 **Use** a notice for information. **Avoid** waiting for a reply from a passive notice.
 

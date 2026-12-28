@@ -17,7 +17,7 @@ pub fn draw(mut v: ui.View<Msg>, keep: bool, p: plasma.Palette) {
 
 ## API and states
 
-`setting` takes a key, label, checked Boolean, palette and message. `setting_row` adds detail, height and optional availability. Height zero follows density. `.Disabled` keeps the value visible but prevents activation. The default is `.Enabled`.
+`setting` takes a key, label, checked Boolean, palette and message. `setting_row` adds detail, height and optional availability. Height zero follows density. A positive height respects the [row minimum](../../plasma/density.blood). See `switch_row` for the equivalent spec. `.Disabled` keeps the value visible but prevents activation. The default is `.Enabled`.
 
 ## Keyboard
 

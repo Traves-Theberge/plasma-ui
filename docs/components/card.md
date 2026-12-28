@@ -13,7 +13,7 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
     let style = plasma.card_style(mut v, p)
     let title = plasma.type_style(mut v, p.tokens.type_scale.heading,
         ui.FACE_SEMIBOLD, p.text)
-    v.col("draft", ui.Box { style, gap: p.metrics().gap }) { mut v =>
+    v.col("draft", ui.Box { style, pad: ui.Insets.all(12.0), gap: p.metrics().gap }) { mut v =>
         v.text("name", "Meeting notes", title)
         plasma.button(mut v, "save", "Save draft", .Primary, p, .Save)
     }
