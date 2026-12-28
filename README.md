@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-dark.svg">
-  <img src="docs/brand/lockup-light.svg" alt="Plasma UI" width="260">
+  <img src="docs/brand/lockup-light.svg" alt="Plasma" width="260">
 </picture>
 
 Plasma is a GPUI-style framework for native desktop apps in [Blood](https://github.com/anomalyco/blood).
@@ -41,7 +41,7 @@ pub fn main() -> u8 {
 <img src="docs/screenshots/first-window/preferences.png" width="320" alt="Auto save switch in the Preferences window">
 
 **Try it**<br>
-Tab to Auto save and press Space. The switch sends `.Flip`. Your app changes one Boolean and redraws.
+The switch starts off. The picture shows it on. Try Tab and Space, or click Auto save. The switch sends `.Flip`. Your app changes one Boolean and redraws.
 
 [Build and run](docs/getting-started.md#create-the-app)
 
@@ -72,9 +72,9 @@ Tab to Auto save and press Space. The switch sends `.Flip`. Your app changes one
 
 | Group | Ready | Partly | Planned |
 | --- | --- | --- | --- |
-| [Navigation](docs/keyboard.md) | Keyboard navigation, Focus management, Focus Trap | Tabs | Tooltip |
-| [Forms](docs/semantics.md) | — | Button, Switch, Checkbox, Input, Select, Slider | Color Picker |
-| [Overlays](docs/stack.md) | Popup, Popover, Dialog, Alert Dialog | — | Toast |
+| [Navigation](docs/keyboard.md) | Keyboard navigation, Focus management, Focus Trap | Tabs | — |
+| [Forms](docs/semantics.md) | Toggle | Button, Switch, Checkbox, Input, Select, Slider | Color Picker |
+| [Overlays](docs/stack.md) | Popup, Popover, Dialog, Alert Dialog | — | Tooltip, Toast |
 
 [All capabilities and remaining work](docs/PARITY.md) · [Gallery in light](docs/screenshots/density/after-appearance-light.png) · [Gallery in dark](docs/screenshots/density/after-appearance-dark.png)
 
@@ -84,6 +84,8 @@ Tab to Auto save and press Space. The switch sends `.Flip`. Your app changes one
 - [Restore focus](docs/management.md) when a dialog closes or its opener disappears.
 - [Announce changes](docs/api.md#live-announcements) after the app commits them.
 - [Try the Linux screen-reader bridge](docs/semantics.md) with `./run.sh --accessible`.
+
+<a name="use-plasma-in-a-blood-package"></a>
 
 ## Install
 
@@ -99,7 +101,7 @@ Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_l
 
 Run `blood pkg lock` and `blood check`. See [Linux setup](docs/getting-started.md#prepare-linux) or the [Windows starter](docs/getting-started.md#prepare-windows).
 
-<a name="build-and-run-the-example"></a><a name="linux-prerequisites"></a><a name="use-plasma-in-a-blood-package"></a><a name="verify"></a><a name="project-status"></a><a name="explore-the-controls"></a>
+<a name="build-and-run-the-example"></a><a name="linux-prerequisites"></a><a name="verify"></a><a name="project-status"></a><a name="explore-the-controls"></a>
 
 [Gallery and launcher](docs/gallery.md#build-and-run-the-example) · [Linux prerequisites](docs/gallery.md#linux-prerequisites) · [Verify](docs/gallery.md#verify) · [Project status](docs/gallery.md#project-status) · [API](docs/api.md) · [Screenshots](docs/screenshots/README.md)
 
