@@ -1,0 +1,65 @@
+namespace plasma
+
+/// A copy button and the result of its last attempt. The application writes
+/// the clipboard, so this package needs no native access.
+@derive(Copy)
+pub struct CopyButton {
+    priv asked: bool = false
+    priv result: ClipboardResult = .Nothing
+    priv due: u64 = 0
+}
+
+const COPIED_NS: u64 = 2_000_000_000
+
+/// Also clears an earlier result, for example when the text has changed.
+pub fn CopyButton.new() -> CopyButton { CopyButton {} }
+
+/// Record a press. The earlier result stays until finish replaces it.
+pub fn CopyButton.request(mut c: CopyButton) { c.asked = true }
+
+/// True once for each request. Write the clipboard, then call finish.
+pub fn CopyButton.take(mut c: CopyButton) -> bool {
+    let asked = c.asked
+    c.asked = false
+    asked
+}
+
+/// Success shows for two seconds. A refusal stays until the next result.
+pub fn CopyButton.finish(mut c: CopyButton, taken: bool, now_ns: u64) {
+    c.result = if taken { .Copied } else { .Refused }
+    c.due = if taken { now_ns.saturating_add(COPIED_NS) } else { 0 }
+}
+
+/// Returns true when the success mark has just ended and needs a redraw.
+pub fn CopyButton.advance(mut c: CopyButton, now_ns: u64) -> bool {
+    if !(c.result is .Copied) || now_ns < c.due { return false }
+    c.result = .Nothing
+    c.due = 0
+    true
+}
+
+/// Idle unless a success mark is waiting to end.
+pub fn CopyButton.wakeup(c: CopyButton) -> ui.Wakeup {
+    if c.result is .Copied { .At { deadline_ns: c.due } } else { .Idle }
+}
+
+/// Nothing, Copied or Refused.
+pub fn CopyButton.result(c: CopyButton) -> ClipboardResult { c.result }
+
+priv fn CopyButton.glyph(c: CopyButton) -> Glyph {
+    match c.result { .Copied => .Check, .Refused => .Alert, _ => .Copy }
+}
+
+/// The label and size stay the same. Only the mark before the label changes.
+pub fn CopyButton.render<Msg>(c: CopyButton, mut v: ui.View<Msg>, key: str, label: str, move button: Button,
+    p: Palette, move msg: Msg) {
+    button.glyph = .Some(c.glyph())
+    button.render(mut v,key,label,p,move msg)
+}
+
+/// Name what is copied, such as "Copy room link". A blank name draws nothing.
+pub fn CopyButton.icon<Msg>(c: CopyButton, mut v: ui.View<Msg>, key: str, name: str, move button: Button,
+    p: Palette, move msg: Msg) {
+    button.glyph = .Some(c.glyph())
+    button.icon(mut v,key,name,"",p,move msg)
+}

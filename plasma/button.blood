@@ -13,6 +13,8 @@ pub struct Button {
     disabled: bool = false
     loading: bool = false
     loading_label: str = "Working"
+    /// Leads the label, or replaces the symbol of an icon button.
+    glyph: Option<Glyph> = .None
 }
 
 /// The native target within a Button.render or Button.icon scope.
@@ -65,8 +67,12 @@ priv fn button_face<Msg>(b: Button, mut v: ui.View<Msg>, key: str, name: str, sy
         // The face sizes the stack without changing the native button's name.
         let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
         v.row("face",ui.Box { w: width, h: .Fill, justify: .Center, align: .Center,
-            pad: ui.Insets.xy(pad,0.0) }) { mut v =>
+            gap: m.gap, pad: ui.Insets.xy(pad,0.0) }) { mut v =>
             v.decorative()
+            if b.glyph is .Some(glyph) && !b.loading {
+                Icon { glyph,size: 14.0,color: .Some(fg) }.decorative(mut v,"glyph",p)
+                if square { return }
+            }
             if !b.loading { v.text("label",symbol,text) }
             else if square { v.text("label","…",text) }
             else if fallback { v.text("label","Working",text) }

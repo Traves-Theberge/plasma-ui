@@ -1,0 +1,97 @@
+namespace gallery
+
+pub enum ShareEvent { Room(ui.FieldChange), Open, CopyLink, CopyLog, Close }
+
+pub struct Share {
+    room: ui.TextField = ui.TextField { value: "https://example.com/room/river-42",read_only: true }
+    closed: bool = false
+    link: plasma.CopyButton = plasma.CopyButton.new()
+    log: plasma.CopyButton = plasma.CopyButton.new()
+}
+
+// More than the 4 MiB Blood copies on Linux, so this one is refused there.
+const LOG_LINES: u64 = 150_000
+
+fn share_link() -> ui.Id { body_id(5).child("more-openers").child("share") }
+fn share_room() -> ui.Id { body_id(5).child("room-row").child("room") }
+fn share_copy() -> ui.Id { plasma.button_id(body_id(5).child("room-row").child("copy")) }
+
+fn session_log() -> str {
+    let out = ""
+    std.text.reserve(mut out,LOG_LINES*30)
+    for _ in 0..LOG_LINES { out.push("12:00:00 Voice level -18.0 dB\n") }
+    out
+}
+
+// Only one result shows at a time, so the message has one meaning.
+fn Share.handle(mut s: Share, move event: ShareEvent) {
+    match move event {
+        // Read-only, so this never changes the text.
+        .Room(change) => { let _ = s.room.apply_change(change) }
+        .Open => { s.closed = !s.closed; s.link = plasma.CopyButton.new() }
+        .CopyLink => if !s.closed { s.log = plasma.CopyButton.new(); s.link.request() }
+        .CopyLog => { s.link = plasma.CopyButton.new(); s.log.request() }
+        .Close => ()
+    }
+}
+
+fn Share.note(s: Share) -> str {
+    if s.link.result() is .Copied { return "Room link copied." }
+    if s.link.result() is .Refused { return "Could not copy the room link." }
+    if s.log.result() is .Copied { return "Session log copied." }
+    if s.log.result() is .Refused { return "Could not copy the session log." }
+    ""
+}
+
+fn Share.feedback(s: Share) -> (plasma.AnnouncementKind,str) {
+    let failed = s.link.result() is .Refused || s.log.result() is .Refused
+    (if failed { .Validation } else { .Status },s.note())
+}
+
+fn InputsDemo.share_wakeup(d: InputsDemo) -> ui.Wakeup {
+    if d.shares.len() == 0 { return .Idle }
+    d.shares[0].link.wakeup().join(d.shares[0].log.wakeup())
+}
+
+/// Runs before each step. Writes what was asked for and ends old marks.
+/// Returns whether to redraw.
+fn settle_share(mut s: State, now: u64, write: |str| -> bool) -> bool {
+    if s.inputs.shares.len() == 0 { return false }
+    let link = s.inputs.shares[0].link.take()
+    let log = s.inputs.shares[0].log.take()
+    if link {
+        let taken = write(s.inputs.shares[0].room.value)
+        s.inputs.shares[0].link.finish(taken,now)
+    }
+    if log {
+        let taken = write(session_log())
+        s.inputs.shares[0].log.finish(taken,now)
+    }
+    // Clear the last message, so pressing again repeats it.
+    if link || log { let _ = s.root.notify(s.root.current(),.Status,"") }
+    let ended = s.inputs.shares[0].link.advance(now)
+    if s.inputs.shares[0].log.advance(now) { ended = true }
+    link || log || ended
+}
+
+fn share_example(s: Share, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let m = p.metrics()
+    v.row("share-head",ui.Box { h: .Fixed(m.detail),align: .Center }) { mut v =>
+        plasma.typography(mut v,"title","Sharing",.Heading,p)
+        plasma.button(mut v,"close","Done",.Quiet,p,.Inputs(.Share(.Close)))
+    }
+    plasma.label(mut v,"room-label","Room link",share_room(),p,s.closed)
+    v.spacer("s1",.Fill,.Fixed(m.stack))
+    v.row("room-row",ui.Box { gap: m.gap,align: .Center }) { mut v =>
+        plasma.input(mut v,"room","Room link",s.room,plasma.InputSpec { disabled: s.closed },p,{ move change => .Inputs(.Share(.Room(move change))) })
+        s.link.icon(mut v,"copy","Copy room link",plasma.Button { disabled: s.closed },p,.Inputs(.Share(.CopyLink)))
+    }
+    v.spacer("s2",.Fill,.Fixed(m.gap))
+    v.row("log-row",ui.Box { gap: m.gap,align: .Center }) { mut v =>
+        s.log.render(mut v,"copy","Copy session log",plasma.Button {},p,.Inputs(.Share(.CopyLog)))
+        plasma.toggle(mut v,"closed","Close room",plasma.ToggleSpec { pressed: s.closed },p,.Inputs(.Share(.Open)))
+    }
+    v.spacer("s3",.Fill,.Fixed(m.inset))
+    v.text_box("share-note",s.note(),.Fill,.Fixed(m.detail),plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,
+        if s.feedback().0 is .Validation { p.error } else { p.muted }))
+}

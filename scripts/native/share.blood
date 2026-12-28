@@ -1,0 +1,53 @@
+namespace gallery
+
+// Press, write to a clipboard in memory, end the mark and redraw offscreen.
+// This excludes the window system, readers and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for variant in 0..4u64 {
+            let s = State { page: 5 }
+            s.inputs.open()
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            ui.dispatch_with(mut w,mut s,.Inputs(.OpenShare),draw,on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            let count = 1200u64
+            let blocks = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            let size = 0u64
+            for i in 0..(60+count) {
+                if i == 60 {
+                    blocks = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                let now = i*3_000_000_000
+                match variant {
+                    0 => {
+                        ui.dispatch_with(mut w,mut s,.Inputs(.Share(.CopyLink)),draw,on)
+                        if !settle_share(mut s,now,{ t => size = t.len; true }) { return 3 }
+                        w.invalidate()
+                    }
+                    // Copy without a redraw, then only the redraw as the mark ends.
+                    1 => {
+                        s.inputs.shares[0].link.finish(true,now)
+                        if !settle_share(mut s,now+2_000_000_000,{ _t => false }) { return 4 }
+                        w.invalidate()
+                    }
+                    2 => w.invalidate()
+                    _ => if settle_share(mut s,now,{ _t => false }) { return 5 }
+                }
+                if variant != 3 { let _ = w.step_with(s,mut sh,ui.OutlineText {},draw) }
+            }
+            let ns = std.perf.now_ns()-start
+            let calls = std.perf.heap_allocs()-blocks
+            let total = std.perf.heap_bytes()-bytes
+            if variant == 0 && size != 33 { return 6 }
+            let name = match variant { 0 => "copy", 1 => "mark-ends", 2 => "redraw", _ => "idle-poll" }
+            std.sys.Stdio.eprintln("${name} updates=${count} allocs=${calls/count} bytes=${total/count} ns=${ns/count}")
+        }
+    }
+    0
+}

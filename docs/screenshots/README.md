@@ -644,3 +644,22 @@ The [private sample import checks](../loading.md) capture scanning with motion e
 | Contrast | Regular | 480 × 470 | [Pasted](clipboard/contrast-narrow-regular-pasted.png) | [Second window](clipboard/contrast-narrow-regular-second-window.png) | [No text](clipboard/contrast-narrow-regular-no-text.png) | [Refused cut](clipboard/contrast-narrow-regular-refused.png) | [Hidden password](clipboard/contrast-narrow-regular-password.png) |
 | Contrast | Compact | 820 × 486 | [Pasted](clipboard/contrast-wide-compact-pasted.png) | [Second window](clipboard/contrast-wide-compact-second-window.png) | [No text](clipboard/contrast-wide-compact-no-text.png) | [Refused cut](clipboard/contrast-wide-compact-refused.png) | [Hidden password](clipboard/contrast-wide-compact-password.png) |
 | Contrast | Compact | 480 × 470 | [Pasted](clipboard/contrast-narrow-compact-pasted.png) | [Second window](clipboard/contrast-narrow-compact-second-window.png) | [No text](clipboard/contrast-narrow-compact-no-text.png) | [Refused cut](clipboard/contrast-narrow-compact-refused.png) | [Hidden password](clipboard/contrast-narrow-compact-password.png) |
+
+## Copy button
+
+[Private Xvfb checks](../copy-button.md#private-checks) of a successful copy, a refused copy and a disabled button.
+
+| Theme | Density | Window | Ready | Copied | Refused | Room closed |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Ready](copy-button/dark-wide-regular-ready.png) | [Copied](copy-button/dark-wide-regular-copied.png) | [Refused](copy-button/dark-wide-regular-refused.png) | [Closed](copy-button/dark-wide-regular-closed.png) |
+| Dark | Regular | 480 × 470 | [Ready](copy-button/dark-narrow-regular-ready.png) | [Copied](copy-button/dark-narrow-regular-copied.png) | [Refused](copy-button/dark-narrow-regular-refused.png) | [Closed](copy-button/dark-narrow-regular-closed.png) |
+| Dark | Compact | 820 × 486 | [Ready](copy-button/dark-wide-compact-ready.png) | [Copied](copy-button/dark-wide-compact-copied.png) | [Refused](copy-button/dark-wide-compact-refused.png) | [Closed](copy-button/dark-wide-compact-closed.png) |
+| Dark | Compact | 480 × 470 | [Ready](copy-button/dark-narrow-compact-ready.png) | [Copied](copy-button/dark-narrow-compact-copied.png) | [Refused](copy-button/dark-narrow-compact-refused.png) | [Closed](copy-button/dark-narrow-compact-closed.png) |
+| Light | Regular | 820 × 486 | [Ready](copy-button/light-wide-regular-ready.png) | [Copied](copy-button/light-wide-regular-copied.png) | [Refused](copy-button/light-wide-regular-refused.png) | [Closed](copy-button/light-wide-regular-closed.png) |
+| Light | Regular | 480 × 470 | [Ready](copy-button/light-narrow-regular-ready.png) | [Copied](copy-button/light-narrow-regular-copied.png) | [Refused](copy-button/light-narrow-regular-refused.png) | [Closed](copy-button/light-narrow-regular-closed.png) |
+| Light | Compact | 820 × 486 | [Ready](copy-button/light-wide-compact-ready.png) | [Copied](copy-button/light-wide-compact-copied.png) | [Refused](copy-button/light-wide-compact-refused.png) | [Closed](copy-button/light-wide-compact-closed.png) |
+| Light | Compact | 480 × 470 | [Ready](copy-button/light-narrow-compact-ready.png) | [Copied](copy-button/light-narrow-compact-copied.png) | [Refused](copy-button/light-narrow-compact-refused.png) | [Closed](copy-button/light-narrow-compact-closed.png) |
+| Contrast | Regular | 820 × 486 | [Ready](copy-button/contrast-wide-regular-ready.png) | [Copied](copy-button/contrast-wide-regular-copied.png) | [Refused](copy-button/contrast-wide-regular-refused.png) | [Closed](copy-button/contrast-wide-regular-closed.png) |
+| Contrast | Regular | 480 × 470 | [Ready](copy-button/contrast-narrow-regular-ready.png) | [Copied](copy-button/contrast-narrow-regular-copied.png) | [Refused](copy-button/contrast-narrow-regular-refused.png) | [Closed](copy-button/contrast-narrow-regular-closed.png) |
+| Contrast | Compact | 820 × 486 | [Ready](copy-button/contrast-wide-compact-ready.png) | [Copied](copy-button/contrast-wide-compact-copied.png) | [Refused](copy-button/contrast-wide-compact-refused.png) | [Closed](copy-button/contrast-wide-compact-closed.png) |
+| Contrast | Compact | 480 × 470 | [Ready](copy-button/contrast-narrow-compact-ready.png) | [Copied](copy-button/contrast-narrow-compact-copied.png) | [Refused](copy-button/contrast-narrow-compact-refused.png) | [Closed](copy-button/contrast-narrow-compact-closed.png) |

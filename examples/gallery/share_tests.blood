@@ -1,0 +1,135 @@
+namespace gallery
+
+fn share_log() -> ui.Id { plasma.button_id(body_id(5).child("log-row").child("copy")) }
+
+fn share_step(mut s: State, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell, now: u64, taken: bool, mut held: str) -> bool {
+    let changed = settle_share(mut s,now,{ text => if taken { held = text.clone() }; taken })
+    if changed { w.invalidate() }
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+    changed
+}
+
+fn share_say(mut s: State) -> plasma.AnnouncementEvent {
+    let (kind,message) = s.feedback()
+    s.root.notify(s.root.current(),kind,message)
+}
+
+fn share_key(mut s: State, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell, key: ui.Input) {
+    w.input_with(mut s,key,draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+fn share_open(mut s: State, mut w: ui.Scene<Msg>, mut sh: ui.FakeShell) {
+    s.inputs.open()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+    ui.dispatch_with(mut w,mut s,.Inputs(.OpenShare),draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+test "a copy button takes each request once and ends only success" {
+    let c = plasma.CopyButton.new()
+    assert !c.take() && c.result() == .Nothing && c.wakeup() is .Idle && !c.advance(9)
+    c.request()
+    c.request()
+    assert c.take() && !c.take()
+    c.finish(true,1_000)
+    assert c.result() == .Copied && c.wakeup() is .At { deadline_ns: 2_000_001_000 }
+    assert !c.advance(2_000_000_999) && c.result() == .Copied
+    // Copying again starts the time over.
+    c.request()
+    assert c.take() && c.result() == .Copied
+    c.finish(true,1_500_000_000)
+    assert !c.advance(2_000_001_000)
+    assert c.advance(3_500_000_000) && c.result() == .Nothing && !c.advance(3_500_000_000)
+    assert c.wakeup() is .Idle
+    // A refusal has no deadline and stays until the next result.
+    c.finish(false,1_000)
+    assert c.result() == .Refused && c.wakeup() is .Idle && !c.advance(std.u64.MAX)
+    c.finish(true,std.u64.MAX)
+    assert c.result() == .Copied && c.wakeup() is .At { deadline_ns: _ }
+}
+
+test "Enter, Space and a click copy the link, and each copy is announced" {
+    let s = State { page: 5 }
+    let w = ui.Scene.new<Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    share_open(mut s,mut w,mut sh)
+    let id = share_copy()
+    let held = ""
+    assert w.focused() == id && !share_step(mut s,mut w,mut sh,0,true,mut held) && held == ""
+    let before = w.rect_of(id) ?? ui.Rect.zero()
+    let now = 0u64
+    for key in [ui.Input.Key { key: .Enter },.Key { key: .Space }] {
+        held = ""
+        now += 100
+        share_key(mut s,mut w,mut sh,key)
+        assert share_step(mut s,mut w,mut sh,now,true,mut held)
+        assert held == "https://example.com/room/river-42" && w.focused() == id
+        // The second press comes while the first still shows.
+        assert share_say(mut s) is .Polite && share_say(mut s) is .Silent
+        assert !share_step(mut s,mut w,mut sh,now+1,true,mut held)
+    }
+    held = ""
+    let x = before.x+before.w/2.0
+    let y = before.y+before.h/2.0
+    w.input_with(mut s,.Down { x,y },draw,on)
+    w.input_with(mut s,.Up { x,y },draw,on)
+    assert share_step(mut s,mut w,mut sh,now,true,mut held) && held.len > 0
+    assert s.inputs.shares[0].note() == "Room link copied."
+    let after = w.rect_of(id) ?? ui.Rect.zero()
+    assert after.x == before.x && after.w == before.w && w.a11y.speak(id) == "Copy room link, button"
+    assert s.inputs.share_wakeup() is .At { deadline_ns: _ }
+    assert share_step(mut s,mut w,mut sh,now+2_000_000_000,true,mut held)
+    assert s.inputs.shares[0].note() == "" && s.inputs.share_wakeup() is .Idle && share_say(mut s) is .Silent
+}
+
+test "a refusal stays, repeats its message and clears on success" {
+    let s = State { page: 5 }
+    let w = ui.Scene.new<Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    share_open(mut s,mut w,mut sh)
+    let held = ""
+    let size = w.rect_of(share_log()) ?? ui.Rect.zero()
+    for _ in 0..2u64 {
+        ui.dispatch_with(mut w,mut s,.Inputs(.Share(.CopyLog)),draw,on)
+        assert share_step(mut s,mut w,mut sh,5,false,mut held)
+        assert s.inputs.shares[0].note() == "Could not copy the session log."
+        assert share_say(mut s) is .Assertive && share_say(mut s) is .Silent
+    }
+    let refused = w.rect_of(share_log()) ?? ui.Rect.zero()
+    assert refused.w == size.w && !share_step(mut s,mut w,mut sh,std.u64.MAX,false,mut held)
+    // The other button replaces the message.
+    ui.dispatch_with(mut w,mut s,.Inputs(.Share(.CopyLink)),draw,on)
+    assert share_step(mut s,mut w,mut sh,5,true,mut held)
+    assert s.inputs.shares[0].note() == "Room link copied." && s.inputs.shares[0].log.result() == .Nothing
+    ui.dispatch_with(mut w,mut s,.Inputs(.Share(.CopyLog)),draw,on)
+    assert share_step(mut s,mut w,mut sh,6,true,mut held) && held.len == 4_500_000
+    assert s.inputs.shares[0].note() == "Session log copied."
+}
+
+test "a closed room has nothing to copy" {
+    let s = State { page: 5 }
+    let w = ui.Scene.new<Msg>(820.0,486.0)
+    let sh = ui.FakeShell {}
+    share_open(mut s,mut w,mut sh)
+    let held = ""
+    ui.dispatch_with(mut w,mut s,.Inputs(.Share(.CopyLink)),draw,on)
+    assert share_step(mut s,mut w,mut sh,5,true,mut held)
+    held = ""
+    // Closing clears the mark.
+    ui.dispatch_with(mut w,mut s,.Inputs(.Share(.Open)),draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert s.inputs.shares[0].note() == ""
+    let r = w.rect_of(share_copy()) ?? ui.Rect.zero()
+    w.input_with(mut s,.Down { x: r.x+4.0,y: r.y+4.0 },draw,on)
+    w.input_with(mut s,.Up { x: r.x+4.0,y: r.y+4.0 },draw,on)
+    ui.dispatch_with(mut w,mut s,.Inputs(.Share(.CopyLink)),draw,on)
+    assert !share_step(mut s,mut w,mut sh,6,true,mut held) && held == ""
+    // Leaving with a mark showing leaves no deadline behind.
+    ui.dispatch_with(mut w,mut s,.Inputs(.Share(.Open)),draw,on)
+    ui.dispatch_with(mut w,mut s,.Inputs(.Share(.CopyLink)),draw,on)
+    assert share_step(mut s,mut w,mut sh,7,true,mut held)
+    ui.dispatch_with(mut w,mut s,.Inputs(.Share(.Close)),draw,on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+    assert s.inputs.share_wakeup() is .Idle && w.focused() == share_link()
+}

@@ -6,7 +6,7 @@ Open **Text field → Inputs** and use Ctrl+C, Ctrl+X and Ctrl+V in Track name o
 
 | Field | Copy and Cut | Paste |
 | --- | --- | --- |
-| Input, Field, Input Group, search | Handled by Blood. Read-only fields can't select, so offer a copy button. | Line breaks and tabs become spaces. Other control characters are dropped. |
+| Input, Field, Input Group, search | Handled by Blood. Read-only fields can't select, so offer a [copy button](copy-button.md). | Line breaks and tabs become spaces. Other control characters are dropped. |
 | Textarea | Handled by Plasma. | Keeps lines and tabs, turns every kind of line break into one, and drops other control characters. |
 | Password, shown | As in Input. | As in Input. |
 | Password, hidden | Blocked by [`guard`](password.md#wiring). | Works, and stays hidden. |

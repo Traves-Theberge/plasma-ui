@@ -35,6 +35,7 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | [Labeled text input with help or error](inputs.md#field-and-label) | `Field`, `label`, `LabelGesture` | HAVE |
 | [Single-line input with optional adornments](inputs.md#input-and-group) | `input`, `input_with_clear`, `InputGroup` | HAVE |
 | [Resizable multiline text](inputs.md#textarea) | `Textarea`, `TextareaRows`, `textarea` | HAVE |
+| [Copy button with success and refusal](copy-button.md) | `CopyButton` | HAVE |
 | Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |
 | [Notifications](api.md#notifications) (working tree) | `ToastQueue`, `Toast` | HAVE |
 | Inline notice | `notice` | PARTIAL |

@@ -31,6 +31,9 @@ top level, use `cmds.focus(plasma.button_id(ui.key("actions").child("save")))`.
   decorative and becomes a static ellipsis during loading. Choose a glyph
   supported by the host font.
 
+- Set `glyph` to a [vector icon](icon.md) to lead a label or replace the text
+  glyph of an icon button. It is hidden during loading.
+
 ## Sizing
 
 The defaults are Normal kind, size and focus, with both flags off. All

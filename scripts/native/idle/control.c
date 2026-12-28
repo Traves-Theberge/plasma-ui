@@ -74,6 +74,23 @@ int main(int argc, char **argv) {
             XTestFakeButtonEvent(d,1,True,40);
             XTestFakeButtonEvent(d,1,False,40);
         }
+    } else if (argc == 4 && !strcmp(argv[2],"held")) {
+        // The clipboard must hold exactly this text.
+        Atom clip = XInternAtom(d,"CLIPBOARD",False), utf8 = XInternAtom(d,"UTF8_STRING",False), type;
+        Window asker = XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
+        XConvertSelection(d,clip,utf8,utf8,asker,CurrentTime);
+        XSync(d,False);
+        XEvent got;
+        int tries = 3000;
+        while (!XCheckTypedWindowEvent(d,asker,SelectionNotify,&got) && --tries) usleep(1000);
+        if (!tries || got.xselection.property == None) return 8;
+        int format;
+        unsigned long count, left;
+        unsigned char *text = NULL;
+        if (XGetWindowProperty(d,asker,utf8,0,1024,False,AnyPropertyType,&type,&format,&count,&left,&text) || !text) return 9;
+        if (left || count != strlen(argv[3]) || memcmp(text,argv[3],count)) return 10;
+        XFree(text);
+        XDestroyWindow(d,asker);
     } else if (argc == 3 && !strcmp(argv[2],"unowned")) {
         // Copying must not have claimed the clipboard.
         if (XGetSelectionOwner(d,XInternAtom(d,"CLIPBOARD",False)) != None) return 7;

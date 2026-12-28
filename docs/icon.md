@@ -2,7 +2,7 @@
 
 [Icon](../plasma/icon.blood) draws a square, passive Blood canvas. Choose
 `Camera`, `Mic`, `Music`, `Headphones`, `Arrow`, `Check`, `Close`, `Alert`,
-`Monitor` or `Sliders` from `plasma.Glyph`. The enum makes unknown glyphs a
+`Monitor`, `Sliders` or `Copy` from `plasma.Glyph`. The enum makes unknown glyphs a
 compile-time error.
 
 ```blood

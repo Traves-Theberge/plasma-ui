@@ -16,6 +16,7 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Text Selection](docs/text-selection.md) for read-only text, by pointer or keyboard, across paragraphs.
 - [Input methods](docs/ime.md) such as Japanese and Korean in text fields, including multi-line notes. On Linux this needs Wayland and the bindings described in the guide.
 - [Copy, cut and paste](docs/clipboard.md) in multi-line notes, and a result for every field when the clipboard refuses or has no text.
+- [Copy button](docs/copy-button.md) that shows whether the copy worked, and vector icons in `Button`.
 - [History](docs/history.md) for undo and redo of application changes, with grouping, a size limit, shortcuts and buttons.
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.
 - [Component guides](docs/components/) with examples that are compiled by `./scripts/check-guides`.

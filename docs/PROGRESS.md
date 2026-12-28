@@ -4,26 +4,26 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **18 of 36 milestones complete** · **74 of 153 capabilities verified** · 22 partial · 57 missing
+**Measured on 2026-12-28** · **19 of 36 milestones complete** · **75 of 153 capabilities verified** · 22 partial · 56 missing
 
-**In progress** · [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) · 0 of 4 checks complete for Clipboard
+**In progress** · [4.4 Value pickers](PARITY.md#44-value-pickers) · 0 of 4 checks complete for Slider
 
-**Up next** · Slider → Rating → Color Picker → Scroll Area
+**Up next** · Rating → Color Picker → Scroll Area → Scrollbar
 
 **[On hold](#on-hold)** · Text and font metrics
 
 <!-- /summary -->
 
-## Now · Clipboard
+## Now · Slider
 
-**Goal** · Give applications a copy control that shows whether the copy worked.
+**Goal** · Close the remaining gaps in the slider.
 
-- [ ] Compare the reference controls and agree the contract for feedback, timing and refusal.
-- [ ] Test success, refusal, repeated presses, disabled state and announcements.
+- [ ] Compare the reference controls with the audit row and agree what is still missing.
+- [ ] Add and test the missing behavior without changing LinX's faders.
 - [ ] Check it in private windows across themes and densities, with a screen reader.
 - [ ] Measure redraw and idle costs and verify the Input Overlay consumer.
 
-**What follows** · This completes milestone 4.3. Slider opens 4.4.
+**What follows** · Rating, then Color Picker, which completes milestone 4.4.
 
 ## On hold
 
@@ -59,6 +59,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-28 | Clipboard closed milestone 4.3 in the working tree. The audit moved from 74 HAVE / 22 PARTIAL / 57 MISSING to 75 / 22 / 56 and from 18 to 19 of 36 milestones. All 398 gallery tests, 12 private window combinations, Orca, the bridge and Input Overlay passed. The copy button shows success for two seconds and keeps a refusal until the next result. Button can now show a vector icon. | [Contract, checks and costs](copy-button.md), [captures](screenshots/README.md#copy-button) |
 | 2026-12-28 | Clipboard integration passed in the working tree. The audit moved from 73 HAVE / 23 PARTIAL / 57 MISSING to 74 / 22 / 57. Milestone 4.3 is at 4 of 5, with 18 of 36 milestones complete. All 394 gallery tests, 12 private window combinations with a real clipboard, X11, the bridge and Input Overlay passed. Session notes can copy, cut and paste, and no longer draws blank past its 64th line. | [Behavior, limits, checks and costs](clipboard.md), [captures](screenshots/README.md#clipboard) |
 | 2026-12-28 | IME passed in the working tree on Wayland. The audit moved from 72 HAVE / 24 PARTIAL / 57 MISSING to 73 / 23 / 57. Milestone 4.3 is at 3 of 5, with 18 of 36 milestones complete. All 387 gallery tests, 12 private window combinations with a real input method, the bridge and Input Overlay passed. Session notes now draws its caret and selection and scrolls to the caret. Stock Blood builds and X11 still have no input method. | [Behavior, build step, checks and costs](ime.md), [captures](screenshots/README.md#input-methods) |
 | 2026-12-28 | History passed in the working tree. The audit moved from 71 HAVE / 25 PARTIAL / 57 MISSING to 72 / 24 / 57. Milestone 4.3 is at 2 of 5, with 18 of 36 milestones complete. All 380 gallery tests, 12 private window combinations, Orca, the bridge and Input Overlay passed. The example buttons on the Inputs page now use two rows so their labels fit. | [Contract, checks and costs](history.md), [captures](screenshots/README.md#history) |
@@ -239,7 +240,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [1. Focus, theme and host contracts](PARITY.md#1-focus-theme-and-host-contracts) | 5/6 | 15/16 | 1 | 0 |
 | [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 5/5 | 16/16 | 0 | 0 |
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
-| [4. Editing and forms](PARITY.md#4-editing-and-forms) | 2/4 | 13/17 | 1 | 3 |
+| [4. Editing and forms](PARITY.md#4-editing-and-forms) | 3/4 | 14/17 | 1 | 2 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 7 | 15 |
 | [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 10 | 8 |
 | [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 0/14 | 2 | 12 |
@@ -266,8 +267,8 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [3.6 Feedback and loading](PARITY.md#36-feedback-and-loading) | Complete | 5/5 | — |
 | [4.1 Labeled inputs](PARITY.md#41-labeled-inputs) | Complete | 5/5 | — |
 | [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) | Complete | 4/4 | — |
-| [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) | **In progress** | 4/5 | Clipboard |
-| [4.4 Value pickers](PARITY.md#44-value-pickers) | Planned | 0/3 | Slider |
+| [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) | Complete | 5/5 | — |
+| [4.4 Value pickers](PARITY.md#44-value-pickers) | **In progress** | 0/3 | Slider |
 | [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) | Planned | 0/6 | Scroll Area |
 | [5.2 Collection interactions](PARITY.md#52-collection-interactions) | Planned | 0/5 | Drag and drop |
 | [5.3 Menus](PARITY.md#53-menus) | Planned | 0/5 | Menu |
