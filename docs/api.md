@@ -863,6 +863,37 @@ plasma.search_select(mut v, "devices", "Keyboard", names, selected, open,
 
 For a modal review, draw `confirmation` last inside a window-sized `v.stack`. On open, call `cmds.focus(plasma.confirmation_cancel_id(id))` with the dialog's scoped ID. Blood confines Tab to the panel and the scrim blocks background clicks. Escape sends cancel. Remove the dialog and restore the opener's focus on either outcome. Guard background actions in the model, and act only on a valid explicit acceptance. The [management example](../examples/gallery/management.blood) uses this helper. For cancellable work, failure and Retry, see [Alert Dialog](#alert-dialog).
 
+## Command palette
+
+Open **Keyboard navigation → Commands** in the gallery and press Ctrl+K. Type `zoom`, `note find` or `duplicate`.
+
+```blood
+let commands = [
+    plasma.Command { group: "NOTE",label: "New note",hint: "Ctrl+N",words: "add create" },
+    plasma.Command { group: "VIEW",label: "Zoom in",hint: "Ctrl+=" },
+]
+let palette = plasma.CommandPalette.new(host,"commands") // Keep in application state.
+let _ = s.palette.open(mut s.root,mut cmds,commands,opener,order)
+```
+
+- A command has a `label`, an optional `group`, a `hint` that shows its shortcut and extra `words` that are searched but not shown. The hint does not bind a key. Keep the commands of one group together.
+- Call `open` from the handler that owns `Cmds`, for a button or for `plasma.shortcuts`. The `opener` gets focus back on closing. `order` is the focus order it belongs to.
+- Draw with `s.palette.render(mut v,root,commands,spec,p,words,send)` in the root's Layer plane. Pass the list it was opened with. `CommandSpec` holds the title, the field's name, the size and the most rows to draw at once.
+- Handle every event with `s.palette.handle(mut root,mut cmds,spec,ev,order)`. It returns the index of the command to run. The palette has already closed, so the command can move focus or open a dialog.
+- Pass each host event to `s.palette.host(root,scene,event,send)` before ordinary dispatch. The first result says whether to stop, the second is a message to send. After each scene step send the result of `s.palette.settle(root,mut scene)` back to `handle`.
+- Every typed word has to appear in the name, group or extra words, in any order. Names that begin with the text come first, then names with a word that begins with it, then other names, then the rest. An empty field lists everything under its group headings.
+
+| Key | Result |
+|---|---|
+| Down, Up | Highlight the next or previous command. Wraps, and skips disabled commands. |
+| Tab, Shift+Tab | The same. Focus stays in the field. |
+| Page Down, Page Up | Move eight commands, up to the last or first one. |
+| Home, End, Left, Right | Move the caret in the field. |
+| Enter | Run the highlighted command. A key held from opening the palette does nothing. |
+| Escape | Close and return to the opener. |
+
+Focus stays in the field, so a polite live region says the highlighted command, its shortcut and its position. Each command is also a named button with its state. Blood 0.0.24 cannot link a field to its highlighted option.
+
 ## Overlay examples
 
 The [session example](../examples/gallery/examples.blood) combines a live chart, switch rows and a separate source form. The application owns the draft and the saved settings. An invalid draft disables Apply. Escape cancels. Both closing paths return focus to the source button. Disabling both inputs leaves the controls available and explains how to start. A running demo locks its inputs and source until stopped. Changing pages or resetting invalidates the timer generation.

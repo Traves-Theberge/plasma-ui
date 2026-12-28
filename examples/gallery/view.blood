@@ -231,6 +231,10 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                         plasma.toggle(mut v,"tokens","Tokens",plasma.ToggleSpec { pressed: s.tokens.open },p,.ShowTokens,"Theme tokens")
                         v.spacer("gap",.Fixed(p.tokens.space.stack),.Fixed(1.0))
                     } else {
+                        if s.page == KEYBOARD {
+                            plasma.toggle(mut v,"commands","Commands",plasma.ToggleSpec { pressed: s.commands.active },p,.Commands(.Toggle),"Command palette")
+                            v.spacer("commands-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
+                        }
                         if s.page == 4 {
                             plasma.toggle(mut v,"motion","Motion",plasma.ToggleSpec { pressed: s.motion.active },p,.Motion)
                             v.spacer("motion-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
@@ -248,6 +252,7 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                     if s.page == 0 && s.tokens.open { token_example(s.tokens,mut v,p) }
                     else if s.page == 0 { appearance(s,mut v,p) }
                     else if s.page == SLIDER { slider_example(s.mixer,mut v,p,inner) }
+                    else if s.shows_commands() { commands_example(s.commands,mut v,p) }
                     else if s.page == KEYBOARD { keyboard_example(s.keys,mut v,p,s.hebrew ?? false) }
                     else if s.page == MANAGEMENT { management_example(s.management,s.root.current(),mut v,p) }
                     else if s.page == FOCUS && s.focus.view.active { options_example(mut v,s.focus.view,p) }
@@ -282,6 +287,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             if s.page == MANAGEMENT { management_dialog(s.management,owner,mut v,p) }
             if s.focus.view.active { options_panel(mut v,s,p) }
             else if s.page == FOCUS { focus_dialog(s.focus,s.root,owner,mut v,p) }
+            if s.shows_commands() { commands_layer(s.commands,s.root,mut v,p) }
             if s.page == 8 { show_alert(s,owner,mut v,p) }
         }
     }
