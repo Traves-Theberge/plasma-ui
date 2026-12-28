@@ -17,6 +17,7 @@ pub enum Msg {
     Labels(LabelEvent),
     Notify(NotifyEvent),
     ShortcutQuery(plasma.FocusScope,str), PickerCode(u64),
+    Tabs(plasma.NavEvent), TabsActivation,
     Motion, MotionMode(u64), Outro,
     Typography, TextSize(u64), TextWrap,
     Languages, Language(u64), NextLanguage, Mirror,
@@ -78,6 +79,7 @@ pub struct State {
     checked: bool = true
     ignored: bool = false
     profile: u64 = 0
+    sections: TabsDemo = TabsDemo {}
     enabled: bool = true
     locked: bool = false
     phase: u64 = 0
@@ -156,7 +158,8 @@ priv fn stop(mut s: State) {
 pub fn State.update(mut s: State, move msg: Msg) {
     if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
-        .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .Tabs(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
         .Balance(n) => if s.page == SLIDER { s.mixer.balance = n }
@@ -284,7 +287,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
                 s.actions = ActionDemo { active: s.actions.active }
             }
             2 => if s.choices.active { s.choices = ChoiceDemo { active: true } } else { s.checked = true; s.ignored = false }
-            3 => if s.content.active { s.content = ContentDemo { active: true } } else { s.profile = 0 }
+            3 => if s.content.active { s.content = ContentDemo { active: true } } else { s.profile = 0; s.sections = TabsDemo {} }
             4 => if s.motion.active { s.motion = MotionDemo { active: true } } else { s.enabled = true; s.locked = false }
             5 => {
                 if s.inputs.active { s.inputs.open() }

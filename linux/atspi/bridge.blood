@@ -97,6 +97,8 @@ priv const SPINNER_ROLE: u8 = 245u8
 priv const LABEL_FOR: u8 = 243u8
 priv const NUMBER: u8 = 239u8
 priv const FIELD_STATE: u8 = 244u8
+// Tabs share the raw role space with the values above and in tree.h.
+priv const TAB_ROLE: u8 = 238u8
 priv const SPINNER_MARK: u8 = 242u8
 // Keep this optional adapter independent of the Plasma package. These
 // two declaration marks match plasma/separator.blood.
@@ -191,6 +193,12 @@ priv fn identify_control(d: ui.engine.Decl, mut node: ui.engine.A11yNode, mut cu
     let parent = d.parent[i]
     if parent == ui.NO_NODE || cursor >= d.len() || d.parent[cursor] != parent { return }
     let scope = d.id[parent.to_u64()]
+    // The selected state already says which page is current, so the position
+    // in the value stays.
+    if id == scope.child("target") && d.id[cursor] == scope.child("plasma-tab") {
+        node.role = TAB_ROLE
+        return
+    }
     if id != scope.child("control") { return }
     let face = d.id[cursor]
     if face == scope.child("plasma-toggle-face") {
