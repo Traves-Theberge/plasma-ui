@@ -22,6 +22,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     }
     if s.page == 8 { alert_event(mut s,msg,mut cmds) }
     if s.root.depth() > 0 { return move cmds }
+    if msg is .Tabs(event) {
+        if s.page == 3 { s.sections.handle(event,mut cmds) }
+        return move cmds
+    }
     if msg is .Keys(event) {
         if s.page == KEYBOARD { s.keys.handle(event,mut cmds) }
         return move cmds
