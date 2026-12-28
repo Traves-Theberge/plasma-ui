@@ -1,6 +1,6 @@
 # Toggle group
 
-Use segments when exactly one mode must stay selected. For independent choices, compose separate toggles instead.
+Use segments when exactly one mode must stay selected. For independent or optional choices, use [`toggle_group`](../toggle-group.md) instead.
 
 ## In a view
 
@@ -29,7 +29,7 @@ pub fn draw(mut v: ui.View<Msg>, mode: u64, p: plasma.Palette) {
 
 ## Accessibility
 
-The rail exposes selectable buttons with position and selected state. The host can call `segment_id` to focus the accepted index. A single roving tab stop is outside this helper.
+The rail exposes selectable buttons with position and selected state. The host can call `segment_id` to focus the accepted index. For a single roving tab stop, use `toggle_group` with a `KeyGroup`.
 
 **Use** labels that describe different views of the same content. **Avoid** presenting independent options as mutually exclusive.
 

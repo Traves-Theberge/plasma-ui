@@ -17,7 +17,7 @@ pub fn draw(mut v: ui.View<Msg>, code: str, p: plasma.Palette) {
 
 ## API and states
 
-`field` takes a stable key, label, value, note, palette and edit mapper. Keep the label when changing from an empty to a filled value. Optional help text can clarify the expected format. There is no standalone label association helper.
+`field` takes a stable key, label, value, note, palette and edit mapper. Keep the label when changing from an empty to a filled value. Optional help text can clarify the expected format. For a control without its own visible name, `plasma.label` draws the text separately and records which control it names.
 
 ## Keyboard
 
@@ -28,8 +28,8 @@ pub fn draw(mut v: ui.View<Msg>, code: str, p: plasma.Palette) {
 
 ## Accessibility
 
-The SDK uses the field label for the accessible name and the empty placeholder. Clicking a separate text node does not automatically focus an editor.
+The SDK uses the field label for the accessible name and the empty placeholder. Clicking a separate `plasma.label` focuses its control only when the window routes pointer input through `LabelGesture`.
 
 **Use** “Booking code” for the name and “Six letters” for help. **Avoid** making a format hint the only name.
 
-[Label implementation](../../plasma/forms.blood) · [Field](field.md)
+[Label source](../../plasma/label.blood) · [Standalone labels](../labels.md) · [Field](field.md)

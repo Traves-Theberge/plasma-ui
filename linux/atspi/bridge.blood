@@ -251,6 +251,10 @@ fn split_note<Msg>(scene: ui.Scene<Msg>, mut node: ui.engine.A11yNode, bytes: [u
         if scene.a11y.node(panel.child("dialog-description")) is .Some(label) && label.label_len != 0 {
             return label.id.bits
         }
+        // A short Dialog, or a custom panel, may scroll the text with its body.
+        if scene.a11y.node(panel.child("body").child("dialog-description")) is .Some(label) && label.label_len != 0 {
+            return label.id.bits
+        }
     }
     if node.role == ui.engine.Role.Label.raw() {
         let parent = ui.Id { bits: node.parent }

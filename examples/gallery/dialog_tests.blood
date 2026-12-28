@@ -22,6 +22,15 @@ test "dialog viewport keeps the header fixed and reaches every action in both di
             let parent = s.root.current()
             let short = w.rect_of(parent.id().child("panel")) ?? ui.Rect.zero()
             assert short.h > 80.0 && short.h < 300.0 && short.w <= 368.0
+            // The optional screen reader bridge finds a custom panel's description by this key.
+            w.input_with(mut s,.Activate { id: plasma.dialog_body(parent.id()).child("navigation") },gallery.draw,gallery.on)
+            dialog_step(mut w,s)
+            let custom = plasma.dialog_body(s.root.current().id())
+            assert std.text.contains(w.a11y.speak(custom.child("dialog-description")),"Move between controls")
+            let done = s.root.current().id().child("panel").child("header").child("close")
+            w.input_with(mut s,.Activate { id: done },gallery.draw,gallery.on)
+            dialog_step(mut w,s)
+            assert s.root.depth() == 1
             let work = plasma.dialog_body(parent.id()).child("workspace")
             w.input_with(mut s,.Activate { id: work },gallery.draw,gallery.on)
             dialog_step(mut w,s)

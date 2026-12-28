@@ -32,8 +32,8 @@ pub fn draw(mut v: ui.View<Msg>, name: str, saving: bool, p: plasma.Palette) {
 
 ## Accessibility
 
-A disabled Save leaves Cancel available. There is no implicit form submission, reset or error focus. After failed validation, focus the first invalid input and describe its correction.
+A disabled Save leaves Cancel available. These helpers do not submit, reset or move focus for you. `plasma.Form` tracks the editing, invalid, pending, saved and failed phases, and its `submit` focuses the first invalid control recorded in `FormErrors`. Describe the correction beside that input.
 
 **Use** the handler to recheck the draft before saving. **Avoid** clearing the draft on failure.
 
-[Form helpers](../../plasma/forms.blood) · [Field](field.md)
+[Form helpers](../../plasma/forms.blood) · [Form state](../../plasma/form.blood) · [Field](field.md)

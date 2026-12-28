@@ -32,4 +32,4 @@ The visible label sits over a button. `toggle_id(root)` identifies that button. 
 
 **Use** the same name in both states. **Avoid** changing “Bold” to “Remove bold” when selected.
 
-[Toggle source](../../plasma/toggle.blood)
+[Toggle source](../../plasma/toggle.blood) · [Toggle Group](../toggle-group.md)

@@ -19,7 +19,7 @@ pub fn draw(mut v: ui.View<Msg>, draft: str, error: str, p: plasma.Palette) {
 
 ## API and states
 
-`field` groups a visible name, single-line input and optional note under a stable key. Supply the label, draft, `FieldNote`, palette and a callback that takes ownership of the new text. `.Help` and `.Error` take strings. `.None` or an empty note omits the message. Read-only mode, disabling and a clear button are outside this helper. `Labels.field` lets you translate the error prefix.
+`field` groups a visible name, single-line input and optional note under a stable key. Supply the label, draft, `FieldNote`, palette and a callback that takes ownership of the new text. `.Help` and `.Error` take strings. `.None` or an empty note omits the message. This helper has no disabled state, required marker or clear button. For disabled or required fields use `plasma.Field` with an `InputSpec`. The [input guide](../inputs.md) covers clearing. `Labels.field` lets you translate the error prefix.
 
 ## Keyboard
 
@@ -34,4 +34,4 @@ The editable target is the `input` child. The field attempts to include the note
 
 **Use** a correction that explains what to enter. **Avoid** replacing the stable key when validation changes.
 
-[Field source](../../plasma/forms.blood) · [Semantics](../semantics.md)
+[Field source](../../plasma/forms.blood) · [Field with InputSpec](../../plasma/field.blood) · [Semantics](../semantics.md)

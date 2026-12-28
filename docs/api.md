@@ -345,14 +345,14 @@ let _ = dialog.surface(mut v,root,portal,"detail",p,layout,box,
         plasma.button(mut v,"close","Close",.Normal,p,.Trap(.Dismiss(active.request(.Close))))
     }
     v.scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap }) { mut v =>
-        v.text_box("hint",dialog.description,.Fill,.Hug,hint)
+        v.text_box("dialog-description",dialog.description,.Fill,.Hug,hint)
         bindings(mut v,p,["Next control","Previous control","Leave group"],["Tab","Shift Tab","Esc"])
         plasma.button(mut v,"pin",if pinned { "Unpin group" } else { "Pin group" },.Normal,p,.Trap(.ReviewPin(owner)))
     }
 }
 ```
 
-The title names the modal for accessibility. The callback draws all visible content, including the title and a reachable Close action. Supply focus targets when entering and apply dismissal requests through `Dialog.dismiss`. The two modal input barriers and Escape request remain in place. The box and portal layout control size and placement. This path does not create a description, header, scroll body or footer from the dialog fields. Use a scroll named `body` if you use the dialog reveal helpers.
+The title names the modal for accessibility. The callback draws all visible content, including the title and a reachable Close action. Supply focus targets when entering and apply dismissal requests through `Dialog.dismiss`. The two modal input barriers and Escape request remain in place. The box and portal layout control size and placement. This path does not create a description, header, scroll body or footer from the dialog fields. Use a scroll named `body` if you use the dialog reveal helpers. To expose a description through the [Linux screen reader bridge](semantics.md), draw it with the key `dialog-description`, either directly in the panel or directly in that `body` scroll.
 
 ### Standard dialog
 

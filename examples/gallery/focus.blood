@@ -209,7 +209,7 @@ fn focus_dialog(demo: FocusDemo, root: plasma.RootView, owner: plasma.FocusScope
                     plasma.button(mut v,"close","Close",.Normal,p,.Trap(.Dismiss(active.request(.Close))))
                 }
                 v.scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap }) { mut v =>
-                    v.text_box("hint",dialog.description,.Fill,.Hug,hint)
+                    v.text_box("dialog-description",dialog.description,.Fill,.Hug,hint)
                     bindings(mut v,p,["Next control","Previous control","Leave group"],["Tab","Shift Tab","Esc"])
                     plasma.button(mut v,"pin",if pinned { "Unpin group" } else { "Pin group" },.Normal,p,.Trap(.ReviewPin(owner)))
                 }

@@ -214,7 +214,6 @@ pub fn data_table<Msg>(mut v: ui.View<Msg>, key: str, columns: [TableColumn], ce
         v.row("head",ui.Box { h: .Fixed(m.control) }) { mut v =>
             for i in 0..n {
                 let active = i == sort.column
-                let arrow = if !active { "" } else if sort.descending { " ↓" } else { " ↑" }
                 let order = if !active { "" } else if sort.descending { words.descending } else { words.ascending }
                 let here = pos.header && pos.at == i
                 v.stack_ix(i,ui.Box { w: .Fill,h: .Fill }) { mut v =>
@@ -224,9 +223,10 @@ pub fn data_table<Msg>(mut v: ui.View<Msg>, key: str, columns: [TableColumn], ce
                         v.text("title",columns[i].title,head)
                         v.describe(0u8,"${words.sort_by} ${columns[i].title} ${order}")
                         if active {
-                            v.row("glyph",ui.Box { w: .Hug }) { mut v =>
+                            // Drawn, since many UI fonts have no arrow glyphs.
+                            v.row("glyph",ui.Box { w: .Hug,pad: ui.Insets.xy(p.tokens.space.tight,0.0) }) { mut v =>
                                 v.decorative()
-                                v.text("arrow",arrow,head)
+                                chevron(mut v,if sort.descending { .Down } else { .Up },p.text)
                             }
                         }
                     }
