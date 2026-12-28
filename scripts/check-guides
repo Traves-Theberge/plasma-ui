@@ -22,6 +22,8 @@ MANIFEST = """Package {
 
 def examples(path):
     """Yield the source line and exact contents of each standalone module."""
+    if ROOT not in path.parents:
+        raise ValueError(f"{path}: choose a guide inside {ROOT}")
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     opening = None
     found = 0

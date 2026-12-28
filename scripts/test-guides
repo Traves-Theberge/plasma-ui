@@ -33,6 +33,12 @@ class Guides(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(examples(self.page))
 
+    def test_page_outside_checkout_fails_before_build(self):
+        with patch("subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "choose a guide inside"):
+                check([self.root.parent / "outside.md"])
+            run.assert_not_called()
+
     def test_failure_stops_and_cleans_up(self):
         (self.root / "plasma").mkdir()
         (self.root / "workspace.blood").write_text('Workspace { toolchain: "0.0.24" }')
