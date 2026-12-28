@@ -600,7 +600,7 @@ Pass a stable key, accessible name and current `f32` value. Supply the formatted
 
 ## Keyboard drag and drop
 
-Open **Keyboard navigation → Move Notes** in the gallery. Enter or Space picks up the file. Up and Down move between folders. Home and End choose the first and last available destinations. Enter or Space drops the file. Escape cancels. The source button keeps focus, so Tab still exits normally.
+Open **Keyboard navigation → Move Notes** in the gallery. Enter or Space picks up the file. Up and Down move between folders. Home and End choose the first and last available destinations. Enter or Space drops the file. Escape cancels. The source button keeps focus while choosing a destination. Tab moves focus normally and cancels the pickup. Losing focus by any other route cancels it too.
 
 Use [KeyboardDrag](../plasma/keyboard_drag.blood) with the same stable IDs and `DragAction` handler as a [pointer drag](#in-window-drag-and-drop). Keep one session per active source. Supply unique `DropSite` IDs in reading order and disable invalid destinations. Reordering preserves the current target. Change the revision when membership or eligibility changes. Cancel the session on teardown, loss of the source or a switch to pointer dragging.
 
