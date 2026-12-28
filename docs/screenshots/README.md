@@ -531,6 +531,25 @@ The [private sample import checks](../loading.md) capture scanning with motion e
 | Contrast | Compact | 820 × 486 | [Empty](otp/contrast-wide-compact-empty.png) | [Partial](otp/contrast-wide-compact-partial.png) | [Mismatch](otp/contrast-wide-compact-mismatch.png) | [Masked](otp/contrast-wide-compact-masked.png) | [Accepted](otp/contrast-wide-compact-accepted.png) |
 | Contrast | Compact | 480 × 470 | [Empty](otp/contrast-narrow-compact-empty.png) | [Partial](otp/contrast-narrow-compact-partial.png) | [Mismatch](otp/contrast-narrow-compact-mismatch.png) | [Masked](otp/contrast-narrow-compact-masked.png) | [Accepted](otp/contrast-narrow-compact-accepted.png) |
 
+## Text selection
+
+[Private Xvfb checks](../text-selection.md#private-checks) of selecting and copying release notes.
+
+| Theme | Density | Size | Caret | Drag | Word | Paragraph | Everything | End |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Caret](selection/dark-wide-regular-caret.png) | [Drag](selection/dark-wide-regular-drag.png) | [Word](selection/dark-wide-regular-word.png) | [Paragraph](selection/dark-wide-regular-paragraph.png) | [All](selection/dark-wide-regular-all.png) | [End](selection/dark-wide-regular-end.png) |
+| Dark | Regular | 480 × 470 | [Caret](selection/dark-narrow-regular-caret.png) | [Drag](selection/dark-narrow-regular-drag.png) | [Word](selection/dark-narrow-regular-word.png) | [Paragraph](selection/dark-narrow-regular-paragraph.png) | [All](selection/dark-narrow-regular-all.png) | [End](selection/dark-narrow-regular-end.png) |
+| Dark | Compact | 820 × 486 | [Caret](selection/dark-wide-compact-caret.png) | [Drag](selection/dark-wide-compact-drag.png) | [Word](selection/dark-wide-compact-word.png) | [Paragraph](selection/dark-wide-compact-paragraph.png) | [All](selection/dark-wide-compact-all.png) | [End](selection/dark-wide-compact-end.png) |
+| Dark | Compact | 480 × 470 | [Caret](selection/dark-narrow-compact-caret.png) | [Drag](selection/dark-narrow-compact-drag.png) | [Word](selection/dark-narrow-compact-word.png) | [Paragraph](selection/dark-narrow-compact-paragraph.png) | [All](selection/dark-narrow-compact-all.png) | [End](selection/dark-narrow-compact-end.png) |
+| Light | Regular | 820 × 486 | [Caret](selection/light-wide-regular-caret.png) | [Drag](selection/light-wide-regular-drag.png) | [Word](selection/light-wide-regular-word.png) | [Paragraph](selection/light-wide-regular-paragraph.png) | [All](selection/light-wide-regular-all.png) | [End](selection/light-wide-regular-end.png) |
+| Light | Regular | 480 × 470 | [Caret](selection/light-narrow-regular-caret.png) | [Drag](selection/light-narrow-regular-drag.png) | [Word](selection/light-narrow-regular-word.png) | [Paragraph](selection/light-narrow-regular-paragraph.png) | [All](selection/light-narrow-regular-all.png) | [End](selection/light-narrow-regular-end.png) |
+| Light | Compact | 820 × 486 | [Caret](selection/light-wide-compact-caret.png) | [Drag](selection/light-wide-compact-drag.png) | [Word](selection/light-wide-compact-word.png) | [Paragraph](selection/light-wide-compact-paragraph.png) | [All](selection/light-wide-compact-all.png) | [End](selection/light-wide-compact-end.png) |
+| Light | Compact | 480 × 470 | [Caret](selection/light-narrow-compact-caret.png) | [Drag](selection/light-narrow-compact-drag.png) | [Word](selection/light-narrow-compact-word.png) | [Paragraph](selection/light-narrow-compact-paragraph.png) | [All](selection/light-narrow-compact-all.png) | [End](selection/light-narrow-compact-end.png) |
+| Contrast | Regular | 820 × 486 | [Caret](selection/contrast-wide-regular-caret.png) | [Drag](selection/contrast-wide-regular-drag.png) | [Word](selection/contrast-wide-regular-word.png) | [Paragraph](selection/contrast-wide-regular-paragraph.png) | [All](selection/contrast-wide-regular-all.png) | [End](selection/contrast-wide-regular-end.png) |
+| Contrast | Regular | 480 × 470 | [Caret](selection/contrast-narrow-regular-caret.png) | [Drag](selection/contrast-narrow-regular-drag.png) | [Word](selection/contrast-narrow-regular-word.png) | [Paragraph](selection/contrast-narrow-regular-paragraph.png) | [All](selection/contrast-narrow-regular-all.png) | [End](selection/contrast-narrow-regular-end.png) |
+| Contrast | Compact | 820 × 486 | [Caret](selection/contrast-wide-compact-caret.png) | [Drag](selection/contrast-wide-compact-drag.png) | [Word](selection/contrast-wide-compact-word.png) | [Paragraph](selection/contrast-wide-compact-paragraph.png) | [All](selection/contrast-wide-compact-all.png) | [End](selection/contrast-wide-compact-end.png) |
+| Contrast | Compact | 480 × 470 | [Caret](selection/contrast-narrow-compact-caret.png) | [Drag](selection/contrast-narrow-compact-drag.png) | [Word](selection/contrast-narrow-compact-word.png) | [Paragraph](selection/contrast-narrow-compact-paragraph.png) | [All](selection/contrast-narrow-compact-all.png) | [End](selection/contrast-narrow-compact-end.png) |
+
 ## Password
 
 [Private Xvfb checks](../password.md#private-checks) of the password field and its visibility toggle.

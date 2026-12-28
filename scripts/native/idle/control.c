@@ -66,6 +66,14 @@ int main(int argc, char **argv) {
         XSendEvent(d,r->requestor,False,NoEventMask,&reply);
         XSync(d,False);
         XDestroyWindow(d,owner);
+    } else if (argc == 6 && !strcmp(argv[2],"multi")) {
+        // x y count: repeated clicks in one place, fast enough to count together.
+        XSetInputFocus(d,win,RevertToParent,CurrentTime);
+        XTestFakeMotionEvent(d,-1,atoi(argv[3]),atoi(argv[4]),0);
+        for (int i = atoi(argv[5]); i > 0; i--) {
+            XTestFakeButtonEvent(d,1,True,40);
+            XTestFakeButtonEvent(d,1,False,40);
+        }
     } else if (argc == 3 && !strcmp(argv[2],"unowned")) {
         // Copying must not have claimed the clipboard.
         if (XGetSelectionOwner(d,XInternAtom(d,"CLIPBOARD",False)) != None) return 7;

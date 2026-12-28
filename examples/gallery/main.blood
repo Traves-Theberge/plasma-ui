@@ -196,6 +196,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
     if state.media.active { schedule.invalidate(state.artwork.prepare(mut window)) }
     else { state.artwork.prepared = false }
     schedule.invalidate(state.prepare_text(mut window,scene))
+    schedule.invalidate(state.prepare_reader(window,scene))
     schedule.begin(mut scene)
 }
 
@@ -204,6 +205,14 @@ pub fn poll_delay(state: State, appearance: Appearance, timer: DemoClock,
     let visual = state.motion.slide.wakeup().join(state.motion.knob.wakeup()).join(timer.interval.wakeup()).join(timer.alert.wakeup()).join(state.surfaces.wakeup())
         .join(state.notifications.queue.wakeup()).join(state.loading.clock.wakeup())
     appearance.wait_ms(schedule.wakeup(visual).wait_ms(now,IDLE_MS))
+}
+
+/// Scroll keyboard highlights and carets into view after a layout. Host
+/// loops call this between the step and the present.
+pub fn settle_scroll(mut state: State, mut scene: ui.Scene<Msg>) {
+    settle_menus(mut state,mut scene)
+    settle_commands(mut state,mut scene)
+    settle_reader(mut state,mut scene)
 }
 
 pub fn main() -> u8 {
@@ -226,8 +235,7 @@ pub fn main() -> u8 {
         loop {
             if prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
                 let kind = scene.step_host_with(state,mut window,draw)
-                settle_menus(mut state,mut scene)
-                settle_commands(mut state,mut scene)
+                settle_scroll(mut state,mut scene)
                 let next = scene.wants_frame()
                 let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active: next }
                 if schedule.take_present(frame) {

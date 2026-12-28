@@ -1,0 +1,85 @@
+namespace gallery
+
+@derive(Copy)
+pub enum ReaderEvent { Input(plasma.SelectInput), All, Copy, Close }
+
+pub struct Reader {
+    notes: plasma.SelectableText
+    // The event loop owns the clipboard. It writes this and records the result.
+    pending: Option<str> = .None
+    copied: Option<bool> = .None
+    follow: bool = false
+}
+
+fn reader_link() -> ui.Id { body_id(5).child("openers").child("reader") }
+fn reader_id() -> ui.Id { body_id(5).child("release-notes") }
+
+fn reader_open() -> Reader {
+    Reader { notes: plasma.SelectableText.new([
+        plasma.TextRun { text: "Mixer 2.4",kind: .Heading }
+        plasma.TextRun { text: "Released 14 November",kind: .Caption }
+        plasma.TextRun { text: "Each channel now remembers its gain when you switch profiles. If a device disconnects, the mixer keeps its settings and applies them again when it returns." }
+        plasma.TextRun { text: "Update from a terminal",kind: .Heading }
+        plasma.TextRun { text: "mixer update --channel stable\nmixer status --json",kind: .Code }
+        plasma.TextRun { text: "Thanks to Zoë, José and the café crew 👩‍🚀 for testing. Report problems with the output of the status command and the name of your device, for example USB-Audio-Interface-24bit-192kHz-Rev2-Firmware-1.8.4." }
+        plasma.TextRun { text: "Known issues",kind: .Heading }
+        plasma.TextRun { text: "Meters pause while the window is hidden. The noise gate opens late below 32 samples. Raise the buffer size if you hear clicks at the start of a word." }
+        plasma.TextRun { text: "Settings from version 1 are read once and saved in the new format. Keep a copy if you plan to go back." }
+    ]) }
+}
+
+fn Reader.feedback(r: Reader) -> (plasma.AnnouncementKind,str) {
+    (.Status,match r.copied { .Some(true) => "Copied", .Some(false) => "The clipboard is unavailable.", _ => "" })
+}
+
+fn Reader.handle(mut r: Reader, event: ReaderEvent, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Input(input) => match r.notes.handle(input) {
+            .Copy => r.pending = .Some(r.notes.selected())
+            .Changed => { r.copied = .None; r.follow = input is .Key { .. } | .Drag { .. } }
+            .None => ()
+        }
+        .All => { let _ = r.notes.select_all(); r.copied = .None; cmds.focus(reader_id()) }
+        .Copy => if r.notes.has_selection() { r.pending = .Some(r.notes.selected()) }
+        .Close => ()
+    }
+}
+
+/// Runs before each step, where the window and its clipboard are available.
+fn State.prepare_reader(mut s: State, window: ui.Window, scene: ui.Scene<Msg>) -> bool needs { ui.WindowHost } {
+    if s.inputs.readers.len() != 1 { return false }
+    let p = s.palette()
+    let width = workspace_layout(scene.slab.v.vw,s.ui_scale,p).body.width()
+    let changed = s.inputs.readers[0].notes.fit(window,width,p)
+    if s.inputs.readers[0].pending is .Some(text) {
+        s.inputs.readers[0].copied = .Some(window.clipboard_write(text))
+        s.inputs.readers[0].pending = .None
+        changed = true
+    }
+    changed
+}
+
+/// Runs after each step. Keyboard and drag moves keep the caret in view.
+fn settle_reader(mut s: State, mut scene: ui.Scene<Msg>) {
+    if s.inputs.readers.len() != 1 || !s.inputs.readers[0].follow { return }
+    s.inputs.readers[0].follow = false
+    let _ = s.inputs.readers[0].notes.reveal(mut scene,reader_id(),body_id(5))
+    // Blood's Tab skips controls that are scrolled away. The top brings them back.
+    let (start,end) = s.inputs.readers[0].notes.range()
+    if start == 0 && end == 0 { let _ = plasma.scroll_view(mut scene,body_id(5),body_id(5).child("reader-head"),0.0) }
+}
+
+fn reader_example(r: Reader, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let m = p.metrics()
+    v.row("reader-head",ui.Box { h: .Fixed(m.detail),gap: m.gap,align: .Center }) { mut v =>
+        plasma.typography(mut v,"title","Release notes",.Heading,p)
+        plasma.button(mut v,"all","Select all",.Normal,p,.Inputs(.Reader(.All)))
+        plasma.button_with(mut v,"copy",if r.copied is .Some(true) { "Copied" } else { "Copy" },
+            plasma.ButtonSpec { disabled: !r.notes.has_selection() },p,.Inputs(.Reader(.Copy)))
+        plasma.button(mut v,"close","Done",.Quiet,p,.Inputs(.Reader(.Close)))
+    }
+    plasma.rule(mut v,"line",p)
+    v.spacer("r1",.Fill,.Fixed(m.gap))
+    r.notes.render(mut v,"release-notes","Release notes",p,{ input => .Inputs(.Reader(.Input(input))) })
+    v.spacer("r2",.Fill,.Fixed(m.gap))
+}

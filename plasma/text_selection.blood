@@ -1,0 +1,513 @@
+namespace plasma
+
+/// One block of text in reading order. Line breaks start new paragraphs.
+pub struct TextRun {
+    text: str
+    kind: TextKind = .Body
+}
+
+// h is the height of one line.
+@derive(Copy)
+priv struct Paragraph { start: u64, end: u64, kind: TextKind, first: u64, last: u64, y: f32, h: f32 }
+
+@derive(Copy)
+priv struct TextLine { start: u64, end: u64, y: f32, h: f32, w: f32 }
+
+/// A word or a stretch of spaces, measured once per font.
+@derive(Copy)
+priv struct TextToken { start: u64, end: u64, w: f32, space: bool }
+
+@derive(Copy, Eq)
+priv struct TextFit { width: f32, scale: f32, gap: f32, display: f32, heading: f32, body: f32, caption: f32 }
+
+@derive(Copy, Eq)
+priv enum TextGrain { Letter, Word, Paragraph }
+
+/// Positions are relative to the text region.
+@derive(Copy)
+pub enum SelectInput {
+    Press { x: f32, y: f32, clicks: u32, extend: bool }
+    Drag { x: f32, y: f32 }
+    Release
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    Focus
+    Blur
+}
+
+/// Copy asks the application to write selected() to the clipboard.
+@derive(Copy, Eq)
+pub enum SelectAction { None, Changed, Copy }
+
+/// Read-only text with one selection across all its runs. The application owns
+/// it, calls fit before each draw and passes input to handle. Offsets are bytes
+/// into text(), always on character boundaries.
+pub struct SelectableText {
+    text: str = ""
+    paragraphs: Vec<Paragraph> = Vec.new<Paragraph>()
+    tokens: Vec<TextToken> = Vec.new<TextToken>()
+    lines: Vec<TextLine> = Vec.new<TextLine>()
+    // One entry per byte: the distance from the word start, then from the line start.
+    advance: Vec<f32> = Vec.new<f32>()
+    stops: Vec<f32> = Vec.new<f32>()
+    fitted: Option<TextFit> = .None
+    height: f32 = 0.0
+    anchor: u64 = 0
+    head: u64 = 0
+    // The unit first pressed, kept selected while a drag extends from it.
+    from: u64 = 0
+    to: u64 = 0
+    grain: TextGrain = .Letter
+    // At a soft wrap one offset has two places. Set for the end of the upper line.
+    upper: bool = false
+    goal: f32 = -1.0
+    dragging: bool = false
+    focused: bool = false
+    keyed: bool = false
+}
+
+pub fn SelectableText.new(runs: [TextRun]) -> SelectableText {
+    let s = SelectableText {}
+    s.set(runs)
+    s
+}
+
+/// Replace the text and clear the selection. Call fit again before drawing.
+pub fn SelectableText.set(mut s: SelectableText, runs: [TextRun]) {
+    let focused = s.focused
+    s = SelectableText { focused }
+    for i in 0..runs.len() {
+        if runs[i].text.len == 0 { continue }
+        if s.paragraphs.len() > 0 { s.text.push("\n") }
+        let start = s.text.len
+        s.text.push(runs[i].text)
+        let bytes: [u8] = s.text
+        for at in start..bytes.len()+1 {
+            if at == bytes.len() || bytes[at] == 10 {
+                s.paragraphs.push(Paragraph { start,end: at,kind: runs[i].kind,first: 0,last: 0,y: 0.0,h: 0.0 })
+                start = at+1
+            }
+        }
+    }
+}
+
+pub fn SelectableText.text(s: SelectableText) -> str { s.text.clone() }
+
+/// The selected byte range, start first. Both ends match when nothing is selected.
+pub fn SelectableText.range(s: SelectableText) -> (u64,u64) {
+    (std.num.min<u64>(s.anchor,s.head),std.num.max<u64>(s.anchor,s.head))
+}
+
+pub fn SelectableText.has_selection(s: SelectableText) -> bool { s.anchor != s.head }
+
+/// The selected text, with one line break between paragraphs.
+pub fn SelectableText.selected(s: SelectableText) -> str {
+    let (a,b) = s.range()
+    s.text[a..b].clone()
+}
+
+pub fn SelectableText.select_all(mut s: SelectableText) -> bool {
+    if s.anchor == 0 && s.head == s.text.len { return false }
+    s.anchor = 0
+    s.place(s.text.len,false)
+    s.goal = -1.0
+    true
+}
+
+/// Drop the selection and leave the caret where it was.
+pub fn SelectableText.clear(mut s: SelectableText) -> bool {
+    s.dragging = false
+    if s.anchor == s.head { return false }
+    s.anchor = s.head
+    true
+}
+
+priv fn SelectableText.place(mut s: SelectableText, at: u64, upper: bool) {
+    s.head = at
+    s.upper = upper
+}
+
+fn text_run_font(kind: TextKind, p: Palette) -> ui.Font {
+    let scale = p.tokens.type_scale
+    match kind {
+        .Display => ui.Font.sized(scale.display,ui.FACE_SEMIBOLD)
+        .Heading => ui.Font.sized(scale.heading,ui.FACE_SEMIBOLD)
+        .Body => ui.Font.sized(scale.body,ui.FACE_REGULAR)
+        .Caption => ui.Font.sized(scale.caption,ui.FACE_MEDIUM)
+        .Code => ui.Font.sized(scale.body,ui.FACE_MONO)
+    }
+}
+
+/// Measure and wrap for a width in points. Call before every draw: it returns
+/// true after a change and does no work when nothing moved.
+pub fn SelectableText.fit(mut s: SelectableText, window: ui.Window, width: f32, p: Palette) -> bool
+    needs { ui.WindowHost } {
+    if !(width >= 1.0) || !std.f32.is_finite(width) { return false }
+    let t = p.tokens.type_scale
+    let next = TextFit { width,scale: window.ui_scale(),gap: p.metrics().stack,display: t.display,heading: t.heading,
+        body: t.body,caption: t.caption }
+    if s.fitted is .Some(old) {
+        if old == next { return false }
+        // A new width or gap only moves words that are already measured.
+        if (TextFit { width: old.width,gap: old.gap,..next }) != old { s.measure(window,p) }
+    } else { s.measure(window,p) }
+    s.fitted = .Some(next)
+    s.wrap(width,next.gap)
+    true
+}
+
+priv fn SelectableText.measure(mut s: SelectableText, window: ui.Window, p: Palette) needs { ui.WindowHost } {
+    let host = window.host_text()
+    let bytes = std.bytes.of_str(s.text)
+    s.tokens.clear()
+    s.advance.clear()
+    for _ in 0..bytes.len()+1 { s.advance.push(0.0) }
+    for i in 0..s.paragraphs.len() {
+        let para = s.paragraphs[i]
+        let font = text_run_font(para.kind,p)
+        s.paragraphs[i].h = host.line(font,bytes,para.start.to_u32(),(para.end-para.start).to_u32()).h
+        let at = para.start
+        while at < para.end {
+            let space = bytes[at] == 32 || bytes[at] == 9
+            let end = at
+            while end < para.end && (bytes[end] == 32 || bytes[end] == 9) == space { end += 1 }
+            let step = ui.next_utf8_cluster(bytes.view_of(),at,end)
+            while step < end {
+                s.advance[step] = host.line(font,bytes,at.to_u32(),(step-at).to_u32()).w
+                step = ui.next_utf8_cluster(bytes.view_of(),step,end)
+            }
+            s.tokens.push(TextToken { start: at,end,space,w: host.line(font,bytes,at.to_u32(),(end-at).to_u32()).w })
+            at = end
+        }
+    }
+}
+
+// Leave a point of slack so a rounding difference cannot wrap a drawn line again.
+priv fn SelectableText.wrap(mut s: SelectableText, width: f32, gap: f32) {
+    let bytes: [u8] = s.text
+    let room = std.num.max<f32>(1.0,width-1.0)
+    s.lines.clear()
+    s.stops.clear()
+    for _ in 0..bytes.len()+1 { s.stops.push(0.0) }
+    let k = 0u64
+    let y = 0.0f32
+    for i in 0..s.paragraphs.len() {
+        let para = s.paragraphs[i]
+        if i > 0 { y += gap }
+        para.y = y
+        let h = para.h
+        para.first = s.lines.len()
+        let start = para.start
+        let x = 0.0f32
+        while k < s.tokens.len() && s.tokens[k].end <= para.end {
+            let word = s.tokens[k]
+            if !word.space && x > 0.0 && x+word.w > room {
+                s.lines.push(TextLine { start,end: word.start,y,h,w: x })
+                y += h
+                start = word.start
+                x = 0.0
+            }
+            // A word wider than the line breaks between characters.
+            let base = 0.0f32
+            let at = word.start
+            while at < word.end {
+                let next = ui.next_utf8_cluster(bytes,at,word.end)
+                let edge = if next < word.end { s.advance[next] } else { word.w }
+                if !word.space && at > start && x+edge-base > room {
+                    let w = x+s.advance[at]-base
+                    s.lines.push(TextLine { start,end: at,y,h,w })
+                    y += h
+                    start = at
+                    x = 0.0
+                    base = s.advance[at]
+                }
+                for b in at..next { s.stops[b] = x+s.advance[at]-base }
+                at = next
+            }
+            x += word.w-base
+            k += 1
+        }
+        s.lines.push(TextLine { start,end: para.end,y,h,w: x })
+        y += h
+        para.last = s.lines.len()
+        s.paragraphs[i] = para
+    }
+    s.height = y
+}
+
+fn SelectableText.line_of(s: SelectableText, at: u64, upper: bool) -> u64 {
+    let line = 0u64
+    for i in 0..s.lines.len() {
+        if s.lines[i].start > at { break }
+        line = i
+    }
+    // Paragraphs are a line break apart, so only soft wraps share an offset.
+    if upper && line > 0 && s.lines[line].start == at && s.lines[line-1].end == at { line -= 1 }
+    line
+}
+
+fn SelectableText.stop(s: SelectableText, line: TextLine, at: u64) -> f32 {
+    if at >= line.end { line.w } else { s.stops[at] }
+}
+
+priv fn SelectableText.paragraph_of(s: SelectableText, at: u64) -> Paragraph {
+    let found = s.paragraphs[0]
+    for i in 0..s.paragraphs.len() {
+        if s.paragraphs[i].start > at { break }
+        found = s.paragraphs[i]
+    }
+    found
+}
+
+// The nearest caret place on a line, and the character under x.
+priv fn SelectableText.hit_line(s: SelectableText, index: u64, x: f32) -> (u64,u64) {
+    let line = s.lines[index]
+    let bytes: [u8] = s.text
+    let at = line.start
+    let cell = line.start
+    while at < line.end {
+        let next = ui.next_utf8_cluster(bytes,at,line.end)
+        let left = s.stop(line,at)
+        let right = s.stop(line,next)
+        cell = at
+        if x < right { return (if x < 0.5*(left+right) { at } else { next },at) }
+        at = next
+    }
+    (line.end,cell)
+}
+
+priv fn SelectableText.hit(s: SelectableText, x: f32, y: f32) -> (u64,u64,bool) {
+    let index = 0u64
+    while index+1 < s.lines.len() && y >= s.lines[index+1].y { index += 1 }
+    let (caret,cell) = s.hit_line(index,x)
+    let line = s.lines[index]
+    (caret,cell,caret == line.end && caret > line.start)
+}
+
+priv fn SelectableText.unit(s: SelectableText, cell: u64) -> (u64,u64) {
+    let para = s.paragraph_of(cell)
+    match s.grain {
+        .Paragraph => (para.start,para.end)
+        _ => {
+            let (a,b) = ui.edit_run(s.text,para.start,para.end-para.start,cell-para.start)
+            (para.start+a,para.start+b)
+        }
+    }
+}
+
+// Where a drag to a point would put the two ends.
+priv fn SelectableText.dragged(s: SelectableText, x: f32, y: f32) -> (u64,u64,bool) {
+    let (caret,cell,upper) = s.hit(x,y)
+    if s.grain == .Letter { return (s.anchor,caret,upper) }
+    let (a,b) = s.unit(cell)
+    if a < s.from { (s.to,a,false) } else { (s.from,std.num.max<u64>(s.to,b),true) }
+}
+
+/// Apply input from the region. Copy leaves the selection in place.
+pub fn SelectableText.handle(mut s: SelectableText, input: SelectInput) -> SelectAction {
+    // Focus can arrive before the first fit. Everything else needs lines.
+    if s.lines.len() == 0 {
+        s.focused = input is .Focus || (s.focused && !(input is .Blur))
+        s.keyed = s.focused
+        return .None
+    }
+    let (anchor,head,upper,caret) = (s.anchor,s.head,s.upper,s.shows_caret())
+    match input {
+        .Press { x,y,clicks,extend } => {
+            let (at,cell,end) = s.hit(x,y)
+            s.keyed = false
+            s.dragging = true
+            s.goal = -1.0
+            s.grain = if extend || clicks < 2 { .Letter } else if clicks == 2 { .Word } else { .Paragraph }
+            if s.grain == .Letter {
+                if !extend { s.anchor = at }
+                s.place(at,end)
+            } else {
+                let (a,b) = s.unit(cell)
+                s.from = a
+                s.to = b
+                s.anchor = a
+                s.place(b,true)
+            }
+        }
+        .Drag { x,y } => if s.dragging {
+            let (a,b,end) = s.dragged(x,y)
+            s.anchor = a
+            s.place(b,end)
+        }
+        .Release => s.dragging = false
+        .Focus => { s.focused = true; s.keyed = !s.dragging }
+        .Blur => { s.focused = false; s.dragging = false }
+        .Key { key,mods } => {
+            if !s.takes(key,mods) { return .None }
+            if ui.edit_key(key,mods) is .Copy { return .Copy }
+            s.keyed = true
+            s.press_key(key,mods)
+        }
+    }
+    if anchor == s.anchor && head == s.head && upper == s.upper && caret == s.shows_caret() { .None } else { .Changed }
+}
+
+/// Whether the region uses a key. Everything else stays with the application.
+pub fn SelectableText.takes(s: SelectableText, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    match ui.edit_key(key,mods) {
+        .Move { .. } | .SelectAll => return true
+        .Copy => return s.has_selection()
+        _ => ()
+    }
+    if mods.cmd || mods.ctrl || mods.opt { return false }
+    match key { .Up | .Down => true, .Escape => !mods.shift && s.has_selection(), _ => false }
+}
+
+priv fn SelectableText.press_key(mut s: SelectableText, key: ui.KeyIn, mods: ui.Mods) {
+    if key is .Escape { let _ = s.clear(); return }
+    let index = s.line_of(s.head,s.upper)
+    let line = s.lines[index]
+    if key is .Up | .Down {
+        if s.goal < 0.0 { s.goal = s.stop(line,s.head) }
+        if key is .Up && index == 0 { s.place(0,false) }
+        else if key is .Down && index+1 == s.lines.len() { s.place(s.text.len,true) }
+        else {
+            let to = if key is .Up { index-1 } else { index+1 }
+            let (at,_) = s.hit_line(to,s.goal)
+            s.place(at,at == s.lines[to].end)
+        }
+        if !mods.shift { s.anchor = s.head }
+        return
+    }
+    s.goal = -1.0
+    match ui.edit_key(key,mods) {
+        .SelectAll => { let _ = s.select_all() }
+        .Move { unit,right,extend } => {
+            let (a,b) = s.range()
+            // Blood's own chords stop at the line. Ctrl+Home and Ctrl+End span the text.
+            if unit is .Line && mods.cmd && key is .Home | .End { s.place(if right { s.text.len } else { 0 },right) }
+            else if unit is .Line { s.place(if right { line.end } else { line.start },right) }
+            else if unit is .Grapheme && !extend && a != b { s.place(if right { b } else { a },right) }
+            else {
+                s.place(ui.edit_step(s.text,0,s.text.len,s.head,right,unit),unit is .Word && right)
+            }
+            if !extend { s.anchor = s.head }
+        }
+        _ => ()
+    }
+}
+
+// A pointer selection needs no caret. Draw it for the keyboard.
+fn SelectableText.shows_caret(s: SelectableText) -> bool { s.focused && s.keyed }
+
+/// The region that takes focus.
+pub fn selectable_text_id(parent: ui.Id, key: str) -> ui.Id { parent.child(key) }
+
+/// Scroll the caret's line into view inside an existing scroll container. Call
+/// after a scene step that followed Changed, so a wheel can still move away.
+pub fn SelectableText.reveal<Msg>(s: SelectableText, mut scene: ui.Scene<Msg>, area: ui.Id, viewport: ui.Id) -> bool {
+    if s.lines.len() == 0 { return false }
+    scroll_view(mut scene,viewport,s.line_id(area,s.line_of(s.head,s.upper)),0.0)
+}
+
+fn SelectableText.line_id(s: SelectableText, area: ui.Id, line: u64) -> ui.Id {
+    let run = 0u64
+    while run+1 < s.paragraphs.len() && s.paragraphs[run+1].first <= line { run += 1 }
+    area.child("lines").child("run").index(run).child("line").index(line)
+}
+
+/// Readers get one label per paragraph, with headings marked. The region is a
+/// single Tab stop. Text stays unselectable until the first fit.
+pub fn SelectableText.render<Msg>(s: SelectableText, mut v: ui.View<Msg>, key: str, label: str, p: Palette,
+    send: |SelectInput| -> Msg) {
+    if key.len == 0 || s.paragraphs.len() == 0 { return }
+    if s.fitted is .Some(fit) { s.draw(mut v,key,fit,p) }
+    else {
+        v.col(key,ui.Box { gap: p.metrics().stack }) { mut v =>
+            for i in 0..s.paragraphs.len() {
+                let para = s.paragraphs[i]
+                v.col_at("run",i,ui.Box {}) { mut v =>
+                    typography(mut v,"text",s.text[para.start..para.end],para.kind,p)
+                }
+            }
+        }
+    }
+    v.describe(0u8,label)
+    v.on_input(|move e| match e.kind {
+        .Down { button: .Left,clicks } => .Send(send(.Press { x: e.x,y: e.y,clicks,extend: e.mods.shift }))
+        .Move => if s.dragging {
+            // Skip a redraw while the pointer stays on one character.
+            let (a,b,upper) = s.dragged(e.x,e.y)
+            if a == s.anchor && b == s.head && upper == s.upper { .Take } else { .Send(send(.Drag { x: e.x,y: e.y })) }
+        } else { .Pass }
+        .Up { button: .Left } | .Cancel => if s.dragging { .Send(send(.Release)) } else { .Pass }
+        .Key { key: pressed,.. } => if s.takes(pressed,e.mods) { .Send(send(.Key { key: pressed,mods: e.mods })) } else { .Pass }
+        .Focus => .Send(send(.Focus))
+        .Blur => .Send(send(.Blur))
+        _ => .Pass
+    })
+}
+
+priv fn SelectableText.draw<Msg>(s: SelectableText, mut v: ui.View<Msg>, key: str, fit: TextFit, p: Palette) {
+    let bytes: [u8] = s.text
+    let (lo,hi) = s.range()
+    let fill = v.style(ui.Style { bg: .Some(p.text_selection()) })
+    let bar = v.style(ui.Style { bg: .Some(ink(p.focus)) })
+    let current = if s.shows_caret() { s.line_of(s.head,s.upper) } else { s.lines.len() }
+    // Offsets run from the left edge. A mirrored parent must not flip the highlight.
+    let ltr = v.style(ui.Style { direction: .LeftToRight })
+    v.stack(key,ui.Box { w: .Fill,h: .Fixed(s.height),style: ltr }) { mut v =>
+        v.col("lines",ui.Box { w: .Fill,h: .Fill,gap: fit.gap }) { mut v =>
+            v.decorative()
+            for i in 0..s.paragraphs.len() {
+                let para = s.paragraphs[i]
+                let plain = text_run_style(mut v,para.kind,if para.kind is .Caption { p.muted } else { p.text },p)
+                // Muted text would lose contrast on the highlight.
+                let strong = text_run_style(mut v,para.kind,p.text,p)
+                v.col_at("run",i,ui.Box { w: .Fill,h: .Fixed((para.last-para.first).to_f32()*para.h) }) { mut v => for k in para.first..para.last {
+                    let line = s.lines[k]
+                    v.stack_at("line",k,ui.Box { w: .Fill,h: .Fixed(line.h) }) { mut v =>
+                        let a = std.num.max<u64>(lo,line.start)
+                        let b = std.num.min<u64>(hi,line.end)
+                        // A selected paragraph break shows as a short tail.
+                        let tail = k+1 == para.last && lo <= para.end && hi > para.end
+                        if a < b || tail {
+                            let x = s.stop(line,a)
+                            let end = s.stop(line,b)+(if tail { 4.0f32 } else { 0.0f32 })
+                            text_mark(mut v,"mark",x,std.num.min<f32>(end,fit.width)-x,fill)
+                        }
+                        let stop = line.end
+                        while stop > line.start && bytes[stop-1] == 32 { stop -= 1 }
+                        if stop > line.start {
+                            v.text("text",s.text[line.start..stop],if a < b { strong } else { plain })
+                        }
+                        if k == current {
+                            text_mark(mut v,"caret",std.num.min<f32>(s.stop(line,s.head),fit.width-2.0),2.0,bar)
+                        }
+                    }
+                } }
+            }
+        }
+        // Lines are visual. Give readers whole paragraphs in the same places.
+        let quiet = v.style(ui.Style { font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),skip_text_measure: true })
+        v.col("read",ui.Box { w: .Fill,h: .Fill,gap: fit.gap }) { mut v =>
+            for i in 0..s.paragraphs.len() {
+                let para = s.paragraphs[i]
+                let h = (para.last-para.first).to_f32()*para.h
+                v.col_at("run",i,ui.Box { h: .Fixed(h) }) { mut v =>
+                    if para.end > para.start {
+                        v.text_box("text",s.text[para.start..para.end],.Fill,.Fill,quiet)
+                        if para.kind is .Heading || para.kind is .Display { v.describe_heading() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn text_run_style<Msg>(mut v: ui.View<Msg>, kind: TextKind, color: u32, p: Palette) -> ui.StyleId {
+    v.style(ui.Style { font: text_run_font(kind,p),color: .Some(ink(color)) })
+}
+
+priv fn text_mark<Msg>(mut v: ui.View<Msg>, key: str, x: f32, w: f32, style: ui.StyleId) {
+    if !(w > 0.0) { return }
+    v.row(key,ui.Box { w: .Fill,h: .Fill }) { mut v =>
+        if x > 0.0 { v.spacer("x",.Fixed(x),.Fill) }
+        v.rect("fill",ui.Box { w: .Fixed(w),h: .Fill,style })
+    }
+}

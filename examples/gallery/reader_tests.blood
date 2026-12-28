@@ -1,0 +1,265 @@
+namespace gallery
+
+// The headless host gives each body character 7.2 points on 14.77 point lines
+// or taller. Read positions back from fit instead of assuming them.
+fn fitted(runs: [plasma.TextRun], width: f32) -> plasma.SelectableText needs { ui.WindowHost } {
+    let s = plasma.SelectableText.new(runs)
+    assert s.fit(ui.Window.headless(.Dark),width,plasma.Palette {})
+    s
+}
+
+fn at(s: plasma.SelectableText, offset: u64) -> (f32,f32) {
+    let line = s.lines[s.line_of(offset,false)]
+    (s.stop(line,offset),line.y+0.5*line.h)
+}
+
+fn press(mut s: plasma.SelectableText, offset: u64, clicks: u32 = 1, extend: bool = false) {
+    let (x,y) = at(s,offset)
+    let _ = s.handle(.Press { x: x+0.1,y,clicks,extend })
+}
+
+fn drag(mut s: plasma.SelectableText, offset: u64) {
+    let (x,y) = at(s,offset)
+    let _ = s.handle(.Drag { x: x+0.1,y })
+}
+
+priv fn tap(mut s: plasma.SelectableText, key: ui.KeyIn, shift: bool = false, cmd: bool = false) -> plasma.SelectAction {
+    s.handle(.Key { key,mods: ui.Mods { shift,cmd } })
+}
+
+test "selected text joins runs in order and keeps characters whole" {
+    provide { ui.WindowHost } {
+        let s = fitted([plasma.TextRun { text: "Zoë",kind: .Heading },plasma.TextRun { text: "" },
+            plasma.TextRun { text: "crew 👩‍🚀 go\nlast" }],400.0)
+        assert s.text() == "Zoë\ncrew 👩‍🚀 go\nlast" && !s.has_selection() && s.selected() == ""
+        press(mut s,2)
+        drag(mut s,10)
+        assert s.selected() == "ë\ncrew "
+        // Every byte inside the astronaut lands on one of its edges.
+        let _ = tap(mut s,.Right,true)
+        assert s.selected() == "ë\ncrew 👩‍🚀"
+        let _ = tap(mut s,.Left,true)
+        assert s.selected() == "ë\ncrew "
+        assert s.select_all() && s.selected() == s.text() && !s.select_all()
+        assert s.clear() && !s.has_selection() && !s.clear()
+    }
+}
+
+test "wrapping keeps every byte on one line and breaks long words" {
+    provide { ui.WindowHost } {
+        let window = ui.Window.headless(.Dark)
+        let s = plasma.SelectableText.new([plasma.TextRun { text: "one two  three antidisestablishmentarianism é👩‍🚀 x" },plasma.TextRun { text: "\nend" }])
+        for width in [1.0f32,30.0,61.0,90.0,200.0,900.0] {
+            assert s.fit(window,width,plasma.Palette {}) && !s.fit(window,width,plasma.Palette {})
+            let next = 0u64
+            for i in 0..s.lines.len() {
+                let line = s.lines[i]
+                assert line.start == next || line.start == next+1
+                assert line.end >= line.start
+                next = line.end
+                if width >= 61.0 {
+                    // Only trailing spaces may hang past the edge.
+                    let last = line.end
+                    while last > line.start && std.bytes.of_str(s.text())[last-1] == 32 { last -= 1 }
+                    assert s.stop(line,last) <= width
+                }
+            }
+            assert next == s.text().len()
+        }
+        assert !s.fit(window,0.0,plasma.Palette {}) && !s.fit(window,0.0/0.0,plasma.Palette {})
+    }
+}
+
+test "drag, shift click and multiple clicks follow their first unit" {
+    provide { ui.WindowHost } {
+        let s = fitted([plasma.TextRun { text: "alpha beta gamma" },plasma.TextRun { text: "delta don't stop" }],400.0)
+        press(mut s,8)
+        assert s.handle(.Release) is .None && !s.has_selection()
+        // Moving without a press selects nothing.
+        drag(mut s,2)
+        assert !s.has_selection()
+        press(mut s,2,1,true)
+        assert s.selected() == "pha be"
+        // Reversing keeps the first anchor.
+        press(mut s,10,1,true)
+        assert s.selected() == "ta"
+        press(mut s,7,2)
+        assert s.selected() == "beta"
+        drag(mut s,1)
+        assert s.selected() == "alpha beta"
+        drag(mut s,13)
+        assert s.selected() == "beta gamma"
+        let _ = s.handle(.Release)
+        press(mut s,25,2)
+        assert s.selected() == "don't"
+        press(mut s,20,3)
+        assert s.selected() == "delta don't stop"
+        drag(mut s,3)
+        assert s.selected() == s.text()
+        // Blur ends a drag and keeps the selection for a Copy button.
+        let _ = s.handle(.Blur)
+        drag(mut s,20)
+        assert s.selected() == s.text()
+    }
+}
+
+test "keys move across lines and paragraphs with a remembered column" {
+    provide { ui.WindowHost } {
+        let s = fitted([plasma.TextRun { text: "alpha beta gamma" },plasma.TextRun { text: "x" },plasma.TextRun { text: "delta epsilon" }],80.0)
+        let _ = s.handle(.Focus)
+        assert s.shows_caret()
+        // "alpha beta" fills the first line. End stays on it.
+        assert tap(mut s,.End) is .Changed && s.head == 11 && s.line_of(s.head,s.upper) == 0
+        assert tap(mut s,.Right) is .Changed && s.head == 12 && s.line_of(s.head,s.upper) == 1
+        assert tap(mut s,.Home) is .Changed && s.head == 11 && s.line_of(s.head,s.upper) == 1
+        for _ in 0..4u64 { let _ = tap(mut s,.Right) }
+        assert tap(mut s,.Down) is .Changed && s.head == 18
+        assert tap(mut s,.Down) is .Changed && s.head == 23
+        assert tap(mut s,.Up,true) is .Changed && tap(mut s,.Up,true) is .Changed && s.selected() == "a\nx\ndelt"
+        assert tap(mut s,.Left) is .Changed && s.head == 15 && !s.has_selection()
+        let _ = tap(mut s,.Right,true,true)
+        assert s.selected() == "a"
+        let _ = tap(mut s,.Right,true,true)
+        assert s.selected() == "a\nx"
+        for _ in 0..9u64 { let _ = tap(mut s,.Down) }
+        assert s.head == s.text().len && tap(mut s,.Down) is .None
+        assert tap(mut s,.Home,true,true) is .Changed && s.head == 0 && s.selected() == s.text()
+        assert tap(mut s,.End,false,true) is .Changed && s.head == s.text().len && !s.has_selection()
+        for _ in 0..9u64 { let _ = tap(mut s,.Up) }
+        assert s.head == 0 && tap(mut s,.Left) is .None
+    }
+}
+
+test "only useful keys are taken" {
+    provide { ui.WindowHost } {
+        let s = fitted([plasma.TextRun { text: "alpha beta" }],400.0)
+        let plain = ui.Mods {}
+        let cmd = ui.Mods { cmd: true }
+        for key in [ui.KeyIn.Tab,.Enter,.Escape,.Space,.Backspace,.PageDown] { assert !s.takes(key,plain) }
+        assert !s.takes(.Char(99u32),cmd) && !s.takes(.Char(120u32),cmd) && !s.takes(.Char(118u32),cmd)
+        assert tap(mut s,.Char(97u32),false,true) is .Changed && s.selected() == "alpha beta"
+        assert tap(mut s,.Char(99u32),false,true) is .Copy && s.selected() == "alpha beta"
+        assert tap(mut s,.Escape) is .Changed && !s.has_selection() && !s.takes(.Escape,plain)
+        let empty = plasma.SelectableText.new([])
+        assert !empty.select_all() && empty.handle(.Focus) is .None && tap(mut empty,.Right) is .None
+    }
+}
+
+// Blood colors are linear, so this is the WCAG formula.
+fn reader_contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let x = 0.2126*a.r+0.7152*a.g+0.0722*a.b+0.05
+    let y = 0.2126*b.r+0.7152*b.g+0.0722*b.b+0.05
+    std.num.max<f32>(x,y)/std.num.min<f32>(x,y)
+}
+
+test "highlighted text keeps its contrast in every theme" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for accent in [plasma.Accent.Lilac,.Blue,.Mint,.Amber,.Rose] {
+            let p = plasma.Theme { mode,accent }.palette(plasma.SystemAppearance {})
+            assert reader_contrast(p.text_selection(),plasma.ink(p.text)) >= 7.0
+        }
+    }
+}
+
+fn reader_step(mut w: ui.Scene<Msg>, mut s: State) needs { ui.WindowHost } {
+    let _ = s.prepare_reader(ui.Window.headless(.Dark),w)
+    w.invalidate()
+    action_step(mut w,s)
+    settle_reader(mut s,mut w)
+    action_step(mut w,s)
+}
+
+fn open_reader(mut w: ui.Scene<Msg>, mut s: State) needs { ui.WindowHost } {
+    action_step(mut w,s)
+    w.input_with(mut s,.Activate { id: reader_link() },draw,on)
+    reader_step(mut w,mut s)
+    reader_step(mut w,mut s)
+}
+
+test "gallery notes select by pointer and keyboard and copy once" {
+    provide { ui.WindowHost } {
+        for width in [480.0f32,820.0] {
+            for compact in [false,true] {
+                let s = State { page: 5,compact }
+                s.inputs.open()
+                let w = ui.Scene.new<Msg>(width,470.0)
+                open_reader(mut w,mut s)
+                assert w.focused() == reader_id()
+                assert w.a11y.speak(reader_id()) == "group, Release notes"
+                let run = reader_id().child("read").child("run")
+                assert w.a11y.speak(run.index(0).child("text")) == "Mixer 2.4, heading"
+                assert w.a11y.speak(run.index(1).child("text")) == "Released 14 November, text"
+                // Visual lines stay out of the reader tree.
+                assert w.a11y.node(s.inputs.readers[0].notes.line_id(reader_id(),0).child("text")) is .None
+                let r = w.rect_of(s.inputs.readers[0].notes.line_id(reader_id(),0)) ?? ui.Rect.new(0.0,0.0,0.0,0.0)
+                w.input_with(mut s,.Down { x: r.x+1.0,y: r.y+4.0 },draw,on)
+                w.input_with(mut s,.Move { x: r.x+60.0,y: r.y+4.0 },draw,on)
+                w.input_with(mut s,.Up { x: r.x+60.0,y: r.y+4.0 },draw,on)
+                reader_step(mut w,mut s)
+                assert s.inputs.readers[0].notes.selected().len > 2 && !s.inputs.readers[0].notes.dragging
+                w.input_with(mut s,.Key { key: .Char(97u32),mods: ui.Mods { cmd: true } },draw,on)
+                w.input_with(mut s,.Key { key: .Char(99u32),mods: ui.Mods { cmd: true } },draw,on)
+                assert (s.inputs.readers[0].pending ?? "") == s.inputs.readers[0].notes.text()
+                reader_step(mut w,mut s)
+                // This host has no clipboard. The failure is announced once.
+                assert s.inputs.readers[0].pending is .None && s.feedback().1 == "The clipboard is unavailable."
+                // The caret at the end stays in view. The start shows the buttons again.
+                w.input_with(mut s,.Key { key: .Right },draw,on)
+                reader_step(mut w,mut s)
+                assert width > 480.0 || w.scroll_of(body_id(5)) > 0.0
+                w.input_with(mut s,.Key { key: .Home,mods: ui.Mods { cmd: true } },draw,on)
+                reader_step(mut w,mut s)
+                assert w.scroll_of(body_id(5)) == 0.0
+                w.input_with(mut s,.Key { key: .Tab,mods: ui.Mods { shift: true } },draw,on)
+                assert w.focused() == body_id(5).child("reader-head").child("close")
+                w.input_with(mut s,.Activate { id: w.focused() },draw,on)
+                reader_step(mut w,mut s)
+                assert s.inputs.readers.len() == 0 && w.focused() == reader_link()
+            }
+        }
+    }
+}
+
+test "fit and render allocate nothing once settled" {
+    provide { ui.WindowHost } {
+        let window = ui.Window.headless(.Dark)
+        let p = plasma.Palette {}
+        let r = reader_open()
+        assert r.notes.fit(window,300.0,p)
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { assert !r.notes.fit(window,300.0,p) }
+        for i in 0..40u64 { let _ = r.notes.handle(.Key { key: if i%2 == 0 { .Down } else { .Right },mods: ui.Mods { shift: true } }) }
+        // Rewrapping reuses the measured words.
+        assert r.notes.fit(window,301.0,p) && r.notes.fit(window,300.0,p)
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+struct Mirror { rtl: bool, notes: plasma.SelectableText }
+
+fn mirror_draw(m: Mirror, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { direction: if m.rtl { .RightToLeft } else { .LeftToRight } })
+    v.col("page",ui.Box { w: .Fixed(300.0),h: .Fill,style }) { mut v =>
+        m.notes.render(mut v,"notes","Notes",plasma.Palette {},{ input => .Inputs(.Reader(.Input(input))) })
+    }
+}
+
+test "a mirrored layout keeps the highlight on its text" {
+    provide { ui.WindowHost } {
+        let edges = [0.0f32,0.0]
+        for i in 0..2u64 {
+            let m = Mirror { rtl: i == 1,notes: fitted([plasma.TextRun { text: "alpha beta" }],300.0) }
+            press(mut m.notes,2)
+            drag(mut m.notes,5)
+            let w = ui.Scene.new<Msg>(300.0,200.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(m,mut sh,ui.OutlineText {},mirror_draw)
+            let area = plasma.selectable_text_id(ui.key("page"),"notes")
+            let mark = m.notes.line_id(area,0).child("mark").child("fill")
+            let r = w.rect_of(mark) ?? ui.Rect.new(-1.0,0.0,0.0,0.0)
+            assert r.w > 0.0
+            edges[i] = r.x-(w.rect_of(area) ?? r).x
+        }
+        assert edges[0] > 0.0 && edges[0] == edges[1]
+    }
+}

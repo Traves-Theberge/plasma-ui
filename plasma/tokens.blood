@@ -67,6 +67,8 @@ pub struct Interaction {
     stroke: f32 = 1.0
     hover_mix: f32 = 0.06
     selected_mix: f32 = 0.12
+    /// Accent behind selected text.
+    text_selection_mix: f32 = 0.32
     notice_mix: f32 = 0.07
     disabled_text: Option<u32> = .None
 }
@@ -91,6 +93,11 @@ pub fn Palette.disabled_ink(p: Palette) -> u32 {
 
 pub fn Palette.selected_fill(p: Palette) -> ui.Color {
     ui.Color.over_srgb(ink(p.surface),ink(p.accent),p.tokens.interaction.selected_mix)
+}
+
+/// The highlight behind selected text. Draw that text in p.text.
+pub fn Palette.text_selection(p: Palette) -> ui.Color {
+    ui.Color.over_srgb(ink(p.surface),ink(p.accent),p.tokens.interaction.text_selection_mix)
 }
 
 pub fn Palette.notice_fill(p: Palette, color: u32) -> ui.Color {
