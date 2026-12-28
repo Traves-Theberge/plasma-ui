@@ -58,7 +58,15 @@ pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
 pub enum Action { Primary, Normal, Quiet, Danger, Warning }
 
 @derive(Copy)
+pub struct QuietStyle {
+    transparent: bool = false
+    face: u8 = ui.FACE_MEDIUM
+    text: Option<u32> = .None
+}
+
+@derive(Copy)
 pub struct ButtonSpec {
+    quiet: QuietStyle = QuietStyle {}
     kind: Action = .Normal
     width: ui.Sizing = .Hug
     height: f32 = 0.0
@@ -70,11 +78,13 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: Action, p: P
 }
 
 pub fn button_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonSpec, p: Palette, move msg: Msg) {
+    let quiet = spec.kind is .Quiet
+    let clear = quiet && spec.quiet.transparent
     let fill = if spec.disabled { p.control } else { match spec.kind {
         .Primary => p.accent, .Danger => p.danger_fill, .Warning => p.warning, .Normal => p.control, .Quiet => p.surface
     } }
     let fg = if spec.disabled { p.disabled_ink() } else { match spec.kind {
-        .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, _ => p.text
+        .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, .Quiet => spec.quiet.text ?? p.text, _ => p.text
     } }
     let m = p.metrics()
     let h = m.height(spec.height)
@@ -82,12 +92,12 @@ pub fn button_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonS
     let id = v.scope_id().child(key)
     let style = v.style(ui.Style {
         focus_for: id,
-        bg: .Some(ink(fill)), color: .Some(ink(fg)), radius: p.tokens.corners.control,
-        border: .Some(ink(if spec.kind is .Normal && !spec.disabled { p.border } else { fill })), border_w: p.tokens.interaction.stroke,
+        bg: .Some(if clear { ui.Color.clear() } else { ink(fill) }), color: .Some(ink(fg)), radius: p.tokens.corners.control,
+        border: .Some(if clear { ui.Color.clear() } else if spec.kind is .Normal && !spec.disabled { ink(p.border) } else { ink(fill) }), border_w: p.tokens.interaction.stroke,
         pressed_border: .Some(ink(if spec.kind is .Normal || spec.kind is .Quiet { p.focus } else { fg })),
-        hover_bg: .Some(if spec.disabled { ink(fill) } else if spec.kind is .Normal || spec.kind is .Quiet { ink(p.hover) }
+        hover_bg: .Some(if spec.disabled && clear { ui.Color.clear() } else if spec.disabled { ink(fill) } else if spec.kind is .Normal || spec.kind is .Quiet { ink(p.hover) }
             else { p.filled_hover(fill,fg) }),
-        font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+        font: ui.Font.aligned(p.tokens.type_scale.body,if quiet { spec.quiet.face } else { ui.FACE_MEDIUM },.Center),
         pad: ui.Insets.xy(m.action_pad,p.tokens.type_scale.button_inset(h))
     })
     v.button_box(key,label,spec.width,.Fixed(h),style,move msg)
@@ -181,6 +191,9 @@ pub fn Labels.tabs<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, labels: [s
                     v.on_key(.Home,ui.Mods {},pick(0))
                     v.on_key(.End,ui.Mods {},pick(last))
                 }
+                // The optional Linux bridge recognizes this decorative sibling
+                // and publishes "target" as a page tab.
+                tab_marker(mut v)
                 if active {
                     v.col("mark",ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(m.action_pad,0.0) }) { mut v =>
                         v.decorative()
@@ -190,6 +203,111 @@ pub fn Labels.tabs<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, labels: [s
                 }
             }
         }
+    }
+}
+
+priv fn tab_marker<Msg>(mut v: ui.View<Msg>) {
+    v.col("plasma-tab",ui.Box {}) { mut v => v.decorative() }
+}
+
+/// Tabs that are one Tab stop. `group` sets the axis, manual or automatic
+/// activation, wrapping, direction and the live neighbors. Feed each event to
+/// `tab_nav`. `disabled` follows the labels; missing entries are enabled.
+pub fn tabs_with<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], selected: u64, group: KeyGroup,
+    disabled: [bool], p: Palette, send: |NavEvent| -> Msg) {
+    let words = Labels {}
+    words.tabs_with(mut v,key,labels,selected,group,disabled,p,send)
+}
+
+/// The text of a disabled tab. An unselected tab is already muted, so without a
+/// theme's `disabled_text` this goes halfway from muted to the surface.
+pub fn Palette.tab_off_ink(p: Palette) -> u32 {
+    if p.tokens.interaction.disabled_text is .Some(c) { return c }
+    let out = 0u32
+    for shift in [16u32,8,0] { out |= ((((p.muted >> shift) & 255) + ((p.surface >> shift) & 255)) / 2) << shift }
+    out
+}
+
+pub fn Labels.tabs_with<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, labels: [str], selected: u64,
+    group: KeyGroup, disabled: [bool], p: Palette, send: |NavEvent| -> Msg) {
+    if labels.len() == 0 { return }
+    let vertical = group.axis is .Vertical
+    let box = ui.Box { w: .Hug, gap: p.tokens.space.seam }
+    let list = if vertical { v.open_col(key,box) } else { v.open_row(key,box) }
+    defer v.end(move list)
+    for i in 0..labels.len() {
+        let active = selected == i
+        let off = i < disabled.len() && disabled[i]
+        let m = p.metrics()
+        let rtl = v.rtl()
+        let face = v.style(ui.Style {
+            font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,
+                if !vertical { .Center } else if rtl { .Right } else { .Left }),
+            pad: ui.Insets.xy(m.action_pad,p.tokens.type_scale.button_inset(m.control)),
+            radius: p.tokens.corners.control,
+            bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke,
+            pressed_border: .Some(ink(p.focus)), hover_bg: .Some(if off { ui.Color.clear() } else { ink(p.hover) }),
+            color: .Some(ink(if off { p.tab_off_ink() } else if active { p.text } else { p.muted }))
+        })
+        v.stack("tab${i}",ui.Box { w: if vertical { .Fill } else { .Hug } }) { mut v =>
+            let id = v.scope_id().child("target")
+            v.button_box("target",labels[i],if vertical { .Fill } else { .Hug },.Fixed(m.control),face,
+                send(.Activate(id)))
+            target_width(mut v,.Hug)
+            let state = if active { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE }
+            v.describe(if off { state | ui.DISABLED } else { state },"${i+1} ${words.of} ${labels.len()}")
+            if !off { group_keys(mut v,group,send) }
+            tab_marker(mut v)
+            // The selected tab carries a bar, so color is never the only sign.
+            if active {
+                let line = v.style(ui.Style { bg: .Some(ink(p.accent)), radius: p.tokens.corners.mark })
+                if vertical {
+                    // On the panel's side. A row mirrors in right-to-left.
+                    v.row("mark",ui.Box { h: .Fill, align: .Center }) { mut v =>
+                        v.decorative()
+                        v.space()
+                        v.rect("line",ui.Box { w: .Fixed(2.0), h: .Fixed(m.control-8.0), style: line })
+                    }
+                } else {
+                    v.col("mark",ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(m.action_pad,0.0) }) { mut v =>
+                        v.decorative()
+                        v.rect("line",ui.Box { h: .Fixed(2.0), style: line })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Apply one `tabs_with` event. Returns the tab to select when that is not the
+/// selected one already. Entering the group lands on the selected tab when it is
+/// enabled.
+pub fn tab_nav<Msg>(mut focus: RovingFocus, mut cmds: ui.Cmds<Msg>, group: KeyGroup, strip: ui.Id,
+    count: u64, selected: u64, disabled: [bool], event: NavEvent) -> Option<u64> {
+    let order: Vec<FocusTarget> = []
+    for i in 0..count {
+        order.push(FocusTarget { id: tab_id(strip,i), disabled: i < disabled.len() && disabled[i] })
+    }
+    if event is .Enter(_) && selected < count && !(selected < disabled.len() && disabled[selected]) {
+        focus.cursor = tab_id(strip,selected)
+    }
+    let .Some(id) = focus.handle(mut cmds,group,order.view_of(),event) else { return .None }
+    for i in 0..count { if tab_id(strip,i) == id { return if i == selected { .None } else { .Some(i) } } }
+    .None
+}
+
+/// The page behind a tab, named after it. Pass the labels the strip was given.
+pub fn tab_panel<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], index: u64,
+    body: |mut ui.View<Msg>| -> ()) {
+    if index >= labels.len() { return }
+    v.col(key,ui.Box {}) { mut v =>
+        // Blood 0.0.24 has no tab panel role. A reader meets the tab's name
+        // as a clear heading one point tall; a box with no area is left out
+        // of the accessibility tree.
+        let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+        v.text_box("tab-panel-name",labels[index].clone(),.Fill,.Fixed(1.0),unseen)
+        v.describe_heading()
+        body(mut v)
     }
 }
 
