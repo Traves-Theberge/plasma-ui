@@ -20,6 +20,7 @@ pub enum Msg {
     Tabs(plasma.NavEvent), TabsActivation,
     Table(plasma.TableEvent),
     Menus(MenusEvent),
+    Calendar(plasma.CalendarEvent), DateInput(plasma.DateEdit), Rename(plasma.EditRequest),
     Motion, MotionMode(u64), Outro,
     Typography, TextSize(u64), TextWrap,
     Languages, Language(u64), NextLanguage, Mirror,
@@ -59,6 +60,10 @@ pub struct State {
     cursor: plasma.TableCursor = plasma.TableCursor {}
     job_sort: plasma.TableSort = plasma.TableSort { column: 0 }
     job: Option<u64> = .None
+    label_edit: plasma.Editable = plasma.Editable { value: "Review" }
+    fields: plasma.DateFields = plasma.DateFields { year: "2026",month: "12",day: "07",hour: "14",minute: "30",
+        grid: plasma.Calendar { cursor: plasma.CalendarDay { year: 2026,month: 12,day: 7 } } }
+    dates: plasma.Calendar = plasma.Calendar { cursor: plasma.CalendarDay { year: 2026,month: 12,day: 7 } }
     root: plasma.RootView = plasma.RootView.new(ui.key("gallery"))
     ui_scale: f32 = 1.0
     motion: MotionDemo = MotionDemo {}
@@ -165,7 +170,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
     if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
         .Menus(_) => () // Opening and closing change focus. See on.
-        .Tabs(_) | .Table(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .DateInput(_) | .Rename(_) | .Calendar(_) | .Tabs(_) | .Table(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
         .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }

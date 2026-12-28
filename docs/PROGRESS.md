@@ -4,7 +4,7 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **17 of 36 milestones complete** · **68 of 153 capabilities verified** · 22 partial · 63 missing
+**Measured on 2026-12-28** · **17 of 36 milestones complete** · **68 of 153 capabilities verified** · 25 partial · 60 missing
 
 **In progress** · [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) · 0 of 4 checks complete for Input OTP
 
@@ -234,7 +234,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 1/4 | 7/17 | 5 | 5 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 7 | 15 |
-| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 6 | 12 |
+| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 9 | 9 |
 | [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 0/14 | 2 | 12 |
 | [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 0/4 | 0/20 | 1 | 19 |
 
