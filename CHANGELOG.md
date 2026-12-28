@@ -14,6 +14,7 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Input OTP](docs/otp.md) for one-time codes, with paste, slot movement and masking.
 - [Password Toggle Field](docs/password.md) that keeps the caret and undo history when shown or hidden, and keeps a hidden password off the clipboard.
 - [Text Selection](docs/text-selection.md) for read-only text, by pointer or keyboard, across paragraphs.
+- [History](docs/history.md) for undo and redo of application changes, with grouping, a size limit, shortcuts and buttons.
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.
 - [Component guides](docs/components/) with examples that are compiled by `./scripts/check-guides`.
 - [Alert Dialog](docs/alert-dialog.md) supports an explicit decision, cancellation during work, failure and retry. Focus enters on Cancel. Empty or whitespace-only labels are rejected.

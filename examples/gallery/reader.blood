@@ -11,7 +11,7 @@ pub struct Reader {
     follow: bool = false
 }
 
-fn reader_link() -> ui.Id { body_id(5).child("openers").child("reader") }
+fn reader_link() -> ui.Id { body_id(5).child("more-openers").child("reader") }
 fn reader_id() -> ui.Id { body_id(5).child("release-notes") }
 
 fn reader_open() -> Reader {

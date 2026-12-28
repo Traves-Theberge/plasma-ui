@@ -1,0 +1,63 @@
+namespace gallery
+
+priv fn change_gain(mut m: Mix, i: u64) { m.set_gain(0,if i%2 == 0 { -11.0 } else { -13.0 }) }
+
+// Dispatch real history messages and commit the scene offscreen. This
+// excludes native input routing, readers and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        for variant in 0..4u64 {
+            let s = State { page: 5 }
+            s.inputs.open()
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            ui.dispatch_with(mut w,mut s,.Inputs(.OpenMix),draw,on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            if s.inputs.mixes.len() != 1 { return 4 }
+            // Fill the history so each new step also evicts the oldest.
+            for i in 0..220u64 {
+                s.inputs.mixes[0].history.seal()
+                change_gain(mut s.inputs.mixes[0],i)
+            }
+            if s.inputs.mixes[0].history.undo_count() != 100 { return 5 }
+            let count = 1200u64
+            let blocks = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            for i in 0..(60+count) {
+                if i == 60 {
+                    blocks = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                let undo = i%2 == 0
+                match variant {
+                    0 => ui.dispatch_with(mut w,mut s,.Inputs(.Mix(.Travel(plasma.HistoryRequest { action: if undo { .Undo } else { .Redo } }))),draw,on)
+                    1 => ui.dispatch_with(mut w,mut s,.Inputs(.Mix(.Gain(1,-20.0-(i%2).to_f32()))),draw,on)
+                    2 => ui.dispatch_with(mut w,mut s,.Inputs(.Mix(.Mute(0))),draw,on)
+                    _ => w.invalidate()
+                }
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            }
+            let ns = std.perf.now_ns()-start
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            let name = match variant { 0 => "undo-redo", 1 => "drag", 2 => "record-evict", _ => "redraw" }
+            std.sys.Stdio.eprintln("${name} updates=${count} allocs=${calls} bytes=${size} ns=${ns/count}")
+        }
+        // The history alone: a million records at the default limits.
+        let h = plasma.History.new<MixChange>()
+        for i in 0..1000u64 { h.record(.Mute { at: 0,on: i%2 == 0 },"Mute") }
+        let blocks = std.perf.heap_allocs()
+        let start = std.perf.now_ns()
+        for i in 0..1_000_000u64 { h.record(.Mute { at: 0,on: i%2 == 0 },"Mute") }
+        let ns = std.perf.now_ns()-start
+        std.sys.Stdio.eprintln("record-only updates=1000000 allocs=${std.perf.heap_allocs()-blocks} ns=${ns/1_000_000}")
+        let live = std.perf.heap_bytes()
+        let big = plasma.History.new<MixChange>(plasma.HistorySpec { steps: 1000,changes: 1000 })
+        for i in 0..1000u64 { big.record(.Gain { at: 0,from: i.to_f32(),to: 1.0 },"Gain") }
+        std.sys.Stdio.eprintln("fill-1000 bytes=${std.perf.heap_bytes()-live} steps=${big.undo_count()}")
+    }
+    0
+}

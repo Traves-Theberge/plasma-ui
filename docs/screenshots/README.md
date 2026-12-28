@@ -587,3 +587,22 @@ The [private sample import checks](../loading.md) capture scanning with motion e
 | Contrast | Regular | 480 × 470 | [Ready](number/contrast-narrow-regular-ready.png) | [Limit](number/contrast-narrow-regular-limit.png) | [Invalid](number/contrast-narrow-regular-invalid.png) | [Saved](number/contrast-narrow-regular-saved.png) |
 | Contrast | Compact | 820 × 486 | [Ready](number/contrast-wide-compact-ready.png) | [Limit](number/contrast-wide-compact-limit.png) | [Invalid](number/contrast-wide-compact-invalid.png) | [Saved](number/contrast-wide-compact-saved.png) |
 | Contrast | Compact | 480 × 470 | [Ready](number/contrast-narrow-compact-ready.png) | [Limit](number/contrast-narrow-compact-limit.png) | [Invalid](number/contrast-narrow-compact-invalid.png) | [Saved](number/contrast-narrow-compact-saved.png) |
+
+## History
+
+[Private Xvfb checks](../history.md#private-checks) of undo and redo in the mixer example.
+
+| Theme | Density | Size | Empty | Edited | Undone | Start | Typing |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Empty](history/dark-wide-regular-empty.png) | [Edited](history/dark-wide-regular-edited.png) | [Undone](history/dark-wide-regular-undone.png) | [Start](history/dark-wide-regular-start.png) | [Typing](history/dark-wide-regular-typing.png) |
+| Dark | Regular | 480 × 470 | [Empty](history/dark-narrow-regular-empty.png) | [Edited](history/dark-narrow-regular-edited.png) | [Undone](history/dark-narrow-regular-undone.png) | [Start](history/dark-narrow-regular-start.png) | [Typing](history/dark-narrow-regular-typing.png) |
+| Dark | Compact | 820 × 486 | [Empty](history/dark-wide-compact-empty.png) | [Edited](history/dark-wide-compact-edited.png) | [Undone](history/dark-wide-compact-undone.png) | [Start](history/dark-wide-compact-start.png) | [Typing](history/dark-wide-compact-typing.png) |
+| Dark | Compact | 480 × 470 | [Empty](history/dark-narrow-compact-empty.png) | [Edited](history/dark-narrow-compact-edited.png) | [Undone](history/dark-narrow-compact-undone.png) | [Start](history/dark-narrow-compact-start.png) | [Typing](history/dark-narrow-compact-typing.png) |
+| Light | Regular | 820 × 486 | [Empty](history/light-wide-regular-empty.png) | [Edited](history/light-wide-regular-edited.png) | [Undone](history/light-wide-regular-undone.png) | [Start](history/light-wide-regular-start.png) | [Typing](history/light-wide-regular-typing.png) |
+| Light | Regular | 480 × 470 | [Empty](history/light-narrow-regular-empty.png) | [Edited](history/light-narrow-regular-edited.png) | [Undone](history/light-narrow-regular-undone.png) | [Start](history/light-narrow-regular-start.png) | [Typing](history/light-narrow-regular-typing.png) |
+| Light | Compact | 820 × 486 | [Empty](history/light-wide-compact-empty.png) | [Edited](history/light-wide-compact-edited.png) | [Undone](history/light-wide-compact-undone.png) | [Start](history/light-wide-compact-start.png) | [Typing](history/light-wide-compact-typing.png) |
+| Light | Compact | 480 × 470 | [Empty](history/light-narrow-compact-empty.png) | [Edited](history/light-narrow-compact-edited.png) | [Undone](history/light-narrow-compact-undone.png) | [Start](history/light-narrow-compact-start.png) | [Typing](history/light-narrow-compact-typing.png) |
+| Contrast | Regular | 820 × 486 | [Empty](history/contrast-wide-regular-empty.png) | [Edited](history/contrast-wide-regular-edited.png) | [Undone](history/contrast-wide-regular-undone.png) | [Start](history/contrast-wide-regular-start.png) | [Typing](history/contrast-wide-regular-typing.png) |
+| Contrast | Regular | 480 × 470 | [Empty](history/contrast-narrow-regular-empty.png) | [Edited](history/contrast-narrow-regular-edited.png) | [Undone](history/contrast-narrow-regular-undone.png) | [Start](history/contrast-narrow-regular-start.png) | [Typing](history/contrast-narrow-regular-typing.png) |
+| Contrast | Compact | 820 × 486 | [Empty](history/contrast-wide-compact-empty.png) | [Edited](history/contrast-wide-compact-edited.png) | [Undone](history/contrast-wide-compact-undone.png) | [Start](history/contrast-wide-compact-start.png) | [Typing](history/contrast-wide-compact-typing.png) |
+| Contrast | Compact | 480 × 470 | [Empty](history/contrast-narrow-compact-empty.png) | [Edited](history/contrast-narrow-compact-edited.png) | [Undone](history/contrast-narrow-compact-undone.png) | [Start](history/contrast-narrow-compact-start.png) | [Typing](history/contrast-narrow-compact-typing.png) |

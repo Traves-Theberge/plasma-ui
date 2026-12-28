@@ -1,0 +1,284 @@
+namespace gallery
+
+@derive(Copy, Eq)
+struct Edit { key: u64, from: u64, to: u64 }
+
+fn edited(mut h: plasma.History<Edit>, mut now: u64, to: u64, label: str = "Set") {
+    h.record(Edit { key: 0,from: now,to },label)
+    now = to
+}
+
+fn nudged(mut h: plasma.History<Edit>, mut now: u64, key: str, at_ns: u64, to: u64) {
+    let from = now
+    now = to
+    h.merge(ui.key(key),at_ns,Edit { key: 0,from,to },key,{ mut last,move next => last.to = next.to; last.from != last.to })
+}
+
+fn undone(mut h: plasma.History<Edit>, mut now: u64) -> bool {
+    h.undo({ e => assert now == e.to; now = e.from })
+}
+
+fn redone(mut h: plasma.History<Edit>, mut now: u64) -> bool {
+    h.redo({ e => assert now == e.from; now = e.to })
+}
+
+test "history undoes, redoes and drops the fork" {
+    let h = plasma.History.new<Edit>()
+    let now = 0u64
+    assert !h.can_undo() && !h.can_redo() && !undone(mut h,mut now) && !redone(mut h,mut now)
+    assert h.undo_label() == "" && h.redo_label() == ""
+    edited(mut h,mut now,1,"One")
+    edited(mut h,mut now,2,"Two")
+    edited(mut h,mut now,3,"Three")
+    assert h.undo_label() == "Three" && undone(mut h,mut now) && now == 2
+    assert undone(mut h,mut now) && now == 1
+    assert h.undo_label() == "One" && h.redo_label() == "Two"
+    assert h.undo_count() == 1 && h.redo_count() == 2
+    assert redone(mut h,mut now) && now == 2 && h.redo_label() == "Three"
+    edited(mut h,mut now,9,"Nine")
+    assert !h.can_redo() && h.redo_label() == "" && !redone(mut h,mut now) && h.change_count() == 3
+    while undone(mut h,mut now) {}
+    assert now == 0 && h.redo_count() == 3
+    while redone(mut h,mut now) {}
+    assert now == 9
+    h.clear()
+    assert !h.can_undo() && !h.can_redo() && h.change_count() == 0
+}
+
+test "history groups changes and refuses undo while a group is open" {
+    let h = plasma.History.new<Edit>()
+    let now = 0u64
+    edited(mut h,mut now,1,"Before")
+    h.begin("Group")
+    edited(mut h,mut now,2,"inner")
+    h.begin("nested")
+    edited(mut h,mut now,3,"inner")
+    h.end()
+    assert !h.can_undo() && !undone(mut h,mut now) && h.undo_label() == ""
+    edited(mut h,mut now,4,"inner")
+    h.end()
+    assert h.undo_count() == 2 && h.undo_label() == "Group"
+    assert undone(mut h,mut now) && now == 1 && h.redo_label() == "Group"
+    assert redone(mut h,mut now) && now == 4
+    let _ = undone(mut h,mut now)
+    // An empty group keeps redo. An extra end is harmless.
+    h.begin("Empty")
+    h.end()
+    h.end()
+    assert h.undo_count() == 1 && h.can_redo()
+    assert undone(mut h,mut now) && now == 0
+}
+
+test "history merges recent edits of one key" {
+    let h = plasma.History.new<Edit>()
+    let now = 0u64
+    let ms = 1_000_000u64
+    nudged(mut h,mut now,"a",0,1)
+    nudged(mut h,mut now,"a",700*ms,2)
+    nudged(mut h,mut now,"a",1400*ms,3)
+    assert h.undo_count() == 1
+    nudged(mut h,mut now,"a",2151*ms,4)
+    assert h.undo_count() == 2
+    nudged(mut h,mut now,"b",2152*ms,5)
+    assert h.undo_count() == 3
+    h.seal()
+    nudged(mut h,mut now,"b",2153*ms,6)
+    assert h.undo_count() == 4
+    // A clock that went backwards starts a step.
+    nudged(mut h,mut now,"b",1,7)
+    assert h.undo_count() == 5
+    edited(mut h,mut now,8)
+    nudged(mut h,mut now,"b",2,9)
+    assert h.undo_count() == 7
+    assert undone(mut h,mut now) && now == 8
+    nudged(mut h,mut now,"b",3,10)
+    assert h.undo_count() == 7 && !h.can_redo()
+    while undone(mut h,mut now) {}
+    assert now == 0
+}
+
+test "history drops a merged edit that returns to its start" {
+    let h = plasma.History.new<Edit>()
+    let now = 5u64
+    nudged(mut h,mut now,"a",0,6)
+    h.seal()
+    nudged(mut h,mut now,"a",1,7)
+    nudged(mut h,mut now,"a",2,6)
+    assert h.undo_count() == 1 && h.change_count() == 1
+    nudged(mut h,mut now,"a",3,8)
+    assert h.undo_count() == 2 && undone(mut h,mut now) && now == 6
+    h.clear()
+    // The same inside a group, whose only change goes away.
+    h.begin("Group")
+    nudged(mut h,mut now,"a",4,9)
+    nudged(mut h,mut now,"a",9_000_000_000,6)
+    h.end()
+    assert !h.can_undo() && h.change_count() == 0
+    h.begin("Group")
+    nudged(mut h,mut now,"a",5,9)
+    nudged(mut h,mut now,"a",6,6)
+    nudged(mut h,mut now,"a",7,2)
+    h.end()
+    assert h.undo_count() == 1 && h.undo_label() == "Group" && undone(mut h,mut now) && now == 6
+}
+
+test "history keeps whole steps within both limits" {
+    let h = plasma.History.new<Edit>(plasma.HistorySpec { steps: 3,changes: 5 })
+    let now = 0u64
+    for i in 1..6u64 { edited(mut h,mut now,i) }
+    assert h.undo_count() == 3 && now == 5
+    while undone(mut h,mut now) {}
+    assert now == 2
+    while redone(mut h,mut now) {}
+    // Three changes in one group push out the oldest single step.
+    h.begin("Group")
+    for i in 6..9u64 { edited(mut h,mut now,i) }
+    h.end()
+    assert h.undo_count() == 3 && h.change_count() == 5
+    edited(mut h,mut now,9)
+    edited(mut h,mut now,10)
+    assert h.undo_count() == 3 && h.change_count() == 5
+    edited(mut h,mut now,11)
+    // The group left as a whole.
+    assert h.undo_count() == 3 && h.change_count() == 3
+    while undone(mut h,mut now) {}
+    assert now == 8
+    // A group over the limit cannot be undone in part, so nothing remains.
+    edited(mut h,mut now,9)
+    h.begin("Huge")
+    for i in 10..30u64 { edited(mut h,mut now,i) }
+    h.end()
+    assert !h.can_undo() && !h.can_redo() && h.change_count() == 0
+    edited(mut h,mut now,30)
+    assert undone(mut h,mut now) && now == 29
+    let least = plasma.History.new<Edit>(plasma.HistorySpec { steps: 0,changes: 0 })
+    edited(mut least,mut now,1)
+    edited(mut least,mut now,2)
+    assert least.undo_count() == 1 && undone(mut least,mut now) && now == 1
+}
+
+test "history matches a plain list of snapshots" {
+    let h = plasma.History.new<Edit>(plasma.HistorySpec { steps: 7,changes: 12 })
+    let now = 0u64
+    let past = Vec.new<u64>()
+    let future = Vec.new<u64>()
+    let seed = 77u64
+    for turn in 1..4000u64 {
+        seed = (seed*1103515245+12345)%2147483648
+        let pick = (seed/65536)%10
+        if pick < 4 {
+            past.push(now)
+            future.clear()
+            edited(mut h,mut now,turn)
+        } else if pick == 4 {
+            past.push(now)
+            future.clear()
+            h.begin("Group")
+            for i in 0..3u64 { edited(mut h,mut now,turn*10000+i) }
+            h.end()
+        } else if pick < 8 {
+            let had = h.can_undo()
+            let before = now
+            if undone(mut h,mut now) {
+                assert now == past[past.len()-1]
+                past.truncate(past.len()-1)
+                future.push(before)
+            } else { assert !had; past.clear() }
+        } else {
+            let before = now
+            if redone(mut h,mut now) {
+                assert now == future[future.len()-1]
+                future.truncate(future.len()-1)
+                past.push(before)
+            } else { assert future.len() == 0 }
+        }
+        assert h.redo_count() == future.len() && h.undo_count() <= past.len()
+        assert h.undo_count()+h.redo_count() <= 7 && h.change_count() <= 12
+    }
+}
+
+fn open_mix(mut w: ui.Scene<Msg>, mut s: State) {
+    action_step(mut w,s)
+    w.input_with(mut s,.Activate { id: mix_link() },draw,on)
+    action_step(mut w,s)
+}
+
+fn chord(mut w: ui.Scene<Msg>, mut s: State, ch: u32, shift: bool = false) {
+    w.input_with(mut s,.Key { key: .Char { ch },mods: ui.Mods { cmd: true,shift } },draw,on)
+    action_step(mut w,s)
+}
+
+test "gallery mixer undoes mixed edits with keys and buttons" {
+    for width in [480.0f32,820.0] {
+        for theme in 0..3u64 {
+            for compact in [false,true] {
+                let s = State { page: 5,theme,compact }
+                s.inputs.open()
+                let w = ui.Scene.new<Msg>(width,470.0)
+                open_mix(mut w,mut s)
+                let undo = plasma.undo_id(mix_buttons())
+                let redo = plasma.redo_id(mix_buttons())
+                assert s.inputs.mixes.len() == 1 && w.focused() == mix_gain(0)
+                assert w.a11y.speak(undo) == "Undo, button, dimmed" && w.a11y.speak(redo) == "Redo, button, dimmed"
+                // Repeated arrows are one step.
+                for _ in 0..3u64 { action_key(mut w,mut s,.Right) }
+                assert s.inputs.mixes[0].values.gain[0] == -9.0 && s.inputs.mixes[0].history.undo_count() == 1
+                assert std.text.contains(w.a11y.speak(undo),"Voice gain") && !std.text.contains(w.a11y.speak(undo),"dimmed")
+                let mute = plasma.toggle_id(mix_row(1).child("mute"))
+                w.input_with(mut s,.Activate { id: mute },draw,on)
+                action_step(mut w,s)
+                w.input_with(mut s,.Activate { id: body_id(5).child("all").child("reset") },draw,on)
+                action_step(mut w,s)
+                assert s.inputs.mixes[0].values.gain[0] == -12.0 && s.inputs.mixes[0].values.muted[1]
+                assert s.inputs.mixes[0].history.undo_count() == 3 && s.inputs.mixes[0].history.undo_label() == "Reset mixer"
+                chord(mut w,mut s,'z')
+                assert s.inputs.mixes[0].values.gain[0] == -9.0 && !s.inputs.mixes[0].values.muted[1]
+                let (_,note) = s.feedback()
+                assert note == "Undid Reset mixer. 2 left."
+                chord(mut w,mut s,'z',true)
+                chord(mut w,mut s,'z')
+                chord(mut w,mut s,'Z',true)
+                chord(mut w,mut s,'z')
+                chord(mut w,mut s,'y')
+                assert s.inputs.mixes[0].values.gain[0] == -12.0 && s.inputs.mixes[0].history.undo_count() == 3
+                // The buttons hand focus over as each runs out.
+                w.input_with(mut s,.Focus(undo),draw,on)
+                for _ in 0..3u64 { action_key(mut w,mut s,.Enter) }
+                action_step(mut w,s)
+                assert s.inputs.mixes[0].values.gain[0] == -12.0 && s.inputs.mixes[0].values.muted[1]
+                assert w.focused() == redo && w.a11y.speak(undo) == "Undo, button, dimmed"
+                for _ in 0..3u64 { chord(mut w,mut s,'y') }
+                action_step(mut w,s)
+                assert w.focused() == undo && s.inputs.mixes[0].history.redo_count() == 0
+                w.input_with(mut s,.Activate { id: body_id(5).child("mix-head").child("close") },draw,on)
+                action_step(mut w,s)
+                assert s.inputs.mixes.len() == 0 && w.focused() == mix_link()
+            }
+        }
+    }
+}
+
+test "gallery preset typing keeps its own undo" {
+    let s = State { page: 5 }
+    s.inputs.open()
+    let w = ui.Scene.new<Msg>(820.0,486.0)
+    open_mix(mut w,mut s)
+    action_key(mut w,mut s,.Right)
+    w.input_with(mut s,.Focus(mix_preset()),draw,on)
+    action_step(mut w,s)
+    action_key(mut w,mut s,.End)
+    w.input_with(mut s,.Key { key: .Char { ch: 33 },mods: ui.Mods {} },draw,on)
+    action_step(mut w,s)
+    assert s.inputs.mixes[0].preset.value == "Evening!"
+    chord(mut w,mut s,'z')
+    assert s.inputs.mixes[0].preset.value == "Evening" && s.inputs.mixes[0].values.gain[0] == -11.0
+    // Nothing left to undo in the field. The mixer still stays put.
+    chord(mut w,mut s,'z')
+    assert s.inputs.mixes[0].values.gain[0] == -11.0
+    chord(mut w,mut s,'z',true)
+    assert s.inputs.mixes[0].preset.value == "Evening!"
+    w.input_with(mut s,.Focus(mix_gain(0)),draw,on)
+    action_step(mut w,s)
+    chord(mut w,mut s,'z')
+    assert s.inputs.mixes[0].values.gain[0] == -12.0
+}

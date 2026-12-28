@@ -1,0 +1,245 @@
+namespace plasma
+
+/// A step is one undo. A change is one recorded value inside a step.
+@derive(Copy)
+pub struct HistorySpec {
+    steps: u64 = 100
+    changes: u64 = 1000
+    /// Repeated edits of one key within this time join one step.
+    merge_ns: u64 = 750_000_000
+}
+
+priv struct HistoryEntry<T> { change: T, label: str, key: ui.Id, first: bool }
+
+/// Undo and redo for changes the application makes to its own state. Each
+/// change must hold what is needed to apply it in both directions. Text fields
+/// keep their own typing history.
+pub struct History<T> {
+    priv spec: HistorySpec
+    priv entries: Vec<HistoryEntry<T>>
+    // Entries before this position are applied. The rest can be redone.
+    priv at: u64 = 0
+    priv back: u64 = 0
+    priv ahead: u64 = 0
+    priv depth: u64 = 0
+    priv title: str = ""
+    // Whether the open group has an entry yet, or outgrew the limit.
+    priv started: bool = false
+    priv overflowed: bool = false
+    priv sealed: bool = true
+    priv stamp: u64 = 0
+}
+
+pub fn History.new<T>(spec: HistorySpec = HistorySpec {}) -> History<T> {
+    History<T> {
+        spec: HistorySpec { steps: std.num.max<u64>(1,spec.steps),changes: std.num.max<u64>(1,spec.changes),merge_ns: spec.merge_ns }
+        entries: Vec.new<HistoryEntry<T>>()
+    }
+}
+
+pub fn History.undo_count<T>(h: History<T>) -> u64 { h.back }
+pub fn History.redo_count<T>(h: History<T>) -> u64 { h.ahead }
+pub fn History.change_count<T>(h: History<T>) -> u64 { h.entries.len() }
+pub fn History.can_undo<T>(h: History<T>) -> bool { h.depth == 0 && h.back > 0 }
+pub fn History.can_redo<T>(h: History<T>) -> bool { h.depth == 0 && h.ahead > 0 }
+
+// Where the step ending before `end` starts. `end` is at least one.
+priv fn History.first_of<T>(h: History<T>, end: u64) -> u64 {
+    let i = end-1
+    while i > 0 && !h.entries[i].first { i -= 1 }
+    i
+}
+
+/// The label of the step undo would take back, or "" when there is none.
+pub fn History.undo_label<T>(h: History<T>) -> str {
+    if h.can_undo() { h.entries[h.first_of(h.at)].label.clone() } else { "" }
+}
+
+/// The label of the step redo would bring back, or "" when there is none.
+pub fn History.redo_label<T>(h: History<T>) -> str {
+    if h.can_redo() { h.entries[h.at].label.clone() } else { "" }
+}
+
+/// Forget everything, for example after loading another document.
+pub fn History.clear<T>(mut h: History<T>) {
+    h.entries.clear()
+    h.at = 0
+    h.back = 0
+    h.ahead = 0
+    h.started = false
+    h.overflowed = h.depth > 0
+    h.sealed = true
+}
+
+/// End merging, for example when a drag ends. The next change starts a step.
+pub fn History.seal<T>(mut h: History<T>) { h.sealed = true }
+
+/// Group every change until the matching end into one step. Groups can nest.
+/// The outermost label names the step. An empty group leaves nothing behind.
+pub fn History.begin<T>(mut h: History<T>, label: str) {
+    if h.depth == 0 {
+        h.title = label.clone()
+        h.started = false
+        h.overflowed = false
+        h.sealed = true
+    }
+    h.depth += 1
+}
+
+pub fn History.end<T>(mut h: History<T>) {
+    if h.depth == 0 { return }
+    h.depth -= 1
+    if h.depth == 0 {
+        h.started = false
+        h.overflowed = false
+        h.sealed = true
+    }
+}
+
+priv fn History.push<T>(mut h: History<T>, move change: T, label: str, key: ui.Id) {
+    if h.overflowed { return }
+    h.entries.truncate(h.at)
+    h.ahead = 0
+    let first = h.depth == 0 || !h.started
+    let name = if !first { "" } else if h.depth > 0 { h.title.clone() } else { label.clone() }
+    h.entries.push(HistoryEntry { change: move change,label: move name,key,first })
+    h.at += 1
+    if first { h.back += 1 }
+    h.started = h.depth > 0
+    while h.back > h.spec.steps || (h.entries.len() > h.spec.changes && h.back > 1) { h.evict() }
+    // One group larger than the limit cannot be undone in part.
+    if h.entries.len() > h.spec.changes { h.clear() }
+}
+
+priv fn History.evict<T>(mut h: History<T>) {
+    let n = 1u64
+    while n < h.entries.len() && !h.entries[n].first { n += 1 }
+    let kept = h.entries.len()-n
+    for i in 0..kept { std.slice.swap(mut h.entries.slice_mut(0,kept+n),i,i+n) }
+    h.entries.truncate(kept)
+    h.at -= n
+    h.back -= 1
+}
+
+/// Record a change the application has made. Redo is dropped. Outside a group
+/// this is one step named by the label.
+pub fn History.record<T>(mut h: History<T>, move change: T, label: str) {
+    h.push(move change,label,ui.Id.none())
+    h.sealed = true
+}
+
+/// Record a repeated edit such as a slider drag. When the last change has the
+/// same key and is recent, join updates it instead of adding a step. Return
+/// false from join when the pair cancels out, which drops the change. Inside a
+/// group the time is ignored. Times are monotonic nanoseconds.
+pub fn History.merge<T>(mut h: History<T>, key: ui.Id, now_ns: u64, move change: T, label: str, join: |mut T, move T| -> bool) {
+    if h.overflowed { return }
+    let recent = now_ns >= h.stamp && now_ns-h.stamp <= h.spec.merge_ns
+    let open = if h.depth > 0 { h.started } else { recent }
+    let same = !h.sealed && open && h.at == h.entries.len() && h.at > 0 && !key.is_none() &&
+        h.entries[h.at-1].key == key
+    h.stamp = now_ns
+    if !same {
+        h.push(move change,label,key)
+        h.sealed = false
+        return
+    }
+    if join(mut h.entries[h.at-1].change,move change) { return }
+    h.at -= 1
+    if h.entries[h.at].first {
+        h.back -= 1
+        h.started = false
+    }
+    h.entries.truncate(h.at)
+    h.sealed = true
+}
+
+/// Take back the last step. The changes arrive newest first. Returns false
+/// when there is nothing to undo or a group is open.
+pub fn History.undo<T>(mut h: History<T>, revert: |T| -> ()) -> bool {
+    if !h.can_undo() { return false }
+    let first = h.first_of(h.at)
+    while h.at > first {
+        h.at -= 1
+        revert(h.entries[h.at].change)
+    }
+    h.back -= 1
+    h.ahead += 1
+    h.sealed = true
+    true
+}
+
+/// Bring back the last undone step. The changes arrive oldest first.
+pub fn History.redo<T>(mut h: History<T>, apply: |T| -> ()) -> bool {
+    if !h.can_redo() { return false }
+    let start = h.at
+    while h.at < h.entries.len() && (h.at == start || !h.entries[h.at].first) {
+        apply(h.entries[h.at].change)
+        h.at += 1
+    }
+    h.back += 1
+    h.ahead -= 1
+    h.sealed = true
+    true
+}
+
+@derive(Copy, Eq)
+pub enum HistoryAction { Undo, Redo }
+
+/// Set from_buttons when one of the pair had focus, so focus can move on when
+/// that button becomes disabled.
+@derive(Copy, Eq)
+pub struct HistoryRequest { action: HistoryAction, from_buttons: bool = false }
+
+pub fn undo_id(root: ui.Id) -> ui.Id { root.child("undo") }
+pub fn redo_id(root: ui.Id) -> ui.Id { root.child("redo") }
+
+/// Focus the other button when a request used up the one it came from.
+pub fn History.settle<T,Msg>(h: History<T>, request: HistoryRequest, root: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    if !request.from_buttons { return }
+    if request.action is .Undo && !h.can_undo() && h.can_redo() { cmds.focus(redo_id(root)) }
+    if request.action is .Redo && !h.can_redo() && h.can_undo() { cmds.focus(undo_id(root)) }
+}
+
+// The Shift chord can arrive with either letter case. Ctrl+Y is not a Mac key.
+priv fn history_chord(i: u64) -> (ui.KeyIn,ui.Mods,HistoryAction) {
+    let shift = ui.Mods { cmd: true,shift: true }
+    match i {
+        0 => (.Char { ch: 'z' },ui.Mods { cmd: true },.Undo)
+        1 => (.Char { ch: 'z' },shift,.Redo)
+        2 => (.Char { ch: 'Z' },shift,.Redo)
+        _ => (.Char { ch: 'y' },ui.Mods { cmd: true },.Redo)
+    }
+}
+
+priv fn history_chord_count() -> u64 { if std.os.macos() { 3 } else { 4 } }
+
+/// Declare Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y once in the owning surface. A
+/// focused text field handles these keys first, for its own typing.
+pub fn history_shortcuts<Msg>(mut v: ui.View<Msg>, send: |HistoryRequest| -> Msg) {
+    for i in 0..history_chord_count() {
+        let (key,mods,action) = history_chord(i)
+        v.key(key,mods,send(HistoryRequest { action }))
+    }
+}
+
+/// An Undo and Redo pair. Screen readers also hear the step each would affect.
+pub fn History.buttons<T,Msg>(h: History<T>, mut v: ui.View<Msg>, key: str, p: Palette,
+    send: |HistoryRequest| -> Msg, words: Labels = Labels {}) {
+    v.row(key,ui.Box { w: .Hug,gap: p.metrics().stack,align: .Center }) { mut v =>
+        history_button(mut v,"undo",words.undo,h.undo_label(),h.can_undo(),.Undo,p,send)
+        history_button(mut v,"redo",words.redo,h.redo_label(),h.can_redo(),.Redo,p,send)
+    }
+}
+
+priv fn history_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, step: str, enabled: bool,
+    action: HistoryAction, p: Palette, send: |HistoryRequest| -> Msg) {
+    let request = HistoryRequest { action,from_buttons: true }
+    button_with(mut v,key,label,ButtonSpec { disabled: !enabled },p,send(request))
+    if !enabled { return }
+    v.describe(0u8,step)
+    for i in 0..history_chord_count() {
+        let (chord,mods,wanted) = history_chord(i)
+        v.on_key(chord,mods,send(HistoryRequest { action: wanted,from_buttons: true }))
+    }
+}

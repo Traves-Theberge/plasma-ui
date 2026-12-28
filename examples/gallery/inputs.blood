@@ -1,7 +1,7 @@
 namespace gallery
 
 pub enum InputsEvent {
-    Show, Back, OpenChannel, Channel(ChannelEvent), OpenCode, Code(CodeEvent), OpenPassword, Password(PasswordEvent), OpenReader, Reader(ReaderEvent), Focus(ui.Id), Name(ui.FieldChange), File(ui.FieldChange),
+    Show, Back, OpenChannel, Channel(ChannelEvent), OpenCode, Code(CodeEvent), OpenPassword, Password(PasswordEvent), OpenReader, Reader(ReaderEvent), OpenMix, Mix(MixEvent), Focus(ui.Id), Name(ui.FieldChange), File(ui.FieldChange),
     ReadOnly, Disable, Clear, Grow, Shrink
 }
 
@@ -10,6 +10,7 @@ pub struct InputsDemo {
     codes: Vec<Code> = Vec.new<Code>()
     passwords: Vec<Password> = Vec.new<Password>()
     readers: Vec<Reader> = Vec.new<Reader>()
+    mixes: Vec<Mix> = Vec.new<Mix>()
     active: bool = false
     disabled: bool = false
     name: ui.TextField = ui.TextField { value: "Studio" }
@@ -37,13 +38,15 @@ fn InputsDemo.feedback(d: InputsDemo) -> (plasma.AnnouncementKind,str) {
     if d.codes.len() > 0 { return d.codes[0].feedback() }
     if d.passwords.len() > 0 { return d.passwords[0].feedback() }
     if d.readers.len() > 0 { return d.readers[0].feedback() }
+    if d.mixes.len() > 0 { return d.mixes[0].feedback() }
     if !d.disabled && d.name.value.trim_view().len() == 0 { return (.Validation,"Enter a track name.") }
     (.Status,"")
 }
 
 // Whether the form itself is showing, with no example open.
 fn InputsDemo.plain(d: InputsDemo) -> bool {
-    d.channels.len() == 0 && d.codes.len() == 0 && d.passwords.len() == 0 && d.readers.len() == 0
+    d.channels.len() == 0 && d.codes.len() == 0 && d.passwords.len() == 0 && d.readers.len() == 0 &&
+        d.mixes.len() == 0
 }
 
 fn InputsDemo.handle(mut d: InputsDemo, move event: InputsEvent, mut cmds: ui.Cmds<Msg>) {
@@ -57,6 +60,11 @@ fn InputsDemo.handle(mut d: InputsDemo, move event: InputsEvent, mut cmds: ui.Cm
         .Reader(reader_event) => if d.readers.len() == 1 {
             if reader_event is .Close { d.readers.clear(); cmds.focus(reader_link()) }
             else { d.readers[0].handle(reader_event,mut cmds) }
+        }
+        .OpenMix => if d.plain() { d.mixes.push(mix_open()); cmds.focus(mix_gain(0)) }
+        .Mix(mix_event) => if d.mixes.len() == 1 {
+            if mix_event is .Close { d.mixes.clear(); cmds.focus(mix_link()) }
+            else { d.mixes[0].handle(move mix_event,mut cmds) }
         }
         .OpenPassword => if d.plain() {
             d.passwords.push(Password { input: plasma.PasswordField.new() })
@@ -91,6 +99,7 @@ fn InputsDemo.handle(mut d: InputsDemo, move event: InputsEvent, mut cmds: ui.Cm
             (d.codes.len() == 1 && id == code_id()) ||
             (d.passwords.len() == 1 && id == password_id() && d.passwords[0].state != .Accepted) ||
             (!d.disabled && (id == name_id() || id == file_id())) ||
+            (d.mixes.len() == 1 && id == mix_preset()) ||
             (d.notes.len() > 0 && id == notes_id()) { cmds.focus(id) }
         .Name(change) => if !d.disabled && !d.name.read_only { let _ = d.name.apply_change(change) }
         .File(change) => if !d.disabled && !d.file.read_only { let _ = d.file.apply_change(change) }
@@ -168,6 +177,7 @@ fn inputs_example(d: InputsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
     if d.codes.len() == 1 { code_example(d.codes[0],mut v,p); return }
     if d.passwords.len() == 1 { password_example(d.passwords[0],mut v,p); return }
     if d.readers.len() == 1 { reader_example(d.readers[0],mut v,p); return }
+    if d.mixes.len() == 1 { mix_example(d.mixes[0],mut v,p); return }
     let m = p.metrics()
     v.row("access",ui.Box { h: .Fixed(m.detail),gap: m.gap,align: .Center }) { mut v =>
         plasma.typography(mut v,"heading","File settings",.Heading,p)
@@ -199,6 +209,10 @@ fn inputs_example(d: InputsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
         plasma.button(mut v,"channel-form","Channel form",.Normal,p,.Inputs(.OpenChannel))
         plasma.button(mut v,"code-form","Sign-in code",.Normal,p,.Inputs(.OpenCode))
         plasma.button(mut v,"password-form","Password",.Normal,p,.Inputs(.OpenPassword))
+    }
+    v.spacer("opener-gap",.Fill,.Fixed(m.gap))
+    v.row("more-openers",ui.Box { gap: m.gap,align: .Center }) { mut v =>
         plasma.button(mut v,"reader","Notes",.Normal,p,.Inputs(.OpenReader))
+        plasma.button(mut v,"mix","Mixer",.Normal,p,.Inputs(.OpenMix))
     }
 }

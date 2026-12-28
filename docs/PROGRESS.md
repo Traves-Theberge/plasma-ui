@@ -4,26 +4,26 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **18 of 36 milestones complete** · **71 of 153 capabilities verified** · 25 partial · 57 missing
+**Measured on 2026-12-28** · **18 of 36 milestones complete** · **72 of 153 capabilities verified** · 24 partial · 57 missing
 
-**In progress** · [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) · 0 of 4 checks complete for History
+**In progress** · [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) · 0 of 4 checks complete for IME
 
-**Up next** · IME → Clipboard integration → Clipboard → Slider
+**Up next** · Clipboard integration → Clipboard → Slider → Rating
 
 **[On hold](#on-hold)** · Text and font metrics
 
 <!-- /summary -->
 
-## Now · History
+## Now · IME
 
-**Goal** · Let applications undo and redo their own changes with a bounded history.
+**Goal** · Let people compose text in any language in every Plasma field, with the candidate window beside the caret.
 
-- [ ] Compare Blood's field undo with the reference and define grouping, redo and the size limit.
-- [ ] Test undo and redo across mixed commands, grouped edits, forks and the limit.
-- [ ] Check shortcuts, disabled states and announcements across themes and densities.
-- [ ] Measure memory, redraw and idle costs and verify the Input Overlay consumer.
+- [ ] Compare Blood's composition handling with the reference and list the gaps for each field type.
+- [ ] Test preedit, commit, cancel, focus changes and undo across fields, masked entry and code slots.
+- [ ] Check a real input method in private windows across themes and densities.
+- [ ] Measure redraw and idle costs and verify the Input Overlay consumer.
 
-**What follows** · IME and the two clipboard capabilities complete milestone 4.3.
+**What follows** · The two clipboard capabilities complete milestone 4.3.
 
 ## On hold
 
@@ -59,6 +59,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-28 | History passed in the working tree. The audit moved from 71 HAVE / 25 PARTIAL / 57 MISSING to 72 / 24 / 57. Milestone 4.3 is at 2 of 5, with 18 of 36 milestones complete. All 380 gallery tests, 12 private window combinations, Orca, the bridge and Input Overlay passed. The example buttons on the Inputs page now use two rows so their labels fit. | [Contract, checks and costs](history.md), [captures](screenshots/README.md#history) |
 | 2026-12-28 | Text Selection opened milestone 4.3 in the working tree. The audit moved from 70 HAVE / 26 PARTIAL / 57 MISSING to 71 / 25 / 57. Milestone 4.3 is at 1 of 5, with 18 of 36 milestones complete. All 372 gallery tests, 12 private window combinations, Orca, the bridge and Input Overlay passed. The accessible gallery now scrolls menus, commands and carets into view like the plain one. | [Contract, checks and costs](text-selection.md), [captures](screenshots/README.md#text-selection) |
 | 2026-12-28 | Password Toggle Field closed milestone 4.2 in the working tree. The audit moved from 69 HAVE / 26 PARTIAL / 58 MISSING to 70 / 26 / 57 and from 17 to 18 of 36 milestones. All 363 gallery tests, 12 private window combinations, Orca, the bridge and Input Overlay passed. Fixed the caret jumping back when a password was shown. A pasted line break still becomes a space in Blood 0.0.25. | [Contract, checks and costs](password.md), [captures](screenshots/README.md#password) |
 | 2026-12-28 | Input OTP passed in the working tree. The audit moved from 68 HAVE / 26 PARTIAL / 59 MISSING to 69 / 26 / 58. Milestone 4.2 is at 3 of 4, with 17 of 36 milestones complete. All 358 gallery tests, 12 private window combinations, Orca, the bridge and Input Overlay passed. Masked fields now report password text on Linux. | [Contract, checks and costs](otp.md), [captures](screenshots/README.md#sign-in-code) |
@@ -236,7 +237,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [1. Focus, theme and host contracts](PARITY.md#1-focus-theme-and-host-contracts) | 5/6 | 15/16 | 1 | 0 |
 | [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 5/5 | 16/16 | 0 | 0 |
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
-| [4. Editing and forms](PARITY.md#4-editing-and-forms) | 2/4 | 10/17 | 4 | 3 |
+| [4. Editing and forms](PARITY.md#4-editing-and-forms) | 2/4 | 11/17 | 3 | 3 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 7 | 15 |
 | [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 10 | 8 |
 | [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 0/14 | 2 | 12 |
@@ -263,7 +264,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [3.6 Feedback and loading](PARITY.md#36-feedback-and-loading) | Complete | 5/5 | — |
 | [4.1 Labeled inputs](PARITY.md#41-labeled-inputs) | Complete | 5/5 | — |
 | [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) | Complete | 4/4 | — |
-| [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) | **In progress** | 1/5 | History |
+| [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) | **In progress** | 2/5 | IME |
 | [4.4 Value pickers](PARITY.md#44-value-pickers) | Planned | 0/3 | Slider |
 | [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) | Planned | 0/6 | Scroll Area |
 | [5.2 Collection interactions](PARITY.md#52-collection-interactions) | Planned | 0/5 | Drag and drop |

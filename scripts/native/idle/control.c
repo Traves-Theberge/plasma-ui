@@ -92,6 +92,8 @@ int main(int argc, char **argv) {
     } else if (argc == 3) {
         const char *name = argv[2];
         const char *modifier = NULL;
+        KeyCode extra = 0;
+        if (!strncmp(name,"Ctrl+Shift+",11)) { name += 5; extra = XKeysymToKeycode(d,XStringToKeysym("Control_L")); }
         if (!strncmp(name,"Shift+",6)) { name += 6; modifier = "Shift_L"; }
         else if (!strncmp(name,"Ctrl+",5)) { name += 5; modifier = "Control_L"; }
         else if (!strncmp(name,"Alt+",4)) { name += 4; modifier = "Alt_L"; }
@@ -99,10 +101,12 @@ int main(int argc, char **argv) {
         KeyCode mod = modifier ? XKeysymToKeycode(d,XStringToKeysym(modifier)) : 0;
         if (!key || (modifier && !mod)) return 5;
         XSetInputFocus(d,win,RevertToParent,CurrentTime);
+        if (extra) XTestFakeKeyEvent(d,extra,True,10);
         if (mod) XTestFakeKeyEvent(d,mod,True,10);
         XTestFakeKeyEvent(d,key,True,10);
         XTestFakeKeyEvent(d,key,False,10);
         if (mod) XTestFakeKeyEvent(d,mod,False,10);
+        if (extra) XTestFakeKeyEvent(d,extra,False,10);
     } else {
         XEvent e = {0};
         e.xclient.type = ClientMessage;

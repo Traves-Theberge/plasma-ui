@@ -1,0 +1,133 @@
+namespace gallery
+
+pub enum MixEvent { Gain(u64,f32), Mute(u64), Reset, Preset(ui.FieldChange), Travel(plasma.HistoryRequest), Close }
+
+/// Each change holds both directions.
+@derive(Copy)
+pub enum MixChange {
+    Gain { at: u64, from: f32, to: f32 }
+    Mute { at: u64, on: bool }
+}
+
+@derive(Copy)
+pub struct MixValues {
+    gain: [f32;3] = [-12.0,-26.0,-18.0]
+    muted: [bool;3] = [false,true,false]
+}
+
+pub struct Mix {
+    values: MixValues = MixValues {}
+    // Typing in the field has its own undo, provided by Blood.
+    preset: ui.TextField = ui.TextField { value: "Evening" }
+    history: plasma.History<MixChange>
+    note: str = ""
+}
+
+fn mix_link() -> ui.Id { body_id(5).child("more-openers").child("mix") }
+fn mix_buttons() -> ui.Id { body_id(5).child("mix-head").child("history") }
+fn mix_preset() -> ui.Id { body_id(5).child("preset").child("input") }
+fn mix_row(i: u64) -> ui.Id { body_id(5).child("strips").child("strip${i}") }
+fn mix_gain(i: u64) -> ui.Id { plasma.slider_id(mix_row(i).child("gain")) }
+fn gain_step(i: u64) -> str { match i { 0 => "Voice gain", 1 => "Music gain", _ => "Game gain" } }
+fn mix_name(i: u64) -> str { match i { 0 => "Voice", 1 => "Music", _ => "Game" } }
+
+fn MixValues.apply(mut m: MixValues, change: MixChange, forward: bool) {
+    match change {
+        .Gain { at,from,to } => m.gain[at] = if forward { to } else { from }
+        .Mute { at,on } => m.muted[at] = on == forward
+    }
+}
+
+fn mix_open() -> Mix { Mix { history: plasma.History.new<MixChange>() } }
+
+// Separate parameters let the closure change the values while the history is in use.
+fn step_mix(mut history: plasma.History<MixChange>, mut values: MixValues, undo: bool) -> bool {
+    if undo { history.undo({ change => values.apply(change,false) }) }
+    else { history.redo({ change => values.apply(change,true) }) }
+}
+
+fn Mix.feedback(m: Mix) -> (plasma.AnnouncementKind,str) { (.Status,m.note.clone()) }
+
+fn Mix.set_gain(mut m: Mix, at: u64, to: f32) {
+    let from = m.values.gain[at]
+    if from == to { return }
+    m.values.gain[at] = to
+    m.history.merge(mix_gain(at),std.perf.now_ns(),.Gain { at,from,to },gain_step(at),{ mut last,move next =>
+        // Keep where the drag began. Ending there leaves no step.
+        let .Gain { at: _,from: start,to: _ } = last else { return true }
+        let .Gain { at: strip,from: _,to: end } = next else { return true }
+        last = .Gain { at: strip,from: start,to: end }
+        start != end
+    })
+}
+
+fn Mix.set_mute(mut m: Mix, at: u64, on: bool) {
+    if m.values.muted[at] == on { return }
+    m.values.muted[at] = on
+    m.history.record(.Mute { at,on },if on { "Mute ${mix_name(at)}" } else { "Unmute ${mix_name(at)}" })
+}
+
+fn Mix.travel(mut m: Mix, request: plasma.HistoryRequest, mut cmds: ui.Cmds<Msg>) {
+    let undo = request.action is .Undo
+    let label = if undo { m.history.undo_label() } else { m.history.redo_label() }
+    if !step_mix(mut m.history,mut m.values,undo) { return }
+    let left = if undo { m.history.undo_count() } else { m.history.redo_count() }
+    let rest = if left == 0 { "None left." } else { "${left} left." }
+    m.note = if undo { "Undid ${label}. ${rest}" } else { "Redid ${label}. ${rest}" }
+    m.history.settle(request,mix_buttons(),mut cmds)
+}
+
+fn Mix.handle(mut m: Mix, move event: MixEvent, mut cmds: ui.Cmds<Msg>) {
+    match move event {
+        .Travel(request) => { m.travel(request,mut cmds); return }
+        .Gain(at,value) => if at < 3 { m.set_gain(at,value) }
+        .Mute(at) => if at < 3 { m.set_mute(at,!m.values.muted[at]) }
+        .Reset => {
+            let clean = MixValues {}
+            m.history.begin("Reset mixer")
+            for i in 0..3u64 { m.set_gain(i,clean.gain[i]); m.set_mute(i,clean.muted[i]) }
+            m.history.end()
+        }
+        .Preset(change) => { let _ = m.preset.apply_change(change) }
+        .Close => ()
+    }
+    m.note = ""
+}
+
+fn mix_example(m: Mix, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let s = p.metrics()
+    plasma.history_shortcuts(mut v,{ request => .Inputs(.Mix(.Travel(request))) })
+    v.row("mix-head",ui.Box { h: .Fixed(s.detail),gap: s.gap,align: .Center }) { mut v =>
+        plasma.typography(mut v,"title","Mixer",.Heading,p)
+        m.history.buttons(mut v,"history",p,{ request => .Inputs(.Mix(.Travel(request))) })
+        plasma.button(mut v,"close","Done",.Quiet,p,.Inputs(.Mix(.Close)))
+    }
+    plasma.rule(mut v,"line",p)
+    v.spacer("m1",.Fill,.Fixed(s.gap))
+    let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text)
+    let readout = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.accent)
+    v.col("strips",ui.Box { gap: s.stack }) { mut v =>
+        for i in 0..3u64 {
+            let name = mix_name(i)
+            let value = m.values.gain[i]
+            let display = "${value.to_i32()} dB"
+            v.row("strip${i}",ui.Box { h: .Fixed(s.detail),gap: s.gap,align: .Center }) { mut v =>
+                v.text_box("name",name,.Fixed(44.0),.Hug,text)
+                v.decorative()
+                plasma.slider(mut v,"gain","${name} gain",value,display,plasma.SliderSpec { min: -60.0,max: 0.0,step: 1.0,length: 130.0 },
+                    p,{ n => .Inputs(.Mix(.Gain(i,n))) })
+                v.text_box("value",display,.Fixed(52.0),.Hug,readout)
+                v.decorative()
+                plasma.toggle(mut v,"mute","Mute",plasma.ToggleSpec { pressed: m.values.muted[i] },p,.Inputs(.Mix(.Mute(i))),"Mute ${name}")
+            }
+        }
+    }
+    v.spacer("m2",.Fill,.Fixed(s.gap))
+    v.row("all",ui.Box { gap: s.gap,align: .Center }) { mut v =>
+        plasma.button(mut v,"reset","Reset mixer",.Normal,p,.Inputs(.Mix(.Reset)))
+        plasma.typography(mut v,"note",if m.note.len > 0 { m.note } else { "Ctrl+Z to undo" },.Caption,p)
+    }
+    v.spacer("m3",.Fill,.Fixed(s.inset))
+    let field = plasma.Field { label: "Preset name",note: .Help("Ctrl+Z here undoes typing only.") }
+    field.render(mut v,"preset",m.preset,p,{ move change => .Inputs(.Mix(.Preset(move change))) })
+}

@@ -421,6 +421,12 @@ elif sys.argv[1:2] and sys.argv[1] in ("--reader-dark", "--reader-light", "--rea
     if mode != "speech":
         counts = struct.Struct("=7Q")
     text_reader.verify(sys.modules[__name__], mode)
+elif sys.argv[1:2] and sys.argv[1] in ("--history-dark", "--history-light", "--history-contrast", "--history-speech", "--history-cost"):
+    import undo_history
+    mode = sys.argv[1].split("-")[-1]
+    if mode == "cost":
+        counts = struct.Struct("=7Q")
+    undo_history.verify(sys.modules[__name__], mode)
 elif sys.argv[1:2] and sys.argv[1] in ("--inputs-dark", "--inputs-light", "--inputs-contrast", "--inputs-speech"):
     import inputs
     mode = sys.argv[1].split("-")[-1]
