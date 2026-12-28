@@ -17,7 +17,7 @@ pub fn draw(mut v: ui.View<Msg>, page: u64, p: plasma.Palette) {
 
 ## API and states
 
-`tabs` takes a key, labels, selected index, palette and message mapper. An empty list draws nothing. The active button has a mark. Keep the selected index valid and call `tab_id(group, i)` to focus the requested button after accepting a change.
+`tabs` takes a key, labels, selected index, palette and message mapper. An empty list draws nothing. An invalid index leaves all buttons unselected. The strip is horizontal and has no disabled-item option. The active button has a mark. Keep the selected index valid and call `tab_id(group, i)` to focus the requested button after accepting a change.
 
 ## Keyboard
 

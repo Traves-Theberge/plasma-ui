@@ -11,7 +11,8 @@ pub enum Msg { Pick(plasma.SelectEvent), Filter(str) }
 
 pub fn draw(mut v: ui.View<Msg>, items: [str], selected: u64,
     open: bool, search: plasma.Search, p: plasma.Palette) {
-    plasma.search_select(mut v, "file", "Open file", items,
+    let words = plasma.Labels { filter: "Filter files" }
+    words.search_select(mut v, "file", "Open file", items,
         selected, open, search, p, { e => .Pick(e) },
         { move query => .Filter(move query) })
 }
@@ -19,14 +20,16 @@ pub fn draw(mut v: ui.View<Msg>, items: [str], selected: u64,
 
 ## API and states
 
-Call `Search.prepare` when the source list changes and `Search.filter` with each new query. Pass `search_select` the key, label, same ordered items, selected source index, open flag, search state, palette and two message builders. Empty inventories disable the trigger. No matches and a closed picker are different states.
+Call `Search.prepare` when the source list changes and `Search.filter` with each new query. Pass `search_select` the key, label, same ordered items, selected source index, open flag, search state, palette and two message builders. The default label is “Filter devices”. This example replaces it. Empty inventories disable the trigger. Long lists show four rows. Use the wheel to move the window, Tab to enter it and Shift+Tab on its first visible option to return to the filter. No matches and a closed picker are different states.
 
 ## Keyboard
 
 | Key | Result |
 | --- | --- |
 | Typing | Filter names without committing a choice. |
-| Up / Down | Request focus on a result. |
+| Up / Down | Request focus on a result. Reveal its source index with `Search.reveal` before focusing it. |
+| Enter in the filter | Pick the first visible result. |
+| Page Up / Page Down on a result | Move by four matches in a long list. |
 | Home / End on a result | Move to the first or last match. |
 | Enter on a result / Escape | Pick the option or request close. |
 

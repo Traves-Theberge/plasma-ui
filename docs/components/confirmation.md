@@ -20,13 +20,13 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
 
 ## API and states
 
-`Confirmation` requires `title`, `detail` and `action`. The optional `button` defaults to a primary `ButtonSpec`. Pass separate cancel and accept messages to `confirmation`. The host owns visibility and handles the result. The helper does not manage pending, failure or retry states.
+`Confirmation` requires `title`, `detail` and `action`. The optional `button` defaults to a primary `ButtonSpec`. Messages must implement `std.Clone`. Pass separate cancel and accept messages to `confirmation`. The host owns visibility and handles the result. The helper does not manage pending, failure or retry states.
 
 ## Keyboard
 
 | Key | Result |
 | --- | --- |
-| Tab / Shift+Tab | Move between the available actions. |
+| Tab / Shift+Tab | Move between actions using SDK traversal. The helper adds no Tab bindings or outside-click handler. |
 | Escape | Cancel. |
 | Enter / Space | Activate the focused action. |
 
