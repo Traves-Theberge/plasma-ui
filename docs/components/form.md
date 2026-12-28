@@ -21,7 +21,7 @@ pub fn draw(mut v: ui.View<Msg>, name: str, saving: bool, p: plasma.Palette) {
 
 ## API and states
 
-`actions` accepts a key, confirm label, `ButtonSpec`, palette, cancel message and confirm message in that order. The spec controls only the confirm button. `Labels.actions` supplies the translated cancel label. Keep draft, saved value, validation and pending state in your handler.
+`actions` accepts a key, confirm label, `ButtonSpec`, palette, cancel message and confirm message in that order. Cancel comes first and sends its own message. The spec controls only the confirm button. `Labels.actions` supplies the translated cancel label. Keep draft, saved value, validation and pending state in your handler.
 
 ## Keyboard
 

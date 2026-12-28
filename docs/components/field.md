@@ -19,7 +19,7 @@ pub fn draw(mut v: ui.View<Msg>, draft: str, error: str, p: plasma.Palette) {
 
 ## API and states
 
-`field` groups a visible name, single-line input and optional note under a stable key. Supply the label, draft, `FieldNote`, palette and a callback that takes ownership of the new text. `.Help` and `.Error` take strings. `.None` removes the note. `Labels.field` lets you translate the error prefix.
+`field` groups a visible name, single-line input and optional note under a stable key. Supply the label, draft, `FieldNote`, palette and a callback that takes ownership of the new text. `.Help` and `.Error` take strings. `.None` or an empty note omits the message. Read-only mode, disabling and a clear button are outside this helper. `Labels.field` lets you translate the error prefix.
 
 ## Keyboard
 
