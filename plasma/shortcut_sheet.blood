@@ -16,7 +16,7 @@ pub struct ShortcutSheet {
 
 /// Include this and focus_close_id(owner) in the dialog's focus order.
 pub fn shortcut_filter_id(owner: ui.Id) -> ui.Id {
-    owner.child("panel").child("filter")
+    owner.child("panel").child("intro").child("filter")
 }
 
 priv fn shortcut_matches(entry: ShortcutEntry, needle: str) -> bool {
