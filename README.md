@@ -4,7 +4,8 @@
 </picture>
 
 Plasma is a GPUI-style framework for native desktop apps in [Blood](https://github.com/anomalyco/blood).
-Build controls around typed messages, with keyboard navigation and an optional Linux screen-reader bridge.
+
+Open a native window without a web view. Typed messages keep your app in control, with focus and keyboard navigation built in.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/density/after-appearance-light.png">
@@ -14,9 +15,6 @@ Build controls around typed messages, with keyboard navigation and an optional L
 ## Your first window
 
 Use the [starter files](docs/getting-started.md#create-the-app) and save this as `demo/demo.blood`.
-
-<table>
-<tr><td valign="top">
 
 ```blood
 namespace demo
@@ -40,30 +38,42 @@ pub fn main() -> u8 {
 }
 ```
 
-</td><td valign="top" width="32%">
-
-![Auto save switch in the Preferences window](docs/screenshots/first-window/preferences.png)
+<img src="docs/screenshots/first-window/preferences.png" width="320" alt="Auto save switch in the Preferences window">
 
 **Try it**<br>
 Tab to Auto save and press Space. The switch sends `.Flip`. Your app changes one Boolean and redraws.
 
 [Build and run](docs/getting-started.md#create-the-app)
 
-</td></tr>
-</table>
-
 ## Explore the gallery
 
-| [Sliders](docs/slider.md) | [Dialog](docs/dialog.md) |
-| --- | --- |
-| [![Three gain sliders with keyboard focus on Voice](docs/screenshots/first-window/gain.png)](docs/slider.md) | [![A shortcuts dialog with Navigation focused](docs/screenshots/first-window/shortcuts.png)](docs/dialog.md) |
-| **[Popover](docs/popover.md)** | **[Checkbox](docs/semantics.md#scene-contracts)** |
-| [![A popover for choosing visible columns](docs/screenshots/first-window/columns.png)](docs/popover.md) | [![A mixed selection with one disabled row](docs/screenshots/first-window/checks.png)](docs/semantics.md#scene-contracts) |
+<table>
+<tr>
+<td width="50%"><a href="docs/slider.md"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/first-window/gain-dark.png">
+  <img src="docs/screenshots/first-window/gain-light.png" alt="Voice, Music and Game gain" width="400">
+</picture><br><strong>Sliders</strong></a></td>
+<td width="50%"><a href="docs/dialog.md"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/first-window/shortcuts-dark.png">
+  <img src="docs/screenshots/first-window/shortcuts-light.png" alt="Keyboard shortcuts dialog" width="400">
+</picture><br><strong>Dialog</strong></a></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/popover.md"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/first-window/columns-dark.png">
+  <img src="docs/screenshots/first-window/columns-light.png" alt="Choose visible columns" width="400">
+</picture><br><strong>Popover</strong></a></td>
+<td width="50%"><a href="docs/semantics.md#scene-contracts"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/first-window/checks-dark.png">
+  <img src="docs/screenshots/first-window/checks-light.png" alt="Mixed, selected and disabled boxes" width="400">
+</picture><br><strong>Checkbox</strong></a></td>
+</tr>
+</table>
 
 | Group | Ready | Partly | Planned |
 | --- | --- | --- | --- |
-| [Navigation](docs/keyboard.md) | Keyboard navigation, Focus Trap | Tabs | Tooltip |
-| [Forms](docs/semantics.md) | Focus management | Button, Switch, Checkbox, Input, Select, Slider | Color Picker |
+| [Navigation](docs/keyboard.md) | Keyboard navigation, Focus management, Focus Trap | Tabs | Tooltip |
+| [Forms](docs/semantics.md) | — | Button, Switch, Checkbox, Input, Select, Slider | Color Picker |
 | [Overlays](docs/stack.md) | Popup, Popover, Dialog, Alert Dialog | — | Toast |
 
 [All capabilities and remaining work](docs/PARITY.md) · [Gallery in light](docs/screenshots/density/after-appearance-light.png) · [Gallery in dark](docs/screenshots/density/after-appearance-dark.png)
