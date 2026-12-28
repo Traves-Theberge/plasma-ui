@@ -4,7 +4,7 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 29 partial · 98 missing
+**Measured on 2026-12-27** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 29 partial · 98 missing
 
 **In progress** · [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) · 0 of 4 checks complete for Tooltip
 
@@ -59,7 +59,6 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
-| 2026-12-28 | Added `tabs_with` and `tab_panel`. Tabs stays PARTIAL. All 169 gallery tests passed on Linux and real Tab presses on an X11 virtual display entered on the selected tab, vertical and right-to-left. Over AT-SPI the optional bridge reported page tab roles, selected, disabled and focused states and positions. Orca was not run. | [Tabs](api.md#tabs) |
 | 2026-12-27 | Alert Dialog closed milestone 2.3. The audit moved from 25 HAVE / 30 PARTIAL / 98 MISSING to 26 / 29 / 98, and from 7 to 8 of 36 complete milestones. Both Blood versions passed the gallery and Orca checks. Tooltip starts 2.4. | [Release probes](alert-dialog.md#release-probes), [compatibility](alert-dialog.md#compatibility) |
 | 2026-12-27 | Rejected Unicode whitespace-only alert labels. All 164 gallery tests passed. Checked cancel-first focus, pending cancellation, failure, Retry and focus return in private windows. Orca and independent AT-SPI checks passed. | [Controller](alert-dialog.md#controller-checks), [private checks](alert-dialog.md#private-gallery), [screenshots](screenshots/README.md#alert-dialog) |
 | 2026-12-27 | Published Plasma UI under the MIT License and updated the guides to match. No capability status changed. | [License](../LICENSE) |

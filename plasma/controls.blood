@@ -245,7 +245,7 @@ pub fn Labels.tabs_with<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label
             v.describe(if off { state | ui.DISABLED } else { state },"${i+1} ${words.of} ${labels.len()}")
             if !off { group_keys(mut v,group,send) }
             tab_marker(mut v)
-            // The selected tab carries a bar, so colour is never the only sign.
+            // The selected tab carries a bar, so color is never the only sign.
             if active {
                 let line = v.style(ui.Style { bg: .Some(ink(p.accent)), radius: p.tokens.corners.mark })
                 if vertical {
