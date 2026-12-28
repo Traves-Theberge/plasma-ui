@@ -18,6 +18,7 @@ pub enum Msg {
     Notify(NotifyEvent),
     ShortcutQuery(plasma.FocusScope,str), PickerCode(u64),
     Tabs(plasma.NavEvent), TabsActivation,
+    Table(plasma.TableEvent),
     Motion, MotionMode(u64), Outro,
     Typography, TextSize(u64), TextWrap,
     Languages, Language(u64), NextLanguage, Mirror,
@@ -54,6 +55,9 @@ pub struct State {
     actions: ActionDemo = ActionDemo {}
     notifications: Notifications = Notifications {}
     surfaces: Surfaces = Surfaces {}
+    cursor: plasma.TableCursor = plasma.TableCursor {}
+    job_sort: plasma.TableSort = plasma.TableSort { column: 0 }
+    job: Option<u64> = .None
     root: plasma.RootView = plasma.RootView.new(ui.key("gallery"))
     ui_scale: f32 = 1.0
     motion: MotionDemo = MotionDemo {}
@@ -158,7 +162,7 @@ priv fn stop(mut s: State) {
 pub fn State.update(mut s: State, move msg: Msg) {
     if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
-        .Tabs(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .Tabs(_) | .Table(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
         .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
