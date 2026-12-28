@@ -11,6 +11,7 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Command palette](docs/api.md#command-palette) that finds an action by any word of its name.
 - [Table and Data Table](docs/api.md#table) with keyboard cells, sorting and a scrolling window of rows.
 - [Calendar, Date Picker, Time Field and inline editing](docs/api.md#calendar).
+- [Input OTP](docs/otp.md) for one-time codes, with paste, slot movement and masking.
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.
 - [Component guides](docs/components/) with examples that are compiled by `./scripts/check-guides`.
 - [Alert Dialog](docs/alert-dialog.md) supports an explicit decision, cancellation during work, failure and retry. Focus enters on Cancel. Empty or whitespace-only labels are rejected.

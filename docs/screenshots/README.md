@@ -512,6 +512,25 @@ The [private sample import checks](../loading.md) capture scanning with motion e
 | Contrast | Compact | 820 × 486 | [Ready](inputs/contrast-wide-compact-ready.png) | [Invalid](inputs/contrast-wide-compact-invalid.png) | [Disabled](inputs/contrast-wide-compact-disabled.png) | [Notes](inputs/contrast-wide-compact-notes.png) |
 | Contrast | Compact | 480 × 470 | [Ready](inputs/contrast-narrow-compact-ready.png) | [Invalid](inputs/contrast-narrow-compact-invalid.png) | [Disabled](inputs/contrast-narrow-compact-disabled.png) | [Notes](inputs/contrast-narrow-compact-notes.png) |
 
+## Sign-in code
+
+[Private Xvfb checks](../otp.md#private-checks) of the segmented code entry.
+
+| Theme | Density | Size | Empty | Partial | Error | Hidden | Done |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Empty](otp/dark-wide-regular-empty.png) | [Partial](otp/dark-wide-regular-partial.png) | [Mismatch](otp/dark-wide-regular-mismatch.png) | [Masked](otp/dark-wide-regular-masked.png) | [Accepted](otp/dark-wide-regular-accepted.png) |
+| Dark | Regular | 480 × 470 | [Empty](otp/dark-narrow-regular-empty.png) | [Partial](otp/dark-narrow-regular-partial.png) | [Mismatch](otp/dark-narrow-regular-mismatch.png) | [Masked](otp/dark-narrow-regular-masked.png) | [Accepted](otp/dark-narrow-regular-accepted.png) |
+| Dark | Compact | 820 × 486 | [Empty](otp/dark-wide-compact-empty.png) | [Partial](otp/dark-wide-compact-partial.png) | [Mismatch](otp/dark-wide-compact-mismatch.png) | [Masked](otp/dark-wide-compact-masked.png) | [Accepted](otp/dark-wide-compact-accepted.png) |
+| Dark | Compact | 480 × 470 | [Empty](otp/dark-narrow-compact-empty.png) | [Partial](otp/dark-narrow-compact-partial.png) | [Mismatch](otp/dark-narrow-compact-mismatch.png) | [Masked](otp/dark-narrow-compact-masked.png) | [Accepted](otp/dark-narrow-compact-accepted.png) |
+| Light | Regular | 820 × 486 | [Empty](otp/light-wide-regular-empty.png) | [Partial](otp/light-wide-regular-partial.png) | [Mismatch](otp/light-wide-regular-mismatch.png) | [Masked](otp/light-wide-regular-masked.png) | [Accepted](otp/light-wide-regular-accepted.png) |
+| Light | Regular | 480 × 470 | [Empty](otp/light-narrow-regular-empty.png) | [Partial](otp/light-narrow-regular-partial.png) | [Mismatch](otp/light-narrow-regular-mismatch.png) | [Masked](otp/light-narrow-regular-masked.png) | [Accepted](otp/light-narrow-regular-accepted.png) |
+| Light | Compact | 820 × 486 | [Empty](otp/light-wide-compact-empty.png) | [Partial](otp/light-wide-compact-partial.png) | [Mismatch](otp/light-wide-compact-mismatch.png) | [Masked](otp/light-wide-compact-masked.png) | [Accepted](otp/light-wide-compact-accepted.png) |
+| Light | Compact | 480 × 470 | [Empty](otp/light-narrow-compact-empty.png) | [Partial](otp/light-narrow-compact-partial.png) | [Mismatch](otp/light-narrow-compact-mismatch.png) | [Masked](otp/light-narrow-compact-masked.png) | [Accepted](otp/light-narrow-compact-accepted.png) |
+| Contrast | Regular | 820 × 486 | [Empty](otp/contrast-wide-regular-empty.png) | [Partial](otp/contrast-wide-regular-partial.png) | [Mismatch](otp/contrast-wide-regular-mismatch.png) | [Masked](otp/contrast-wide-regular-masked.png) | [Accepted](otp/contrast-wide-regular-accepted.png) |
+| Contrast | Regular | 480 × 470 | [Empty](otp/contrast-narrow-regular-empty.png) | [Partial](otp/contrast-narrow-regular-partial.png) | [Mismatch](otp/contrast-narrow-regular-mismatch.png) | [Masked](otp/contrast-narrow-regular-masked.png) | [Accepted](otp/contrast-narrow-regular-accepted.png) |
+| Contrast | Compact | 820 × 486 | [Empty](otp/contrast-wide-compact-empty.png) | [Partial](otp/contrast-wide-compact-partial.png) | [Mismatch](otp/contrast-wide-compact-mismatch.png) | [Masked](otp/contrast-wide-compact-masked.png) | [Accepted](otp/contrast-wide-compact-accepted.png) |
+| Contrast | Compact | 480 × 470 | [Empty](otp/contrast-narrow-compact-empty.png) | [Partial](otp/contrast-narrow-compact-partial.png) | [Mismatch](otp/contrast-narrow-compact-mismatch.png) | [Masked](otp/contrast-narrow-compact-masked.png) | [Accepted](otp/contrast-narrow-compact-accepted.png) |
+
 ## Channel form
 
 [Private Xvfb checks](../number.md#private-checks) of the numeric editor, lower limit, invalid submission and locally saved decimal-comma setting.

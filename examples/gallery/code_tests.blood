@@ -1,0 +1,174 @@
+namespace gallery
+
+fn otp_change(operation: ui.FieldOperation, text: str = "") -> ui.FieldChange {
+    let blank = ui.TextField {}
+    ui.FieldChange { operation,selection: blank.selection,text: text.clone() }
+}
+
+fn typed(mut o: plasma.InputOtp, text: str) -> plasma.OtpResult {
+    o.change(otp_change(.Type,text))
+}
+
+fn pasted(mut o: plasma.InputOtp, text: str) -> plasma.OtpResult {
+    o.change(otp_change(.Paste,text))
+}
+
+test "code length is bounded and entry completes once" {
+    assert plasma.InputOtp.new(plasma.OtpSpec { length: 0 }) is .None
+    assert plasma.InputOtp.new(plasma.OtpSpec { length: 13 }) is .None
+    let .Some(o) = move plasma.InputOtp.new(plasma.OtpSpec { length: 4 }) else { assert false; return }
+    for d in ["0","1","2"] { assert typed(mut o,d) == .Edited }
+    assert typed(mut o,"3") == .Completed && o.code() == "0123"
+    // A repeated last key must not overwrite or complete again.
+    assert typed(mut o,"9") == .Ignored && o.code() == "0123"
+    assert o.action(.Place(1)) == .Ignored && typed(mut o,"8") == .Edited
+    assert o.code() == "0823" && o.slot() == 2
+    let .Some(long) = move plasma.InputOtp.new(plasma.OtpSpec { length: 12 }) else { assert false; return }
+    assert pasted(mut long,"123456789012") == .Completed && long.code() == "123456789012"
+    let .Some(one) = move plasma.InputOtp.new(plasma.OtpSpec { length: 1 }) else { assert false; return }
+    assert typed(mut one,"7") == .Completed && one.action(.Backspace) == .Edited && one.len() == 0
+}
+
+test "paste accepts separators and refuses malformed codes without losing digits" {
+    let .Some(o) = move plasma.InputOtp.new(plasma.OtpSpec {}) else { assert false; return }
+    assert pasted(mut o," 123-456\n") == .Completed && o.code() == "123456"
+    for bad in ["12a456","1234567","１２３456","12.456","•"] {
+        assert pasted(mut o,bad) == .Rejected && o.code() == "123456"
+    }
+    assert pasted(mut o," - ") == .Ignored && o.code() == "123456"
+    // A whole code replaces from any slot.
+    let _ = o.action(.Place(3))
+    assert pasted(mut o,"654 321") == .Completed && o.code() == "654321"
+    // A fragment overwrites from the active slot and must fit.
+    let _ = o.action(.Place(4))
+    assert pasted(mut o,"999") == .Rejected && o.code() == "654321"
+    assert pasted(mut o,"99") == .Edited && o.code() == "654399"
+    o.reset()
+    assert pasted(mut o,"12") == .Edited && typed(mut o,"x") == .Rejected && o.code() == "12"
+    assert pasted(mut o,"3456") == .Completed && o.code() == "123456"
+}
+
+test "deletion closes gaps and keeps one active slot" {
+    let .Some(o) = move plasma.InputOtp.new(plasma.OtpSpec {}) else { assert false; return }
+    assert o.action(.Backspace) == .Ignored && o.action(.Delete) == .Ignored
+    let _ = pasted(mut o,"1234")
+    assert o.slot() == 4 && o.action(.Delete) == .Ignored
+    assert o.action(.Backspace) == .Edited && o.code() == "123" && o.slot() == 3
+    let _ = o.action(.Place(1))
+    assert o.action(.Backspace) == .Edited && o.code() == "13" && o.slot() == 0
+    assert o.action(.Backspace) == .Edited && o.code() == "3" && o.slot() == 0
+    let _ = pasted(mut o,"123456")
+    assert o.slot() == 5 && o.action(.Backspace) == .Edited && o.code() == "12345" && o.slot() == 5
+    let _ = o.action(.First)
+    assert o.action(.Delete) == .Edited && o.code() == "2345" && o.slot() == 0
+    let _ = o.action(.All)
+    assert typed(mut o,"7") == .Edited && o.code() == "7" && o.slot() == 1
+    let _ = o.action(.All)
+    assert o.action(.Backspace) == .Edited && o.len() == 0
+    let _ = pasted(mut o,"123")
+    assert o.action(.Clear) == .Edited && o.len() == 0
+}
+
+test "slot movement stays between the first and the open slot" {
+    let .Some(o) = move plasma.InputOtp.new(plasma.OtpSpec {}) else { assert false; return }
+    let _ = o.action(.Right)
+    let _ = o.action(.Place(5))
+    assert o.slot() == 0
+    let _ = pasted(mut o,"123")
+    let _ = o.action(.Place(5))
+    assert o.slot() == 3
+    let _ = o.action(.Right)
+    assert o.slot() == 3
+    let _ = o.action(.Left)
+    assert o.slot() == 2
+    let _ = o.action(.First)
+    let _ = o.action(.Left)
+    assert o.slot() == 0
+    let _ = pasted(mut o,"123456")
+    let _ = o.action(.Left)
+    assert o.slot() == 4
+    let _ = o.action(.Last)
+    assert o.slot() == 5
+}
+
+test "masking keeps the digits and disabling refuses edits" {
+    let .Some(o) = move plasma.InputOtp.new(plasma.OtpSpec { masked: true }) else { assert false; return }
+    let _ = pasted(mut o,"123456")
+    assert o.masked() && o.code() == "123456"
+    assert o.change(otp_change(.Cut)) == .Ignored && o.code() == "123456"
+    o.mask(false)
+    assert o.code() == "123456" && o.change(otp_change(.Undo)) == .Ignored
+    o.disable(true)
+    assert pasted(mut o,"654321") == .Ignored && o.action(.Clear) == .Ignored && o.code() == "123456"
+    o.reset()
+    assert o.len() == 0
+}
+
+fn open_code(mut w: ui.Scene<Msg>, mut s: State) {
+    action_step(mut w,s)
+    w.input_with(mut s,.Activate { id: code_link() },draw,on)
+    action_step(mut w,s)
+}
+
+fn field_mark(w: ui.Scene<Msg>) -> u32 {
+    let .Some(index) = w.slab.v.decl.find(code_id()) else { return 999 }
+    for mark in w.slab.v.decl.marks.view_of() {
+        if mark.node == index && mark.extra == plasma.MARK_FIELD_STATE { return mark.aux2 }
+    }
+    999
+}
+
+test "sign-in code reports errors, recovers and returns focus" {
+    let s = State { page: 5 }
+    s.inputs.open()
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    open_code(mut w,mut s)
+    assert w.focused() == code_id() && w.a11y.speak(code_id()) == "Six-digit code, text field"
+    assert field_mark(w) == 1
+    ui.dispatch_with(mut w,mut s,.Inputs(.Code(.Edit(otp_change(.Paste,"111 111")))),draw,on)
+    action_step(mut w,s)
+    assert s.inputs.codes[0].state == .Mismatch && s.inputs.codes[0].input.code() == "111111"
+    assert w.focused() == code_id() && field_mark(w) == 3
+    assert w.a11y.speak(code_id()) == "Six-digit code, text field, 111111"
+    // The next code replaces the refused one.
+    w.input_with(mut s,.Commit { text: "2" },draw,on)
+    action_step(mut w,s)
+    assert s.inputs.codes[0].input.code() == "2" && s.inputs.codes[0].state == .Editing
+    ui.dispatch_with(mut w,mut s,.Inputs(.Code(.Hide)),draw,on)
+    action_step(mut w,s)
+    assert field_mark(w) == 9 && w.a11y.speak(code_id()) == "Six-digit code, text field, *"
+    for d in ["4","6","8","1","0"] {
+        w.input_with(mut s,.Commit { text: d.clone() },draw,on)
+        action_step(mut w,s)
+    }
+    assert s.inputs.codes[0].state == .Accepted && w.focused() == code_restart()
+    assert w.control(code_id()) is .None
+    w.input_with(mut s,.Activate { id: code_restart() },draw,on)
+    action_step(mut w,s)
+    assert w.focused() == code_id() && s.inputs.codes[0].input.len() == 0
+    w.input_with(mut s,.Activate { id: body_id(5).child("code-head").child("close") },draw,on)
+    action_step(mut w,s)
+    assert w.focused() == code_link() && s.inputs.codes.len() == 0
+}
+
+test "code routing picks slots by pointer and blocks masked copying" {
+    let s = State { page: 5 }
+    s.inputs.open()
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    open_code(mut w,mut s)
+    let _ = pasted(mut s.inputs.codes[0].input,"12345")
+    action_step(mut w,s)
+    let .Some(r) = w.rect_of(code_id()) else { assert false; return }
+    let y = r.y+r.h*0.5
+    let o = s.inputs.codes[0].input.route(w,code_id(),.Down { x: r.x+2.0,y })
+    assert o is .Some(.Place(0))
+    assert s.inputs.codes[0].input.route(w,code_id(),.Down { x: r.x+r.w-2.0,y }) is .Some(.Place(5))
+    assert s.inputs.codes[0].input.route(w,code_id(),.Down { x: r.x-4.0,y }) is .None
+    assert s.inputs.codes[0].input.route(w,code_id(),.Key { key: .Left }) is .Some(.Left)
+    assert s.inputs.codes[0].input.route(w,code_id(),.Key { key: .Tab }) is .None
+    assert s.inputs.codes[0].input.route(w,code_id(),.Key { key: .Escape }) is .None
+    let copy = ui.Input.Key { key: .Char(99u32),mods: ui.Mods { cmd: true } }
+    assert s.inputs.codes[0].input.route(w,code_id(),copy) is .None
+    s.inputs.codes[0].input.mask(true)
+    assert s.inputs.codes[0].input.route(w,code_id(),copy) is .Some(.Block)
+}

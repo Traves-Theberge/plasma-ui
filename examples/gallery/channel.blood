@@ -20,7 +20,7 @@ fn gain_spec(comma: bool) -> plasma.NumberSpec {
 
 fn gain_id() -> ui.Id { plasma.input_editor_id(body_id(5).child("gain")) }
 fn channel_name() -> ui.Id { body_id(5).child("channel").child("input") }
-fn channel_link() -> ui.Id { body_id(5).child("channel-form") }
+fn channel_link() -> ui.Id { body_id(5).child("openers").child("channel-form") }
 
 fn Channel.error(c: Channel) -> str {
     match c.gain.draft() {

@@ -3,6 +3,7 @@
 #include <X11/extensions/XTest.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 int main(int argc, char **argv) {
     if (!getenv("PLASMA_PRIVATE_XVFB") || (argc < 2 || argc > 6)) return 1;
     Display *d = XOpenDisplay(NULL);
@@ -41,6 +42,33 @@ int main(int argc, char **argv) {
         if (w <= 0 || w > DisplayWidth(d,DefaultScreen(d)) ||
             h <= 0 || h > DisplayHeight(d,DefaultScreen(d))) return 6;
         XResizeWindow(d,win,(unsigned)w,(unsigned)h);
+    } else if (argc == 4 && !strcmp(argv[2],"paste")) {
+        // Own CLIPBOARD for one real Ctrl+V, then release it.
+        Atom clip = XInternAtom(d,"CLIPBOARD",False), utf8 = XInternAtom(d,"UTF8_STRING",False);
+        Window owner = XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
+        KeyCode mod = XKeysymToKeycode(d,XStringToKeysym("Control_L")), v = XKeysymToKeycode(d,XStringToKeysym("v"));
+        XSetSelectionOwner(d,clip,owner,CurrentTime);
+        XSetInputFocus(d,win,RevertToParent,CurrentTime);
+        XTestFakeKeyEvent(d,mod,True,10);
+        XTestFakeKeyEvent(d,v,True,10);
+        XTestFakeKeyEvent(d,v,False,10);
+        XTestFakeKeyEvent(d,mod,False,10);
+        XSync(d,False);
+        XEvent ask;
+        int tries = 3000;
+        while (!XCheckTypedWindowEvent(d,owner,SelectionRequest,&ask) && --tries) usleep(1000);
+        if (!tries) return 8;
+        XSelectionRequestEvent *r = &ask.xselectionrequest;
+        if (r->target != utf8 || r->property == None) return 9;
+        XChangeProperty(d,r->requestor,r->property,utf8,8,PropModeReplace,(unsigned char *)argv[3],(int)strlen(argv[3]));
+        XEvent reply = {.xselection = {.type=SelectionNotify,.requestor=r->requestor,.selection=clip,
+            .target=utf8,.property=r->property,.time=r->time}};
+        XSendEvent(d,r->requestor,False,NoEventMask,&reply);
+        XSync(d,False);
+        XDestroyWindow(d,owner);
+    } else if (argc == 3 && !strcmp(argv[2],"unowned")) {
+        // Copying must not have claimed the clipboard.
+        if (XGetSelectionOwner(d,XInternAtom(d,"CLIPBOARD",False)) != None) return 7;
     } else if (argc >= 4) {
         // x y [button] for a click or wheel notch, x y endX endY for a drag.
         int button = argc == 5 ? atoi(argv[4]) : 1;

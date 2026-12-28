@@ -1,12 +1,12 @@
 namespace plasma
 
 /// Private adapter hint. The note ID uses two words, leaving a bitset
-/// for required, invalid and multiline. The target remains a Blood editor.
+/// for required, invalid, multiline and masked. The target remains a Blood editor.
 pub const MARK_FIELD_STATE: u8 = 244u8
 
-priv fn editor_state<Msg>(mut v: ui.View<Msg>, note: ui.Id, required: bool, invalid: bool, multiline: bool) {
+priv fn editor_state<Msg>(mut v: ui.View<Msg>, note: ui.Id, required: bool, invalid: bool, multiline: bool, masked: bool = false) {
     let flags = (if required { 1u32 } else { 0u32 }) | (if invalid { 2u32 } else { 0u32 }) |
-        (if multiline { 4u32 } else { 0u32 })
+        (if multiline { 4u32 } else { 0u32 }) | (if masked { 8u32 } else { 0u32 })
     if flags == 0 && note.is_none() { return }
     ui.engine.insert_mark_sorted(mut v.decl,ui.engine.Mark {
         node: (v.decl.len()-1).to_u32(),extra: MARK_FIELD_STATE,flags: 0u8,value_at: 0u32,value_len: 0u32,

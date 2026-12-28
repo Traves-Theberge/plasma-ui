@@ -1,12 +1,13 @@
 namespace gallery
 
 pub enum InputsEvent {
-    Show, Back, OpenChannel, Channel(ChannelEvent), Focus(ui.Id), Name(ui.FieldChange), File(ui.FieldChange),
+    Show, Back, OpenChannel, Channel(ChannelEvent), OpenCode, Code(CodeEvent), Focus(ui.Id), Name(ui.FieldChange), File(ui.FieldChange),
     ReadOnly, Disable, Clear, Grow, Shrink
 }
 
 pub struct InputsDemo {
     channels: Vec<Channel> = Vec.new<Channel>()
+    codes: Vec<Code> = Vec.new<Code>()
     active: bool = false
     disabled: bool = false
     name: ui.TextField = ui.TextField { value: "Studio" }
@@ -31,6 +32,7 @@ fn InputsDemo.open(mut d: InputsDemo) {
 
 fn InputsDemo.feedback(d: InputsDemo) -> (plasma.AnnouncementKind,str) {
     if d.channels.len() > 0 { return d.channels[0].feedback() }
+    if d.codes.len() > 0 { return d.codes[0].feedback() }
     if !d.disabled && d.name.value.trim_view().len() == 0 { return (.Validation,"Enter a track name.") }
     (.Status,"")
 }
@@ -42,7 +44,17 @@ fn InputsDemo.handle(mut d: InputsDemo, move event: InputsEvent, mut cmds: ui.Cm
     }
     match move event {
         .Show => ()
-        .OpenChannel => if d.channels.len() == 0 {
+        .OpenCode => if d.codes.len() == 0 && d.channels.len() == 0 {
+            if move plasma.InputOtp.new(plasma.OtpSpec { group: 3,required: true,description: code_note() }) is .Some(input) {
+                d.codes.push(Code { input: move input })
+                cmds.focus(code_id())
+            }
+        }
+        .Code(code_event) => if d.codes.len() == 1 {
+            if code_event is .Close { d.codes.clear(); cmds.focus(code_link()) }
+            else { d.codes[0].handle(move code_event,mut cmds) }
+        }
+        .OpenChannel => if d.channels.len() == 0 && d.codes.len() == 0 {
             if move plasma.NumberInput.new(gain_spec(false),-15) is .Some(gain) {
                 d.channels.push(Channel { gain: move gain })
                 cmds.focus(channel_name())
@@ -54,6 +66,7 @@ fn InputsDemo.handle(mut d: InputsDemo, move event: InputsEvent, mut cmds: ui.Cm
         }
         .Back => { d = InputsDemo {}; cmds.focus(inputs_link()) }
         .Focus(id) => if (d.channels.len() == 1 && (id == channel_name() || id == gain_id())) ||
+            (d.codes.len() == 1 && id == code_id()) ||
             (!d.disabled && (id == name_id() || id == file_id())) ||
             (d.notes.len() > 0 && id == notes_id()) { cmds.focus(id) }
         .Name(change) => if !d.disabled && !d.name.read_only { let _ = d.name.apply_change(change) }
@@ -87,7 +100,19 @@ pub fn filter_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window, 
         match s.inputs.gesture.route(scene,input,{ id => Msg.Inputs(.Focus(id)) }) {
             .Send(msg) => { ui.dispatch_with(mut scene,mut s,move msg,draw,on); return true }
             .Take => return true
-            .Pass => return false
+            .Pass => ()
+        }
+        if s.inputs.codes.len() == 1 && s.inputs.codes[0].input.route(scene,code_id(),input) is .Some(action) {
+            ui.dispatch_with(mut scene,mut s,.Inputs(.Code(.Act(action))),draw,on)
+            return true
+        }
+        return false
+    }
+    if s.inputs.codes.len() == 1 && ev.kind == ui.engine.EV_KEY {
+        let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
+        if s.inputs.codes[0].input.route(scene,code_id(),input) is .Some(action) {
+            ui.dispatch_with(mut scene,mut s,.Inputs(.Code(.Act(action))),draw,on)
+            return true
         }
     }
     if s.inputs.channels.len() == 1 && scene.focused() == gain_id() && ev.kind == ui.engine.EV_KEY {
@@ -107,6 +132,7 @@ pub fn filter_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window, 
 
 fn inputs_example(d: InputsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
     if d.channels.len() == 1 { channel_example(d.channels[0],mut v,p); return }
+    if d.codes.len() == 1 { code_example(d.codes[0],mut v,p); return }
     let m = p.metrics()
     v.row("access",ui.Box { h: .Fixed(m.detail),gap: m.gap,align: .Center }) { mut v =>
         plasma.typography(mut v,"heading","File settings",.Heading,p)
@@ -134,5 +160,8 @@ fn inputs_example(d: InputsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
         plasma.textarea(mut v,"notes","Session notes",d.notes[0],plasma.TextareaRows { rows: d.rows,max_rows: 4,auto_grow: true },p)
     }
     v.spacer("form-gap",.Fill,.Fixed(m.inset))
-    plasma.button(mut v,"channel-form","Channel form",.Normal,p,.Inputs(.OpenChannel))
+    v.row("openers",ui.Box { gap: m.gap,align: .Center }) { mut v =>
+        plasma.button(mut v,"channel-form","Channel form",.Normal,p,.Inputs(.OpenChannel))
+        plasma.button(mut v,"code-form","Sign-in code",.Normal,p,.Inputs(.OpenCode))
+    }
 }

@@ -169,7 +169,7 @@ static GType node_type(AtkRole role) {
     if (role == ATK_ROLE_SPIN_BUTTON) return plasma_spin_get_type();
     if (role == ATK_ROLE_SLIDER) return plasma_slider_get_type();
     if (role == ATK_ROLE_FRAME) return plasma_frame_get_type();
-    return role == ATK_ROLE_ENTRY ? plasma_entry_get_type() :
+    return role == ATK_ROLE_ENTRY || role == ATK_ROLE_PASSWORD_TEXT ? plasma_entry_get_type() :
            pressable(role) ? plasma_action_get_type() : plasma_node_get_type();
 }
 
@@ -254,6 +254,11 @@ static AtkRole role(uint8_t kind) {
         case UI_A11Y_ROLE_DIALOG: return ATK_ROLE_DIALOG;
         default: return ATK_ROLE_PANEL;
     }
+}
+
+// Masked fields keep the entry type, so a visibility change is made in place.
+static AtkRole node_role(const UiA11yNode *n) {
+    return n->role == PLASMA_FIELD_STATE && (n->pad & 8u) ? ATK_ROLE_PASSWORD_TEXT : role(n->role);
 }
 
 static char *slice(const uint8_t *text, uint64_t len, uint32_t at, uint32_t size) {
@@ -359,14 +364,14 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
         PlasmaNode *node = g_hash_table_lookup(a->nodes, &n->id);
         guint slot = G_MAXUINT;
         // Unknown progress exposes no Value interface or fabricated range.
-        GType type = n->role == PLASMA_PROGRESS_ROLE ? plasma_slider_get_type() : node_type(role(n->role));
+        GType type = n->role == PLASMA_PROGRESS_ROLE ? plasma_slider_get_type() : node_type(node_role(n));
         if (node && G_OBJECT_TYPE(node) != type) {
             g_ptr_array_find(a->order, node, &slot);
             retire_node(a, node);
             node = NULL;
         }
         if (!node) {
-            node = create_typed_node(type, role(n->role), "");
+            node = create_typed_node(type, node_role(n), "");
             node->id = n->id;
             g_hash_table_insert(a->nodes, &node->id, node);
             if (slot != G_MAXUINT) g_ptr_array_insert(a->order, slot, node);
@@ -383,7 +388,10 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
         node->x = n->x; node->y = n->y; node->w = n->w; node->h = n->h;
         node->host = a->host;
         AtkObject *obj = ATK_OBJECT(node);
-        if (atk_object_get_role(obj) != role(n->role)) atk_object_set_role(obj, role(n->role));
+        const AtkRole before = atk_object_get_role(obj), after = node_role(n);
+        // A removal signal would repeat the readable value that is being hidden.
+        const bool hiding = before != after && after == ATK_ROLE_PASSWORD_TEXT;
+        if (before != after) atk_object_set_role(obj, after);
         char *label = slice(text, len, n->label_at, n->label_len);
         char *value = slice(text, len, n->value_at, n->value_len);
         if (g_strcmp0(node->name, label)) {
@@ -395,7 +403,7 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
         bool mixed = n->role == UI_A11Y_ROLE_SWITCH &&
             !(n->flags & UI_A11Y_FLAG_CHECKED) && !g_strcmp0(value, "mixed");
         if (ATK_IS_TEXT(node)) {
-            entry_update((PlasmaEntry *)node, value, atk_object_get_parent(obj) != NULL);
+            entry_update((PlasmaEntry *)node, value, atk_object_get_parent(obj) != NULL && !hiding);
             if (n->role == PLASMA_NUMBER) spin_update((PlasmaSpin *)node, n);
             value = NULL;
         } else if (ATK_IS_VALUE(node)) {

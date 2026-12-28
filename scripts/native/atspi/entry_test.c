@@ -153,6 +153,38 @@ static void spin_checks(Tree *a) {
     puts("ATK spin button range, step, draft, invalid state and retirement passed");
 }
 
+static void no_signal(AtkText *text, gint at, gint length, const gchar *value, void *data) {
+    (void)text; (void)at; (void)length; (void)value; (void)data;
+    abort();
+}
+
+static void masked_checks(Tree *a) {
+    const uint8_t open[] = "Code246810", hidden[] = "Code******";
+    UiA11yNode n = {.id=15, .role=PLASMA_FIELD_STATE, .label_len=4, .value_at=4, .value_len=6};
+    assert(update_tree(a, &n, 1, NULL, 0, open, sizeof(open)-1, n.id, true));
+    PlasmaNode *s = g_object_ref(g_hash_table_lookup(a->nodes, &n.id));
+    assert(atk_object_get_role(ATK_OBJECT(s)) == ATK_ROLE_ENTRY);
+    // Hiding must not send the readable digits in a removal signal.
+    gulong removed = g_signal_connect(s, "text-remove", G_CALLBACK(no_signal), NULL);
+    gulong inserted = g_signal_connect(s, "text-insert", G_CALLBACK(no_signal), NULL);
+    n.pad = 8;
+    assert(update_tree(a, &n, 1, NULL, 0, hidden, sizeof(hidden)-1, n.id, true));
+    assert(g_hash_table_lookup(a->nodes, &n.id) == s);
+    assert(atk_object_get_role(ATK_OBJECT(s)) == ATK_ROLE_PASSWORD_TEXT && ATK_IS_TEXT(s));
+    assert(atk_state_set_contains_state(s->states, ATK_STATE_FOCUSED));
+    gchar *value = atk_text_get_text(ATK_TEXT(s), 0, -1);
+    assert(!g_strcmp0(value, "******"));
+    g_free(value);
+    g_signal_handler_disconnect(s, removed);
+    g_signal_handler_disconnect(s, inserted);
+    n.pad = 0;
+    assert(update_tree(a, &n, 1, NULL, 0, open, sizeof(open)-1, n.id, true));
+    assert(atk_object_get_role(ATK_OBJECT(s)) == ATK_ROLE_ENTRY);
+    assert(update_tree(a, NULL, 0, &n.id, 1, NULL, 0, 0, true));
+    g_object_unref(s);
+    puts("ATK masked entry role, visibility change and quiet hiding passed");
+}
+
 int main(void) {
     Tree app = {
         .frame = create_node(ATK_ROLE_FRAME, "Test"),
@@ -220,6 +252,7 @@ int main(void) {
     hierarchy(&app);
     slider_checks(&app);
     spin_checks(&app);
+    masked_checks(&app);
     g_ptr_array_unref(app.order);
     g_hash_table_unref(app.nodes);
     g_object_unref(app.frame);
