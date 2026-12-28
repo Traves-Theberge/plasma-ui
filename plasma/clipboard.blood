@@ -1,0 +1,65 @@
+namespace plasma
+
+/// What a copy, cut or paste did. Nothing: no text was selected.
+/// NoText: the clipboard is empty, unreadable or holds something else.
+/// Refused: it did not take the text, and Cut left the text in place.
+@derive(Copy, Eq)
+pub enum ClipboardResult { Nothing, Copied, Cut, Pasted, NoText, Refused }
+
+/// Blood drops the result of a copy, cut or paste in a single-line field.
+/// Begin with each key before ordinary routing and ask for result afterwards.
+@derive(Copy)
+pub struct ClipboardWatch { priv key: ui.EditKey = .Pass }
+
+/// A watch with nothing to report.
+pub fn ClipboardWatch.new() -> ClipboardWatch { ClipboardWatch {} }
+
+pub fn ClipboardWatch.begin<Msg>(mut scene: ui.Scene<Msg>, input: ui.Input) -> ClipboardWatch {
+    let .Key { key,mods } = input else { return ClipboardWatch {} }
+    let edit = ui.edit_key(key,mods)
+    if !(edit is .Copy | .Cut | .Paste) || ui.bound_key_slot(scene,key,mods) is .Some(_) { return ClipboardWatch {} }
+    let .Some(field) = ui.engine.focused_single_field(scene) else { return ClipboardWatch {} }
+    if edit is .Copy | .Cut {
+        let chosen = if scene.eph.selection is .Some(s) { s.field == field.id && s.anchor != s.head } else { false }
+        if !chosen { return ClipboardWatch {} }
+        // Blood fills this again only when the clipboard takes the text.
+        scene.clipboard = ""
+    }
+    ClipboardWatch { key: edit }
+}
+
+/// None when the key was not a clipboard shortcut or had nothing to act on.
+pub fn ClipboardWatch.result<Msg>(watch: ClipboardWatch, scene: ui.Scene<Msg>) -> Option<ClipboardResult> {
+    let empty = scene.clipboard.len == 0
+    match watch.key {
+        .Copy => .Some(if empty { .Refused } else { .Copied })
+        .Cut => .Some(if empty { .Refused } else { .Cut })
+        .Paste => .Some(if empty { .NoText } else { .Pasted })
+        _ => .None
+    }
+}
+
+// Pasted text for a multi-line editor: one kind of line break, no control
+// characters except Tab.
+fn pasted_lines(text: str) -> str {
+    let out = ""
+    std.text.reserve(mut out,text.len)
+    let at = 0u64
+    let from = 0u64
+    while at < text.len {
+        let b = text.byte(at)
+        // Copy ordinary runs whole. Only these bytes can start a change.
+        if (b >= 32u8 && b != 127u8 && b != 0xC2u8 && b != 0xE2u8) || b == 9u8 || b == 10u8 { at += 1; continue }
+        let c = std.text.decode_char(text,at)
+        let crlf = c.c == '\r' && at+1 < text.len && text.byte(at+1) == 10u8
+        let line = c.c == '\r' || c.c == 0x85 || c.c == 0x2028 || c.c == 0x2029
+        if line || c.c < 32 || (c.c >= 127 && c.c < 160) {
+            out.push(text[from..at])
+            if line && !crlf { out.push("\n") }
+            from = at+c.len
+        }
+        at += c.len
+    }
+    out.push(text[from..text.len])
+    out
+}

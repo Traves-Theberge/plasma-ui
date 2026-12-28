@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Copy and paste between real gallery windows, in private KWin sessions with
+# their own clipboard. Never touches the desktop's. Needs wl-clipboard, plus
+# what ./check needs. Run under the shared Blood lock after
+# scripts/native/build plain. Captures go to docs/screenshots/clipboard.
+# Use --cost alone to time idle and large pastes.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+out=$PWD/docs/screenshots/clipboard
+mkdir -p "$out"
+driver=$PWD/scripts/native/ime/clipboard.py
+if [[ ${1:-} == --cost ]]; then
+    # One at a time, so the timings do not compete.
+    for theme in dark light contrast; do scripts/native/ime/session python3 "$driver" cost "$out" "$theme"; done
+    exit
+fi
+# Six sessions with nothing shared.
+jobs=()
+for theme in dark light contrast; do
+    PLASMA_IME_SIZE=820,486 scripts/native/ime/session python3 "$driver" wide "$out" "$theme" & jobs+=($!)
+    PLASMA_IME_SIZE=480,470 scripts/native/ime/session python3 "$driver" narrow "$out" "$theme" & jobs+=($!)
+done
+status=0
+for job in "${jobs[@]}"; do wait "$job" || status=1; done
+exit "$status"

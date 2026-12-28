@@ -1,0 +1,141 @@
+namespace gallery.tests
+
+fn clip_key(ch: u32) -> ui.Input { .Key { key: .Char { ch },mods: ui.Mods { cmd: true } } }
+
+priv const COPY: u32 = 99
+priv const CUT: u32 = 120
+priv const PASTE: u32 = 118
+
+test "a multi-line field copies, cuts and pastes as single edits" {
+    let .Some((s,w,sh)) = move ime_open("One\nTwo") else { assert false; return }
+    let id = ime_notes()
+    let held = ""
+    // Nothing selected leaves the clipboard alone.
+    assert s.notes.clipboard(mut w,id,clip_key(COPY),{ => .None },{ t => held = t.clone(); true }) == .Some(.Nothing)
+    assert s.notes.clipboard(mut w,id,clip_key(CUT),{ => .None },{ t => held = t.clone(); true }) == .Some(.Nothing)
+    assert held == "" && s.notes.value() == "One\nTwo"
+    assert s.notes.input(mut w,id,clip_key(97))
+    assert s.notes.selected() == "One\nTwo"
+    assert s.notes.clipboard(mut w,id,clip_key(COPY),{ => .None },{ t => held = t.clone(); true }) == .Some(.Copied)
+    assert held == "One\nTwo" && s.notes.selected() == held
+    held = ""
+    assert s.notes.clipboard(mut w,id,clip_key(CUT),{ => .None },{ t => held = t.clone(); true }) == .Some(.Cut)
+    ime_step(mut s,mut w,mut sh)
+    assert held == "One\nTwo" && s.notes.value() == "" && editor_bytes(w,id,"")
+    for _ in 0u64..2 {
+        assert s.notes.clipboard(mut w,id,clip_key(PASTE),{ => .Some(held.clone()) },{ _t => false }) == .Some(.Pasted)
+    }
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.value() == "One\nTwoOne\nTwo" && editor_bytes(w,id,s.notes.value())
+    // The caret follows the pasted text.
+    assert s.notes.input(mut w,id,.Commit { text: "!" })
+    assert s.notes.value() == "One\nTwoOne\nTwo!"
+    // Other keys stay with input.
+    assert s.notes.clipboard(mut w,id,.Key { key: .Left },{ => .None },{ _t => true }) is .None
+}
+
+test "a refused clipboard changes nothing" {
+    let .Some((s,w,sh)) = move ime_open("Keep me") else { assert false; return }
+    let id = ime_notes()
+    assert s.notes.input(mut w,id,clip_key(97))
+    for key in [COPY,CUT] {
+        assert s.notes.clipboard(mut w,id,clip_key(key),{ => .None },{ _t => false }) == .Some(.Refused)
+        assert s.notes.value() == "Keep me" && s.notes.selected() == "Keep me"
+    }
+    // Empty, unreadable and control-only text all leave the selection.
+    for held in ["-","","\u{1}\u{7f}\u{9f}"] {
+        assert s.notes.clipboard(mut w,id,clip_key(PASTE),{ => if held == "-" { .None } else { .Some(held.clone()) } },{ _t => false }) == .Some(.NoText)
+        assert s.notes.value() == "Keep me" && s.notes.selected() == "Keep me"
+    }
+    // A composition keeps its own keys, and nothing is read.
+    assert s.notes.input(mut w,id,.Preedit { text: "に",cursor_start: 3,cursor_end: 3 })
+    assert s.notes.selected() == ""
+    assert s.notes.clipboard(mut w,id,clip_key(PASTE),{ => .Some("x") },{ _t => true }) is .None
+    assert s.notes.input(mut w,id,.Key { key: .Escape })
+    ime_step(mut s,mut w,mut sh)
+    // Without focus the key belongs to another field.
+    w.input_with(mut s,.Focus(ui.key("form").child("title")),draw_ime,ime_on)
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.clipboard(mut w,id,clip_key(PASTE),{ => .Some("x") },{ _t => true }) is .None
+    assert s.notes.value() == "Keep me"
+}
+
+test "pasted notes keep lines and drop control characters" {
+    let .Some((s,w,sh)) = move ime_open("") else { assert false; return }
+    let id = ime_notes()
+    let raw = "a\r\nb\rc\u{85}d\u{2028}e\u{2029}f\tg\u{0}\u{1b}[1mh\u{7f}\u{9b}é日🎚️\u{fffd}\r\n"
+    assert s.notes.clipboard(mut w,id,clip_key(PASTE),{ => .Some(raw.clone()) },{ _t => false }) == .Some(.Pasted)
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.value() == "a\nb\nc\nd\ne\nf\tg[1mhé日🎚️\u{fffd}\n"
+    assert editor_bytes(w,id,s.notes.value())
+}
+
+test "a large paste arrives whole and copies back" {
+    let .Some((s,w,sh)) = move ime_open("") else { assert false; return }
+    let id = ime_notes()
+    let big = ""
+    for _ in 0u64..35000 { big.push("a line of ordinary notes text\n") }
+    assert s.notes.clipboard(mut w,id,clip_key(PASTE),{ => .Some(big.clone()) },{ _t => false }) == .Some(.Pasted)
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.value().len == 1050000 && s.notes.value() == big
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    assert w.slab.shown.ime_cursor.y >= r.y && w.slab.shown.ime_cursor.y < r.y+r.h
+    assert s.notes.input(mut w,id,clip_key(97))
+    let size = 0u64
+    assert s.notes.clipboard(mut w,id,clip_key(CUT),{ => .None },{ t => size = t.len; true }) == .Some(.Cut)
+    assert size == big.len && s.notes.value() == ""
+}
+
+// Blood's own field with its in-scene clipboard, or with a host that refused.
+priv fn title_key(mut s: TitleFixture, mut w: ui.Scene<TitleMsg>, ch: u32, refuse: bool) -> Option<plasma.ClipboardResult> {
+    let watch = plasma.ClipboardWatch.begin(mut w,clip_key(ch))
+    if refuse {
+        w.host_clip = .Rejected
+        if ch == PASTE { w.clipboard = "" }
+    }
+    w.input_with(mut s,clip_key(ch),draw_title,on_title)
+    watch.result(w)
+}
+
+test "a single-line field reports what its clipboard did" {
+    let s = TitleFixture {}
+    let w = ui.Scene.new<TitleMsg>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_title)
+    // No field has focus yet.
+    assert title_key(mut s,mut w,PASTE,false) is .None
+    w.input_with(mut s,.Key { key: .Tab },draw_title,on_title)
+    w.input_with(mut s,.Key { key: .End },draw_title,on_title)
+    assert title_key(mut s,mut w,COPY,false) is .None
+    let _ = title_key(mut s,mut w,97,false)
+    assert title_key(mut s,mut w,CUT,true) == .Some(.Refused)
+    assert s.title.value == "Studio"
+    assert title_key(mut s,mut w,COPY,false) == .Some(.Copied)
+    assert title_key(mut s,mut w,PASTE,true) == .Some(.NoText)
+    assert s.title.value == "Studio"
+    assert title_key(mut s,mut w,CUT,false) == .Some(.Cut)
+    assert s.title.value == "" && w.clipboard == "Studio"
+    w.clipboard = "Mix\r\nTwo\tB\u{1}"
+    assert title_key(mut s,mut w,PASTE,false) == .Some(.Pasted)
+    assert s.title.value == "Mix Two B"
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_title)
+    // One Undo takes the whole paste back.
+    let _ = title_key(mut s,mut w,122,false)
+    assert s.title.value == ""
+}
+
+priv fn pasted(text: str) -> ui.FieldChange {
+    ui.FieldChange { operation: .Paste,selection: ui.FieldSelection {},text: text.clone() }
+}
+
+test "a pasted amount drops the break around it and never joins two" {
+    let .Some(gain) = move plasma.NumberInput.new(plasma.NumberSpec { minimum: -600,maximum: 120,places: 1 },0) else { assert false; return }
+    gain.set_draft("")
+    gain.change(pasted(" -12.5 "))
+    assert gain.text() == "-12.5" && gain.draft() is .Valid(a) && a == -125
+    gain.set_draft("")
+    gain.change(pasted("   "))
+    assert gain.text() == ""
+    gain.change(pasted("12 34"))
+    assert gain.text() == "12 34" && gain.draft() is .Invalid
+}

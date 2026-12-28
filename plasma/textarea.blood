@@ -154,11 +154,8 @@ priv fn textarea_insert(input: ui.Input) -> Option<str> {
     }
 }
 
-/// Call before ordinary input routing after modal filtering. Consume true,
-/// including boundary deletes. Scene.edit_document schedules the redraw.
-/// Each event uses the live pane revision so a poll batch can contain several
-/// keystrokes. Pointer selection needs host support.
-pub fn Textarea.input<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, input: ui.Input) -> bool {
+// Whether this editor has focus, is on top and may change.
+priv fn Textarea.accepts<Msg>(state: Textarea, scene: ui.Scene<Msg>, field: ui.Id) -> bool {
     if scene.focused() != field || scene.field_route(field) is .None { return false }
     for hidden in scene.routing.displayed.occluded { if hidden == field { return false } }
     let linked = for link in scene.routing.displayed.editors {
@@ -168,7 +165,15 @@ pub fn Textarea.input<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field:
     } else { false }
     if !linked { return false }
     let .Some(right) = state.document.lifetimes.right(state.pane.key) else { return false }
-    if !right.enabled { return false }
+    right.enabled
+}
+
+/// Call before ordinary input routing after modal filtering. Consume true,
+/// including boundary deletes. Scene.edit_document schedules the redraw.
+/// Each event uses the live pane revision so a poll batch can contain several
+/// keystrokes. Pointer selection needs host support.
+pub fn Textarea.input<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, input: ui.Input) -> bool {
+    if !state.accepts(scene,field) { return false }
     let .Some(session) = state.document.session(state.pane) else { return false }
     if input is .Preedit { text,cursor_start,cursor_end } {
         return state.preedit(mut scene,field,text,cursor_start.to_u64(),cursor_end.to_u64())
@@ -205,13 +210,51 @@ pub fn Textarea.input<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field:
             selection.anchor -= 1
         } else if selection.caret < state.committed.len { selection.anchor += 1 } else { return true }
     }
+    state.splice(mut scene,field,session,selection,text)
+    true
+}
+
+/// The selected text, or nothing during a composition.
+pub fn Textarea.selected(state: Textarea) -> str {
+    if state.compose is .Some(_) { return "" }
+    let .Some(session) = state.document.session(state.pane) else { return "" }
+    let s = session.selection
+    state.committed[std.num.min<u64>(s.anchor,s.caret)..std.num.max<u64>(s.anchor,s.caret)].clone()
+}
+
+/// Copy, cut or paste from the keyboard. Call before input with the window's
+/// clipboard_read and clipboard_write, so this package needs no native access.
+/// Some means the key was consumed. Cut removes the text only after write
+/// accepts it. Paste is one edit. It leaves the selection when there is no text.
+pub fn Textarea.clipboard<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, input: ui.Input,
+    read: () -> Option<str>, write: str -> bool) -> Option<ClipboardResult> {
+    let .Key { key,mods } = input else { return .None }
+    let edit = ui.edit_key(key,mods)
+    if !(edit is .Copy | .Cut | .Paste) || state.compose is .Some(_) || !state.accepts(scene,field) { return .None }
+    let text = ""
+    if edit is .Paste {
+        let .Some(found) = read() else { return .Some(.NoText) }
+        text = pasted_lines(found)
+        if text.len == 0 { return .Some(.NoText) }
+    } else {
+        let chosen = state.selected()
+        if chosen.len == 0 { return .Some(.Nothing) }
+        if !write(chosen) { return .Some(.Refused) }
+        if edit is .Copy { return .Some(.Copied) }
+    }
+    let .Some(session) = state.document.session(state.pane) else { return .None }
+    state.splice(mut scene,field,session,session.selection,text)
+    .Some(if edit is .Paste { .Pasted } else { .Cut })
+}
+
+priv fn Textarea.splice<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id,
+    session: ui.doc.EditorSession<ui.authority.Owner>, selection: ui.doc.Selection, text: str) {
     let edit = ui.doc.Edit.Replace { selection,text: text.clone() }
     if scene.edit_document(mut state.document,field,session.rev,edit) is .Some(delta) {
         state.reflect(delta,text)
         let end = ui.doc.boundary(state.committed,delta.at+delta.inserted_len,.After)
         state.move_to(mut scene,field,delta.rev,end,end,session.scroll_y)
     }
-    true
 }
 
 priv fn Textarea.caret_to<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, anchor: u64, caret: u64) {
@@ -284,26 +327,25 @@ priv fn Textarea.cancel<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, fiel
 /// the input method off there. This adds them to the frame, keeps the caret in
 /// view and cancels a composition when focus leaves. Pass the window's scale
 /// and its host_text().line, so this package needs no native access. Returns
-/// whether the frame changed: encode it even if the step was idle.
+/// whether the frame changed: encode it even if the step was idle. Keep calling
+/// it for a field without focus, or text scrolled past line 64 draws blank.
 pub fn Textarea.settle<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, ui_scale: f32, p: Palette,
     line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) -> bool {
     if scene.focused() != field {
-        if !state.cancel(mut scene,field) { return false }
-        scene.slab.shown.cancel_ime = true
-        return true
+        if state.cancel(mut scene,field) {
+            scene.slab.shown.cancel_ime = true
+            return true
+        }
+        // Scrolled text stays cropped after focus leaves.
+        if !(state.scroll > 0.0) { return false }
+        let .Some(place) = state.fit(scene,field,ui_scale,line) else { return false }
+        let rows = ((state.scroll+place.box.h)/place.h).to_u64()+2
+        while !state.done && state.lines.len() < rows { state.wrap_line(place.box.w,place.font,line) }
+        return !place.single && state.crop(mut scene,place)
     }
-    let .Some(node) = scene.slab.v.decl.find(field) else { return false }
-    let .Some(at) = scene.rect_of(field) else { return false }
     let .Some(session) = state.document.session(state.pane) else { return false }
-    let i = node.to_u64()
-    let box = ui.engine.editor_text_rect(at,scene.slab.shown.style[i].pad)
-    if !(box.w >= 1.0 && box.h >= 1.0) { return false }
-    let font = scene.slab.v.decl.font[i]
-    // Blood wraps only in a box taller than this. A shorter one gets one centred line.
-    let single = !ui.engine.text_run_is_wrapped(0u8,font.effective_pt(),box.h)
-    state.refit(AreaFit { rev: session.rev,width: box.w,size: font.effective_pt(),scale: ui_scale,single })
-    let h = line(font,state.bytes,0u32,0u32).h
-    if !(h > 1.0) { return false }
+    let .Some(place) = state.fit(scene,field,ui_scale,line) else { return false }
+    let AreaPlace { node,at,box,font,h,single } = place
     let (lo,hi) = if state.compose is .Some(now) { (now.start+now.from,now.start+now.to) }
         else { (std.num.min<u64>(session.selection.anchor,session.selection.caret),
             std.num.max<u64>(session.selection.anchor,session.selection.caret)) }
@@ -369,9 +411,63 @@ pub fn Textarea.settle<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field
         kept += 1
     }
     let changed = same != state.marks.len() || scene.slab.shown.ime_cursor != cursor
+    if !single && state.crop(mut scene,place) { changed = true }
     scene.slab.shown.field_paints.truncate(kept)
     for k in 0..state.marks.len() { scene.slab.shown.field_paints.push(state.marks[k]) }
     scene.slab.shown.ime_cursor = cursor
+    changed
+}
+
+priv struct AreaPlace { node: u32, at: ui.Rect, box: ui.Rect, font: ui.Font, h: f32, single: bool }
+
+// Where the text goes, with the wrapped lines brought up to date.
+priv fn Textarea.fit<Msg>(mut state: Textarea, scene: ui.Scene<Msg>, field: ui.Id, ui_scale: f32,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) -> Option<AreaPlace> {
+    let node = scene.slab.v.decl.find(field)?
+    let at = scene.rect_of(field)?
+    let session = state.document.session(state.pane)?
+    let i = node.to_u64()
+    let box = ui.engine.editor_text_rect(at,scene.slab.shown.style[i].pad)
+    if !(box.w >= 1.0 && box.h >= 1.0) { return .None }
+    let font = scene.slab.v.decl.font[i]
+    // Blood wraps only in a box taller than this. A shorter one gets one centred line.
+    let single = !ui.engine.text_run_is_wrapped(0u8,font.effective_pt(),box.h)
+    state.refit(AreaFit { rev: session.rev,width: box.w,size: font.effective_pt(),scale: ui_scale,single })
+    let h = line(font,state.bytes,0u32,0u32).h
+    if !(h > 1.0) { return .None }
+    .Some(AreaPlace { node,at,box,font,h,single })
+}
+
+// Blood's Linux renderer starts at the first line and stops after 64, so text
+// scrolled past that is blank. Draw only the visible lines. The field keeps its
+// full value and length, which is what screen readers get.
+priv fn Textarea.crop<Msg>(state: Textarea, mut scene: ui.Scene<Msg>, place: AreaPlace) -> bool {
+    let i = place.node.to_u64()
+    let base = for mark in scene.slab.v.decl.marks {
+        if mark.node == place.node && mark.multiline_field && mark.value_len.to_u64() == state.bytes.len() { break mark.value_at }
+    } else { return false }
+    let from = 0u64
+    let to = state.bytes.len()
+    let slide = 0.0f32
+    if to == 0 { return false }
+    if state.scroll > 0.0 && state.lines.len() > 0 {
+        let first = std.num.min<u64>((state.scroll/place.h).to_u64(),state.lines.len()-1)
+        let last = std.num.min<u64>(first+(place.box.h/place.h).to_u64()+2,state.lines.len())
+        from = state.lines[first].start
+        to = state.lines[last-1].end
+        slide = first.to_f32()*place.h-state.scroll
+    }
+    let at = base+from.to_u32()
+    let len = (to-from).to_u32()
+    let changed = scene.slab.v.decl.text_at[i] != at || scene.slab.v.decl.text_len[i] != len
+    scene.slab.v.decl.text_at[i] = at
+    scene.slab.v.decl.text_len[i] = len
+    for k in 0..scene.slab.shown.field_slides.len() {
+        if scene.slab.shown.field_slides[k].node == place.node && scene.slab.shown.field_slides[k].dy != slide {
+            scene.slab.shown.field_slides[k].dy = slide
+            changed = true
+        }
+    }
     changed
 }
 

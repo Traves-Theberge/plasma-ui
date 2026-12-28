@@ -204,3 +204,38 @@ test "a single-line field undoes a composition as one edit" {
     w.input_with(mut s,.Key { key: .Char { ch: 122 },mods: ui.Mods { cmd: true } },draw_title,on_title)
     assert s.title.value == "Studio"
 }
+
+priv fn shown_text(w: ui.Scene<u64>, id: ui.Id) -> str {
+    let .Some(node) = w.slab.v.decl.find(id) else { return "" }
+    let at = w.slab.v.decl.text_at[node.to_u64()].to_u64()
+    let len = w.slab.v.decl.text_len[node.to_u64()].to_u64()
+    std.text.from_utf8_lossy(w.slab.v.decl.bytes.view_of()[at..at+len])
+}
+
+test "text far below the first lines is drawn, focused or not" {
+    let .Some((s,w,sh)) = move ime_open("") else { assert false; return }
+    let id = ime_notes()
+    let text = ""
+    for i in 0u64..200 { text.push("line ${i}\n") }
+    text.push("the end")
+    assert s.notes.input(mut w,id,.Commit { text: text.clone() })
+    ime_step(mut s,mut w,mut sh)
+    // Blood draws 64 lines at most, so it gets only the ones in view.
+    let shown = shown_text(w,id)
+    assert shown.ends_with("line 199\nthe end") && shown.len < 60
+    assert editor_bytes(w,id,text)
+    // The first drawn line sits less than one line above the box.
+    let slide = w.slab.shown.field_slides[w.slab.shown.field_slides.len()-1]
+    assert slide.dy <= 0.0 && slide.dy > -16.0
+    // Nothing changes while nothing happens.
+    assert !s.notes.settle(mut w,id,1.0,plasma.Palette {},ime_line)
+    w.input_with(mut s,.Focus(ui.key("form").child("title")),draw_ime,ime_on)
+    ime_step(mut s,mut w,mut sh)
+    assert w.focused() != id && shown_text(w,id) == shown
+    assert !s.notes.settle(mut w,id,1.0,plasma.Palette {},ime_line)
+    w.input_with(mut s,.Focus(id),draw_ime,ime_on)
+    ime_step(mut s,mut w,mut sh)
+    assert s.notes.input(mut w,id,clip_key(97)) && s.notes.input(mut w,id,.Key { key: .Left })
+    ime_step(mut s,mut w,mut sh)
+    assert w.slab.v.fields[w.slab.v.fields.len()-1].scroll_y == 0.0 && shown_text(w,id) == text
+}

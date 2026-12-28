@@ -15,6 +15,7 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Password Toggle Field](docs/password.md) that keeps the caret and undo history when shown or hidden, and keeps a hidden password off the clipboard.
 - [Text Selection](docs/text-selection.md) for read-only text, by pointer or keyboard, across paragraphs.
 - [Input methods](docs/ime.md) such as Japanese and Korean in text fields, including multi-line notes. On Linux this needs Wayland and the bindings described in the guide.
+- [Copy, cut and paste](docs/clipboard.md) in multi-line notes, and a result for every field when the clipboard refuses or has no text.
 - [History](docs/history.md) for undo and redo of application changes, with grouping, a size limit, shortcuts and buttons.
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.
 - [Component guides](docs/components/) with examples that are compiled by `./scripts/check-guides`.
@@ -22,6 +23,11 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Horizontal page tabs](docs/api.md) let a host select a page by index. Applications still draw the page content.
 - The [MIT License](LICENSE) now covers Plasma UI. Dependencies keep their own licenses.
 - The [Windows starter guide](docs/getting-started.md#prepare-windows) covers prerequisites and the first window, with measured results and limits.
+
+### Fixed
+
+- Textarea drew blank once scrolled past its 64th line.
+- A number pasted with a trailing line break or space is now accepted.
 
 ### Compatibility
 

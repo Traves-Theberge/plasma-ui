@@ -676,6 +676,10 @@ Group related changes with `begin` and `end`, and join a drag with `merge`. `und
 
 Single-line fields compose text without extra code. For a [Textarea](inputs.md#textarea), use Blood's deferred step and call `settle` before encoding the frame. Call `direct_input` there for fields that should take keys as typed, such as codes, amounts and hidden passwords. Both return whether the frame changed. See the [host loop](ime.md#host-loop), [behavior by field](ime.md#behavior-by-field) and the [Linux build step](ime.md#linux-build).
 
+## Clipboard shortcuts
+
+Single-line fields copy, cut and paste without extra code. For a [Textarea](inputs.md#textarea), call `clipboard` before `input` and pass the window's clipboard. Use `ClipboardWatch` to learn when a copy was refused or a paste found no text. See the [host loop](clipboard.md#host-loop) and [behavior by field](clipboard.md#behavior-by-field).
+
 ## Labeled inputs
 
 Use [Field and label](inputs.md#field-and-label) for a stable editor ID, a required indicator and a separate description that can switch from help to validation. Keep the `ui.TextField` in application state.

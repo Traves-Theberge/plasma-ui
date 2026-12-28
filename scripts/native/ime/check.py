@@ -52,12 +52,15 @@ def engine(name):
 
 
 class App:
+    count = 0
+
     def __init__(self, theme, density):
         folder = HOME + '/config/plasma-ui-gallery'
         os.makedirs(folder, exist_ok=True)
         with open(folder + '/appearance', 'w') as f:
             f.write(f"1{['dark', 'light', 'contrast'].index(theme)}0{int(density == 'compact')}\n")
-        self.log = HOME + '/app.log'
+        App.count += 1
+        self.log = f'{HOME}/app{App.count}.log'
         self.proc = subprocess.Popen([ROOT + '/build/native/plain'], stdout=subprocess.DEVNULL,
                                      stderr=open(self.log, 'w'), env=os.environ | {'WAYLAND_DEBUG': 'client'})
         self.mark, self.name = 0, f'{theme}-{LAYOUT}-{density}'
@@ -68,14 +71,29 @@ class App:
                 break
         time.sleep(.6)
 
-    def step(self, *words, shot=None):
-        """Send keys, then return the input-method messages they caused."""
+    def step(self, *words, shot=None, until=None):
+        """Send keys, then return the input-method messages they caused.
+        On a busy machine the expected one can be late, so until waits for it."""
         send(*words, 'w:200')
+        for _ in range(30):
+            text = open(self.log, errors='replace').read()
+            got = [line for line in text[self.mark:].splitlines() if 'zwp_text_input_v3' in line]
+            if not until or until(got):
+                break
+            time.sleep(.1)
+        self.mark = len(text)
         if shot:
             capture(f'{OUT}/{self.name}-{shot}.png')
-        text = open(self.log, errors='replace').read()
-        new, self.mark = text[self.mark:], len(text)
-        return [line for line in new.splitlines() if 'zwp_text_input_v3' in line]
+        return got
+
+    def open(self):
+        """Go to the Inputs page. A new window can miss clicks while it opens.
+        The page focuses Track name, which turns text input on."""
+        for _ in range(5):
+            got = self.step('w:250', f'p:80,{self.row}', 'w:200', f'p:{self.inputs},20')
+            if on(got):
+                return got
+        raise AssertionError('Text field page did not open')
 
     def close(self):
         assert self.proc.poll() is None, 'gallery exited'
@@ -99,9 +117,18 @@ def on(lines):
     return '.enable()' in last[-1] if last else None
 
 
+def draft(text):
+    """Waits for the input method to show this unfinished text."""
+    return lambda got: texts(got, 'preedit_string')[-1:] == [text]
+
+
+def commit(got):
+    return bool(texts(got, 'commit_string'))
+
+
 def compose(app, y, shot):
     """Type にほん, pick the second candidate and commit it."""
-    got = app.step(*typed('nihon'))
+    got = app.step(*typed('nihon'), until=draft('にほn'))
     assert texts(got, 'preedit_string')[-1] == 'にほn', got
     x = [c[0] for c in carets(got)]
     assert x == sorted(x) and x[-1] > x[0] + 15, x
@@ -110,7 +137,7 @@ def compose(app, y, shot):
     got = app.step(SPACE, SPACE, 'w:250', shot=shot)
     shown = texts(got, 'preedit_string')[-1]
     assert 'にほ' not in shown, shown
-    got = app.step(ENTER)
+    got = app.step(ENTER, until=commit)
     assert texts(got, 'commit_string') == [shown], (shown, got)
     return shown
 
@@ -126,19 +153,19 @@ def warm():
 
 def run(theme, density):
     app = App(theme, density)
-    got = app.step(f'p:80,{app.row}', 'w:200', f'p:{app.inputs},20')
-    assert on(got) and abs(carets(got)[-1][1] + 11 - app.track) < 6, got
+    got = app.open()
+    assert abs(carets(got)[-1][1] + 11 - app.track) < 6, got
     compose(app, app.track, 'field')
 
-    got = app.step(f'p:300,{app.notes}')
+    got = app.step('w:250', f'p:300,{app.notes}', until=on)
     left = carets(got)[-1]
     assert on(got) and left[1] <= app.notes <= left[1] + left[3] + 6, got
     compose(app, left[1] + 5, 'notes')
 
     # Leaving Notes drops the unfinished text and resets the input method.
-    got = app.step(*typed('go'))
+    got = app.step(*typed('go'), until=draft('ご'))
     assert texts(got, 'preedit_string')[-1] == 'ご', got
-    got = app.step(f'p:300,{app.track}', shot='away')
+    got = app.step('w:250', f'p:300,{app.track}', shot='away', until=on)
     assert not texts(got, 'commit_string'), got
     assert any('.disable()' in line for line in got) and on(got), got
     assert carets(got)[-1][1] < app.track < carets(got)[-1][1] + carets(got)[-1][3], got
@@ -148,7 +175,7 @@ def run(theme, density):
     assert not texts(got, 'commit_string'), got
 
     # A hidden password keeps the input method off.
-    got = app.step('p:%d,%d' % app.password)
+    got = app.step('w:250', 'p:%d,%d' % app.password, until=lambda got: on(got) is False)
     assert on(got) is False, got
     got = app.step(*typed('nihon'), shot='password')
     assert not got, got
@@ -161,14 +188,14 @@ def korean():
     """Hangul moves a finished letter to the next syllable as you type."""
     engine('hangul')
     app = App('dark', 'regular')
-    app.step(f'p:80,{app.row}', 'w:200', f'p:{app.inputs},20')
+    app.open()
     app.step(f'p:300,{app.notes}', HANGUL)
-    got = app.step(*typed('gks'))
+    got = app.step(*typed('gks'), until=draft('한'))
     assert texts(got, 'preedit_string')[-1] == '한', got
-    got = app.step(*typed('n'))
+    got = app.step(*typed('n'), until=commit)
     assert texts(got, 'commit_string') == ['하'] and texts(got, 'preedit_string')[-1] == '누', got
     app.step(shot='hangul')
-    got = app.step(ENTER)
+    got = app.step(ENTER, until=commit)
     assert texts(got, 'commit_string') == ['누'], got
     app.close()
     print('ok', app.name, 'hangul', flush=True)
@@ -177,7 +204,7 @@ def korean():
 def cost(theme):
     """Count frames and process time while composing and while waiting."""
     app = App(theme, 'regular')
-    app.step(f'p:80,{app.row}', 'w:200', f'p:{app.inputs},20')
+    app.open()
     app.step(f'p:300,{app.notes}', *typed('ni'), 'w:300')
 
     def spent():
@@ -198,13 +225,14 @@ def cost(theme):
     engine('anthy')
 
 
-warm()
-if LAYOUT == 'cost':
+if __name__ == '__main__':
+    warm()
+    if LAYOUT == 'cost':
+        for theme in ('dark', 'light', 'contrast'):
+            cost(theme)
+        sys.exit()
     for theme in ('dark', 'light', 'contrast'):
-        cost(theme)
-    sys.exit()
-for theme in ('dark', 'light', 'contrast'):
-    for density in ('regular', 'compact'):
-        run(theme, density)
-if LAYOUT == 'wide':
-    korean()
+        for density in ('regular', 'compact'):
+            run(theme, density)
+    if LAYOUT == 'wide':
+        korean()

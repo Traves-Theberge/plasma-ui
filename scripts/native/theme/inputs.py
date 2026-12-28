@@ -147,6 +147,19 @@ def exercise(h, root, theme, speech, proc, stats):
             h.control('Ctrl+a')
             h.control('n')
             assert value('Session notes') == 'n'
+            # Copy claims the X11 clipboard. Without an owner, Paste says so.
+            h.control('Ctrl+a')
+            h.control('paste', 'one\r\ntwo')
+            assert value('Session notes') == 'one\ntwo', value('Session notes')
+            node(h, root, 'Session notes', role.LABEL)
+            h.control('Ctrl+a')
+            h.control('Ctrl+v')
+            node(h, root, 'No text to paste.', role.LABEL)
+            assert value('Session notes') == 'one\ntwo', value('Session notes')
+            h.control('Ctrl+x')
+            assert value('Session notes') == ''
+            h.control('Ctrl+v')
+            assert value('Session notes') == 'one\ntwo', value('Session notes')
             if not narrow and not compact:
                 click('Read only', toggle)
                 h.drain(.4)

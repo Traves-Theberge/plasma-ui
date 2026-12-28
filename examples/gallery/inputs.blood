@@ -18,6 +18,8 @@ pub struct InputsDemo {
     notes: Vec<plasma.Textarea> = Vec.new<plasma.Textarea>()
     rows: u64 = 2
     gesture: plasma.LabelGesture = plasma.LabelGesture.new()
+    // The last copy, cut or paste, until the next key.
+    clip: plasma.ClipboardResult = .Nothing
 }
 
 fn inputs_link() -> ui.Id {
@@ -40,7 +42,12 @@ fn InputsDemo.feedback(d: InputsDemo) -> (plasma.AnnouncementKind,str) {
     if d.readers.len() > 0 { return d.readers[0].feedback() }
     if d.mixes.len() > 0 { return d.mixes[0].feedback() }
     if !d.disabled && d.name.value.trim_view().len() == 0 { return (.Validation,"Enter a track name.") }
-    (.Status,"")
+    (.Status,d.clip_note())
+}
+
+// Success shows in the field itself.
+fn InputsDemo.clip_note(d: InputsDemo) -> str {
+    match d.clip { .Refused => "Could not copy.", .NoText => "No text to paste.", _ => "" }
 }
 
 // Whether the form itself is showing, with no example open.
@@ -117,6 +124,25 @@ fn InputsDemo.handle(mut d: InputsDemo, move event: InputsEvent, mut cmds: ui.Cm
     }
 }
 
+fn InputsDemo.clip_result(mut d: InputsDemo, mut scene: ui.Scene<Msg>, result: Option<plasma.ClipboardResult>) {
+    let next = result ?? .Nothing
+    let before = d.clip_note()
+    d.clip = next
+    if before != d.clip_note() { scene.invalidate() }
+}
+
+/// Routes an event no filter took, and notes a copy or paste that failed.
+/// Returns false when the window should close.
+pub fn route_inputs(mut s: State, mut scene: ui.Scene<Msg>, mut window: ui.Window, ev: ui.engine.HostEvent) -> bool
+    needs { ui.WindowHost } {
+    let watch = plasma.ClipboardWatch.new()
+    let key = s.inputs.active && (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT)
+    if key && window.event_input(ev,0.0,0.0) is .Some(input) { watch = plasma.ClipboardWatch.begin(mut scene,input) }
+    if !window.route_event_with(ev,mut scene,mut s,draw,on) { return false }
+    if key { s.inputs.clip_result(mut scene,watch.result(scene)) }
+    true
+}
+
 pub fn filter_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window, ev: ui.engine.HostEvent) -> bool
     needs { ui.WindowHost } {
     if !s.inputs.active || s.root.depth() > 0 { return false }
@@ -168,7 +194,10 @@ pub fn filter_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window, 
         (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_COMMIT ||
             ev.kind == ui.engine.EV_PREEDIT) {
         let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
-        return s.inputs.notes[0].input(mut scene,notes_id(),input)
+        let done = s.inputs.notes[0].clipboard(mut scene,notes_id(),input,
+            { => window.clipboard_read() },{ text => window.clipboard_write(text) })
+        s.inputs.clip_result(mut scene,done)
+        return done is .Some(_) || s.inputs.notes[0].input(mut scene,notes_id(),input)
     }
     false
 }
@@ -217,7 +246,9 @@ fn inputs_example(d: InputsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
     plasma.rule(mut v,"section",p)
     if d.notes.len() == 1 {
         v.row("resize",ui.Box { h: .Fixed(m.detail),gap: m.gap,align: .Center }) { mut v =>
-            plasma.label(mut v,"caption","Session notes",notes_id(),p)
+            let note = d.clip_note().len > 0
+            plasma.label(mut v,"caption","Session notes",notes_id(),p,false,if note { .Hug } else { .Fill })
+            if note { plasma.typography(mut v,"clip",d.clip_note(),.Caption,p) }
             plasma.button_with(mut v,"less","Smaller",plasma.ButtonSpec { disabled: d.rows <= 1 },p,.Inputs(.Shrink))
             plasma.button_with(mut v,"more","Larger",plasma.ButtonSpec { disabled: d.rows >= 4 },p,.Inputs(.Grow))
         }

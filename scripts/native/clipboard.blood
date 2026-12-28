@@ -1,0 +1,62 @@
+namespace gallery
+
+fn notes_line(_font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
+    let w = 0.0f32
+    for i in at.to_u64()..(at+len).to_u64() { if bytes[i]&192u8 != 128u8 { w += 7.0 } }
+    ui.engine.GlyphMetrics { w,h: 16.0,base: 12.0 }
+}
+
+// Copy and paste in Notes with a clipboard held in memory, then settle the
+// scene offscreen with fixed text widths. This excludes the window system,
+// native measuring and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        for variant in 0..7u64 {
+            let s = State { page: 5 }
+            s.inputs.open()
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let p = s.palette()
+            let id = notes_id()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            w.input_with(mut s,.Focus(id),draw,on)
+            let all: ui.Input = .Key { key: .Char { ch: 97 },mods: ui.Mods { cmd: true } }
+            let copy: ui.Input = .Key { key: .Char { ch: 99 },mods: ui.Mods { cmd: true } }
+            let paste: ui.Input = .Key { key: .Char { ch: 118 },mods: ui.Mods { cmd: true } }
+            // 30 bytes a line: 30 bytes, 6 KB, 60 KB, 1 MB and 4 MB.
+            let lines = match variant { 2 => 200u64, 3 => 2000u64, 4 => 35000u64, 5 => 139000u64, _ => 1u64 }
+            let held = ""
+            for _ in 0..lines { held.push("a line of ordinary notes text\n") }
+            let warm = if lines > 2000 { 1u64 } else { 60u64 }
+            let count = if lines > 2000 { 5u64 } else if lines > 1 { 200u64 } else { 1200u64 }
+            let blocks = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            for i in 0..(warm+count) {
+                if i == warm {
+                    blocks = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                if variant == 6 { w.invalidate() } else {
+                    // Replace everything, so the text keeps one size.
+                    let _ = s.inputs.notes[0].input(mut w,id,all)
+                    let key = if variant == 0 { copy } else { paste }
+                    let done = s.inputs.notes[0].clipboard(mut w,id,key,{ => .Some(held.clone()) },{ _t => true })
+                    s.inputs.clip_result(mut w,done)
+                    if done is .None { return 4 }
+                }
+                for _ in 0..(if variant == 6 { 1u64 } else { 2u64 }) {
+                    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+                    let _ = s.inputs.notes[0].settle(mut w,id,1.0,p,notes_line)
+                }
+            }
+            let ns = std.perf.now_ns()-start
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            let name = match variant { 0 => "copy", 1 => "paste-30B", 2 => "paste-6KB", 3 => "paste-60KB", 4 => "paste-1MB", 5 => "paste-4MB", _ => "redraw" }
+            std.sys.Stdio.eprintln("${name} updates=${count} allocs=${calls/count} bytes=${size/count} ns=${ns/count}")
+        }
+    }
+    0
+}

@@ -67,7 +67,7 @@ pub fn main() -> u8 {
                 bridge.observe(events[i])
                 if state.inputs.active && gallery.filter_inputs(mut state,mut scene,window,events[i]) { continue }
                 if gallery.filter_layer(mut state,mut scene,events[i]) { continue }
-                if !window.route_event_with(events[i],mut scene,mut state,gallery.draw,gallery.on) { return 0 }
+                if !gallery.route_inputs(mut state,mut scene,mut window,events[i]) { return 0 }
                 gallery.settle_focus(mut state,mut scene)
             }
         }

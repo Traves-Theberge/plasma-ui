@@ -101,7 +101,15 @@ pub fn NumberInput.text(n: NumberInput) -> view str from { n } { n.field.value }
 pub fn NumberInput.draft(n: NumberInput) -> NumberDraft { n.spec.parse(n.field.value) }
 pub fn NumberInput.disable(mut n: NumberInput, disabled: bool) { n.spec.disabled = disabled }
 pub fn NumberInput.change(mut n: NumberInput, change: ui.FieldChange) {
-    if !n.spec.disabled { let _ = n.field.apply_change(change) }
+    if n.spec.disabled { return }
+    // Copied cells and lines often end in a break, which Blood turns into a space.
+    if change.operation is .Paste {
+        let text = "${change.text.trim_view()}"
+        if text.len > 0 { let _ = n.field.apply_change(ui.FieldChange { operation: .Paste,selection: change.selection,text,
+            time_ns: change.time_ns,basis: change.basis }) }
+        return
+    }
+    let _ = n.field.apply_change(change)
 }
 pub fn NumberInput.set_draft(mut n: NumberInput, text: str) {
     if !n.spec.disabled { n.field.set(text) }
