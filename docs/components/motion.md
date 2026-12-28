@@ -16,7 +16,7 @@ pub fn sample(mut t: plasma.Transition, open: bool,
 
 ## API and states
 
-Initialize `Transition.rest(open)` once. Call `advance` with the target, `.Control` or `.Panel` timing, motion preference and monotonic nanoseconds. `value()` returns eased progress. `cancel(open)` snaps to the target and disarms the deadline. A reversal continues from the current position.
+Initialize `Transition.rest(open)` once. Call `advance` with the target, `.Control` or `.Panel` timing, motion preference and monotonic nanoseconds. Full travel takes 125 ms for a control and 250 ms for a panel. `advance` reports a change in displayed position. `value()` returns eased progress. `cancel(open)` snaps to the target and disarms the deadline. A reversal continues from the current position.
 
 ## Keyboard
 

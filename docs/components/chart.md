@@ -27,7 +27,7 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
 
 ## Accessibility
 
-The bars are decorative. Supply a text summary when the trend matters and a table when people need exact readings.
+The bars are decorative. The legend shows sample count and peak as text. Supply a text summary when the trend matters and a table when people need exact readings.
 
 **Use** an empty slice for no data. **Avoid** substituting zero for an unknown value.
 

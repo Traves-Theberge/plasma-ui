@@ -30,7 +30,7 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
 
 ## Accessibility
 
-Direction controls geometry. Translate labels separately and keep IDs and logical selection order stable. Pass the resolved direction to a keyboard group with `directed`.
+Direction controls geometry. Use `inline_x` or `align_popup` for logical alignment. Translate labels separately and keep IDs and logical selection order stable. Pass the resolved direction to a keyboard group with `directed`.
 
 **Use** one source order in both directions. **Avoid** also reversing the items by hand.
 

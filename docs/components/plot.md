@@ -27,7 +27,7 @@ Supply `activity` with a key, label, unit, unsigned samples and palette. Positiv
 
 ## Accessibility
 
-The plot provides no hit targets, axis navigation or accessible data table. Keep units in the header and offer the underlying values elsewhere.
+The legend shows the count and peak. The plot provides no hit targets, axis navigation or accessible data table. Keep units in the header and offer the underlying values elsewhere.
 
 **Use** a known inner width after subtracting padding. **Avoid** comparing bar heights across plots with different peaks.
 
