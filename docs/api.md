@@ -268,6 +268,12 @@ let shown = spec.render(mut v,root,portal,"detail",p,words,
 
 See the [working gallery](../examples/gallery/focus.blood), [checks](dialog.md) and [captures](screenshots/README.md#dialog).
 
+### Pinned footer
+
+Use `Dialog.with_footer` with the same arguments as `Dialog.render`, followed by a second view callback for the footer. The header and footer stay visible as the body scrolls. Keep the footer short enough to leave room for content at the smallest supported height. The gallery shows a shortcut count and pin status in **Focus trap → Open shortcuts → Workspace**.
+
+Place actions directly inside the footer and append their IDs to the dialog focus order. For a button keyed `apply`, use `plasma.dialog_footer(owner.id()).child("apply")`. Moving focus into the footer preserves the body's scroll position. Close returns the viewport to the top. The [tests](../examples/gallery/dialog_tests.blood) cover a fixed summary and a focusable footer action.
+
 ## Alert Dialog
 
 Use [Alert Dialog](../plasma/alert.blood) for a decision that needs an explicit answer. In the [gallery](../examples/gallery/alert.blood), open **Confirmation → Review test** for an immediate result. **Clear history** runs a cancellable simulation. The first attempt fails and Retry succeeds.
