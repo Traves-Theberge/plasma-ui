@@ -1,0 +1,58 @@
+namespace gallery
+
+@derive(Copy)
+pub struct TabsDemo {
+    focus: plasma.RovingFocus = plasma.RovingFocus {}
+    selected: u64 = 0
+    automatic: bool = false
+}
+
+priv const TAB_OFF: [bool;4] = [false,false,true,false]
+
+priv fn tab_labels() -> [str;4] { ["General","Devices","Accounts","Advanced"] }
+
+priv fn tabs_policy(demo: TabsDemo) -> plasma.KeyGroup {
+    let root = sample_id(3)
+    plasma.KeyGroup {
+        before: root.child("activation"), after: root.child("sections").child("panel").child("first"),
+        axis: .Vertical, activate_on_focus: demo.automatic
+    }
+}
+
+fn TabsDemo.handle(mut demo: TabsDemo, event: plasma.NavEvent, mut cmds: ui.Cmds<Msg>) {
+    let group = tabs_policy(demo)
+    let strip = sample_id(3).child("sections").child("tabs")
+    if plasma.tab_nav(mut demo.focus,mut cmds,group,strip,4,demo.selected,TAB_OFF,event) is .Some(i) {
+        demo.selected = i
+    }
+}
+
+priv fn send_tab(event: plasma.NavEvent) -> Msg { .Tabs(event) }
+
+priv fn tab_text(i: u64) -> str {
+    match i {
+        0 => "Name and language of this project.",
+        1 => "Cameras, microphones and speakers.",
+        2 => "Sign-ins used by this project.",
+        _ => "Logs and experimental options."
+    }
+}
+
+/// Vertical tabs that are one Tab stop, beside the panel they name.
+fn tabs_example(demo: TabsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let group = tabs_policy(demo)
+    let labels = tab_labels()
+    let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    plasma.button(mut v,"activation",if demo.automatic { "Automatic" } else { "Manual" },.Normal,p,.TabsActivation)
+    v.describe(0u8,"Activation")
+    plasma.group_entry(mut v,group,send_tab)
+    v.row("sections",ui.Box { gap: p.tokens.space.group }) { mut v =>
+        plasma.tabs_with(mut v,"tabs",labels,demo.selected,group,TAB_OFF,p,send_tab)
+        plasma.tab_panel(mut v,"panel",labels,demo.selected) { mut v =>
+            v.text("body",tab_text(demo.selected),text)
+            v.spacer("gap",.Fixed(1.0),.Fixed(p.tokens.space.group))
+            plasma.button(mut v,"first","Back to General",.Normal,p,send_tab(.Activate(plasma.tab_id(sample_id(3).child("sections").child("tabs"),0))))
+            plasma.group_entry(mut v,group,send_tab)
+        }
+    }
+}
