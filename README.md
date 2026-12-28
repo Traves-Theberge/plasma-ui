@@ -2,7 +2,7 @@
 
 A GPUI-style native desktop framework for [Blood](https://github.com/anomalyco/blood). Plasma draws controls into a `ui.View<Msg>` and sends typed messages back to your application. Your application owns the state, window and effects.
 
-**Plasma 0.2.0** · **Blood 0.0.24** · Linux x86-64 · [Windows starter app tested](docs/getting-started.md#what-is-proven-on-windows) · Experimental
+**Plasma 0.2.0** · **Blood 0.0.25** · Linux x86-64 · [Windows starter app tested](docs/getting-started.md#what-is-proven-on-windows) · Experimental
 
 [Get started](docs/getting-started.md) · [Run the gallery](#build-and-run-the-example) · [Add Plasma to an app](#use-plasma-in-a-blood-package) · [API guide](docs/api.md) · [Screenshots](docs/screenshots/README.md) · [Progress](docs/PROGRESS.md) · [Roadmap](docs/PARITY.md)
 
@@ -56,9 +56,9 @@ For screen-reader access in this working tree, use `./run.sh --accessible`. This
 
 For live desktop appearance changes, build with the libsystemd development headers and run with the XDG Settings portal. If either is unavailable, System falls back to dark. Explicit choices and local previews work independently. The gallery stores choices under `$XDG_CONFIG_HOME/plasma-ui-gallery/appearance`, defaulting to `$HOME/.config/plasma-ui-gallery/appearance`. The Plasma library has no storage or desktop dependency of its own.
 
-- Install [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24), Bash, Git, Clang 19 or newer, a Vulkan driver, wgpu-native v29 and the [Linux UI development libraries](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/ui/README.md#add-it-to-a-project).
+- Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25), Bash, Git, Clang 19 or newer, a Vulkan driver, wgpu-native v29 and the [Linux UI development libraries](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/ui/README.md#add-it-to-a-project).
 - The local gallery uses PangoCairo development headers and `pkg-config` for its Typography example. Check `pkg-config --cflags --libs pangocairo`. Install fonts covering Hebrew and emoji to reproduce the samples. Consumers using only the core `plasma` package keep their existing dependencies.
-- Put `blood` on your PATH or in `$HOME/.blood/bin`. Set `BLOOD_SOURCE` to the absolute path of a trusted [Blood v0.0.24 checkout](https://github.com/anomalyco/blood/tree/v0.0.24). The pinned commit is `41b020de0f8213cccfbd1d538d937ca0eb4b9c1a`. The [launcher](scripts/blood-env) also looks in `build/blood-0.0.24`, `build/blood` and `$HOME/git/blood-lab/blood-0.0.24`.
+- Put `blood` on your PATH or in `$HOME/.blood/bin`. Set `BLOOD_SOURCE` to the absolute path of a trusted [Blood v0.0.25 checkout](https://github.com/anomalyco/blood/tree/v0.0.25). The pinned commit is `427981f4d5a53da52eaa1f70b75170bd23c2de46`. The [launcher](scripts/blood-env) also looks in `build/blood-0.0.25`, `build/blood` and `$HOME/git/blood-lab/blood-0.0.25`.
 - For the bundled Clang wrapper, place the wgpu-native header at `build/wgpu-native/include/webgpu/webgpu.h` and the library at `build/wgpu-native/lib/libwgpu_native.so`. The wrapper also checks `$HOME/git/blood-lab/tools/wgpu-native`. A system install or your own `BLOOD_CC` wrapper also works if it provides the same renderer.
 
 For a fresh setup with the compiler and native libraries already installed, clone Plasma and the matching Blood sources together.
@@ -66,11 +66,11 @@ For a fresh setup with the compiler and native libraries already installed, clon
 ```sh
 git clone https://github.com/joenilan/plasma-ui.git
 cd plasma-ui
-git clone --depth 1 --branch v0.0.24 https://github.com/anomalyco/blood.git build/blood-0.0.24
+git clone --depth 1 --branch v0.0.25 https://github.com/anomalyco/blood.git build/blood-0.0.25
 ./run.sh
 ```
 
-The launcher selects the compiler for its child processes and downloads nothing. It stages the matching Linux UI sources in a temporary workspace because Blood restricts native headers outside external packages. See the [native build notes](docs/consumer.md#current-blood-0024-workspace).
+The launcher selects the compiler for its child processes and downloads nothing. It stages the matching Linux UI sources in a temporary workspace because Blood restricts native headers outside external packages. See the [native build notes](docs/consumer.md#current-blood-0025-workspace).
 
 ## Use Plasma in a Blood package
 
