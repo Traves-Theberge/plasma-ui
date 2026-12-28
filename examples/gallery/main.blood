@@ -12,6 +12,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         if s.page == MANAGEMENT { s.management.handle(mut s.root,owner,event,mut cmds) }
         return move cmds
     }
+    if msg is .ShortcutQuery(owner,text) {
+        if s.page == FOCUS && s.root.current() == owner && owner.id() == ui.key("shell").child("reference") {
+            s.focus.query = text.clone()
+        }
+        return move cmds
+    }
     if msg is .Trap(event) {
         if s.page == FOCUS { s.focus.handle(mut s.root,event,mut cmds) }
         return move cmds
@@ -115,7 +121,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
 
 pub fn poll_delay(state: State, appearance: Appearance, timer: DemoClock,
     schedule: plasma.WindowSchedule, now: u64) -> u64 {
-    let visual = state.motion.slide.wakeup().join(timer.interval.wakeup()).join(timer.alert.wakeup())
+    let visual = state.motion.slide.wakeup().join(state.motion.knob.wakeup()).join(timer.interval.wakeup()).join(timer.alert.wakeup())
     appearance.wait_ms(schedule.wakeup(visual).wait_ms(now,IDLE_MS))
 }
 
