@@ -1,6 +1,15 @@
 # Plasma 0.2.0 API
 
-This guide targets [Plasma 0.2.0 on Blood 0.0.25](consumer.md#verified-git-dependency). Input Overlay uses an [earlier local snapshot](consumer.md#next-pin-for-input-overlay) of 0.2.0. Check the file hashes before relying on this workspace's newer APIs. Its last Git pin was 0.1.0. The library lives in [controls.blood](../plasma/controls.blood), [selection.blood](../plasma/selection.blood), [forms.blood](../plasma/forms.blood), [focus.blood](../plasma/focus.blood), [scopes.blood](../plasma/scopes.blood), [keyboard.blood](../plasma/keyboard.blood), [announcements.blood](../plasma/announcements.blood) and [activity.blood](../plasma/activity.blood). The local workspace adds [Slider](../plasma/slider.blood), [Toggle](../plasma/toggle.blood), [level indicators](../plasma/level.blood), [drag sessions](../plasma/drag.blood) and [shortcut sheets](../plasma/shortcut_sheet.blood) after that Git pin. The package has no entry point, declares `caps: []` and exports no native callbacks.
+This guide targets [Plasma 0.2.0 on Blood 0.0.25](consumer.md#verified-git-dependency). Input Overlay uses an [earlier local snapshot](consumer.md#next-pin-for-input-overlay) of 0.2.0. Check the file hashes before relying on this workspace's newer APIs. Its last Git pin was 0.1.0.
+
+| Library area | Source files |
+| --- | --- |
+| Appearance | [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [layout](../plasma/layout.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood) |
+| Content and inputs | [activity](../plasma/activity.blood), [drag](../plasma/drag.blood), [forms](../plasma/forms.blood), [level](../plasma/level.blood), [localization](../plasma/localization.blood), [selection](../plasma/selection.blood), [slider](../plasma/slider.blood), [toggle](../plasma/toggle.blood) |
+| Focus and host | [announcements](../plasma/announcements.blood), [focus](../plasma/focus.blood), [keyboard](../plasma/keyboard.blood), [root](../plasma/root.blood), [schedule](../plasma/schedule.blood), [scopes](../plasma/scopes.blood), [slot](../plasma/slot.blood) |
+| Layers | [alert](../plasma/alert.blood), [dialog](../plasma/dialog.blood), [layer](../plasma/layer.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [stack](../plasma/stack.blood) |
+
+The package has no entry point, declares `caps: []` and exports no native callbacks.
 
 ## Optional Wayland host
 
