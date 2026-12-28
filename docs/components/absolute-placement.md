@@ -21,7 +21,13 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette, width: f32,
         if bottom { board.h - m.control } else { 0.0 }, 84.0, m.control)
     let .Some(origin) = spec.absolute(requested, board) else { return }
     let anchor = origin.rect
-    plasma.button(mut v, "anchor", "Anchor", .Primary, p, .Anchor(anchor))
+    v.stack("board", ui.Box { h: .Fixed(board.h) }) { mut v =>
+        v.col("origin", ui.Box { h: .Fill, pad: origin.layout().pad }) { mut v =>
+            plasma.button_with(mut v, "anchor", "Anchor",
+                plasma.ButtonSpec { kind: .Primary, width: .Fixed(anchor.w) },
+                p, .Anchor(anchor))
+        }
+    }
 }
 ```
 
