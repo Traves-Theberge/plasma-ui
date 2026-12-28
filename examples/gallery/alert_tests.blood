@@ -21,6 +21,10 @@ test "alert owns every attempt and rejects duplicate acceptance, stale replies a
     let dialog = alert_spec(true)
     let invalid = plasma.AlertDialog { title: "Replace?",description: "   ",action: "Replace" }
     assert !invalid.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])
+    let blank_title = plasma.AlertDialog { title: "\u{00A0}\u{3000}",..alert_spec(true) }
+    let blank_detail = plasma.AlertDialog { description: "\t\u{2003}\u{202F}",..alert_spec(true) }
+    assert !blank_title.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])
+    assert !blank_detail.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])
     assert root.depth() == 0 && cmds.len() == 0
     assert dialog.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])
     assert !dialog.open(mut state,mut root,mut cmds,base,scope,opener.id,[opener])

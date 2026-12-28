@@ -4,7 +4,7 @@ Use this page to decide which controls to take from Plasma, which to take from B
 
 | Plasma source | HAVE | PARTIAL | MISSING | Total |
 | --- | --- | --- | --- | --- |
-| `main` | 25 | 30 | 98 | 153 |
+| `main` | 26 | 29 | 98 | 153 |
 | Earlier revision `83417068f153` | 5 | 37 | 111 | 153 |
 
 - **HAVE** means a public API with documentation, focus and accessibility tests, light and dark captures and native evidence.
@@ -25,12 +25,12 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | Labeled text input with help or error | `field` | PARTIAL |
 | Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |
 | Inline notice | `notice` | PARTIAL |
-| Confirmation | `confirmation` | PARTIAL |
+| [Confirmation and Retry](api.md#alert-dialog) (`main` only) | `AlertDialog`, `AlertState` | HAVE |
 | Activity chart | `activity` | PARTIAL |
 | Focus trap, scopes and return | `focus_trap`, `FocusTrap`, `FocusScopes` | HAVE |
 | Arrow-key groups and shortcuts | `KeyGroup`, `RovingFocus`, `shortcuts` | HAVE |
 
-`main` also has popover, popup, dialog, layers, portals, placement, toggle, theme tokens, density, direction, localization and motion as HAVE. Slider, drag and drop and alert dialog are PARTIAL. None of these are in the earlier revision.
+`main` also has popover, popup, dialog, layers, portals, placement, toggle, theme tokens, density, direction, localization and motion as HAVE. Slider and drag and drop are PARTIAL. None of these are in the earlier revision. For a simple synchronous decision, the older `confirmation` helper remains available.
 
 ## Where to get the rest
 

@@ -35,23 +35,20 @@ if git cat-file -e "$rev:examples/gallery/package.blood" 2>/dev/null; then
 else
     git archive "$rev" gallery | tar -x -C "$work/consumer"
 fi
-extra=""
-if grep -q 'name: "plasma.typeset"' "$work/consumer/gallery/package.blood"; then
-    git archive "$rev" linux/typeset | tar -x -C "$work/consumer"
-    extra=', "linux/typeset"'
-    if [[ ${2:-} == --native ]]; then
-        mkdir -p "$work/source"
-        cp -R "$work/consumer/linux" "$work/source/"
-    fi
-fi
 cd "$work/consumer"
 if [[ ${2:-} == --native ]]; then
     mkdir -p "$work/source/examples"
     cp -R gallery "$work/source/examples/"
 fi
 sed -i "s|Dep { name: \"plasma\" }|Dep { name: \"plasma\", source: .Git { url: \"$work/plasma.git\", $selector, path: \"plasma\" } }|" gallery/package.blood
+# Blood requires an external package and its subpackages to share a Git
+# source. Older galleries have no typesetting dependency.
+if grep -q 'name: "plasma.typeset"' gallery/package.blood; then
+    git -C "$root" archive "$rev" linux/typeset | tar -x -C "$work"
+    sed -i "s|name: \"plasma.typeset\",|name: \"plasma.typeset\", source: .Git { url: \"$work/plasma.git\", $selector, path: \"linux/typeset\" },|" gallery/package.blood
+fi
 cat >workspace.blood <<WORKSPACE
-Workspace { toolchain: "$BLOOD_TOOLCHAIN", members: ["gallery"$extra] }
+Workspace { toolchain: "$BLOOD_TOOLCHAIN", members: ["gallery"] }
 WORKSPACE
 blood pkg lock
 blood --frozen pkg fetch --offline
@@ -62,6 +59,15 @@ blood --json pkg info plasma | jq -e --arg rev "$rev" --arg version "$version" -
     | {name,version,source}'
 resolved=$(blood --frozen --json pkg info plasma | jq -er .cache_path)
 diff -r "$work/plasma" "$resolved"
+if [[ -d "$work/linux/typeset" ]]; then
+    typeset_path=$(blood --frozen --json pkg info plasma.typeset | jq -er --arg rev "$rev" '
+        select(.cached and .source.commit == $rev and .source.path == "linux/typeset") | .cache_path')
+    diff -r "$work/linux/typeset" "$typeset_path"
+    if [[ ${2:-} == --native ]]; then
+        mkdir -p "$work/source/linux"
+        cp -R "$typeset_path" "$work/source/linux/typeset"
+    fi
+fi
 blood --db "$PWD/.blood" check gallery
 if [[ ${2:-} == --native ]]; then
     # Use the fetched library and matching example with the ordinary Linux

@@ -1,5 +1,28 @@
 # Plasma gallery screenshots
 
+## Alert Dialog
+
+[Confirmation and recovery](../alert-dialog.md#private-gallery) in private Xvfb windows at 96 dpi and 1×. Wide windows measure 820 × 486 and narrow windows measure 480 × 470. The baseline had only the ordinary confirmation. All operations in these examples use simulated data.
+
+| State | Dark Regular | Light Compact |
+| --- | --- | --- |
+| Confirmation page · wide · before | [![Confirmation page · wide · before, dark](alert/before-page-wide-dark.png)](alert/before-page-wide-dark.png) | [![Confirmation page · wide · before, light](alert/before-page-wide-light.png)](alert/before-page-wide-light.png) |
+| Confirmation page · wide · after | [![Confirmation page · wide · after, dark](alert/after-page-wide-dark.png)](alert/after-page-wide-dark.png) | [![Confirmation page · wide · after, light](alert/after-page-wide-light.png)](alert/after-page-wide-light.png) |
+| Ordinary confirmation · wide · before | [![Ordinary confirmation · wide · before, dark](alert/before-normal-wide-dark.png)](alert/before-normal-wide-dark.png) | [![Ordinary confirmation · wide · before, light](alert/before-normal-wide-light.png)](alert/before-normal-wide-light.png) |
+| Ordinary confirmation · wide · after | [![Ordinary confirmation · wide · after, dark](alert/after-normal-wide-dark.png)](alert/after-normal-wide-dark.png) | [![Ordinary confirmation · wide · after, light](alert/after-normal-wide-light.png)](alert/after-normal-wide-light.png) |
+| Destructive confirmation · wide · after | [![Destructive confirmation · wide · after, dark](alert/after-danger-wide-dark.png)](alert/after-danger-wide-dark.png) | [![Destructive confirmation · wide · after, light](alert/after-danger-wide-light.png)](alert/after-danger-wide-light.png) |
+| Cancellable operation · wide · after | [![Cancellable operation · wide · after, dark](alert/after-pending-wide-dark.png)](alert/after-pending-wide-dark.png) | [![Cancellable operation · wide · after, light](alert/after-pending-wide-light.png)](alert/after-pending-wide-light.png) |
+| Failure and Retry · wide · after | [![Failure and Retry · wide · after, dark](alert/after-failed-wide-dark.png)](alert/after-failed-wide-dark.png) | [![Failure and Retry · wide · after, light](alert/after-failed-wide-light.png)](alert/after-failed-wide-light.png) |
+| Successful retry · wide · after | [![Successful retry · wide · after, dark](alert/after-success-wide-dark.png)](alert/after-success-wide-dark.png) | [![Successful retry · wide · after, light](alert/after-success-wide-light.png)](alert/after-success-wide-light.png) |
+| Confirmation page · narrow · before | [![Confirmation page · narrow · before, dark](alert/before-page-narrow-dark.png)](alert/before-page-narrow-dark.png) | [![Confirmation page · narrow · before, light](alert/before-page-narrow-light.png)](alert/before-page-narrow-light.png) |
+| Confirmation page · narrow · after | [![Confirmation page · narrow · after, dark](alert/after-page-narrow-dark.png)](alert/after-page-narrow-dark.png) | [![Confirmation page · narrow · after, light](alert/after-page-narrow-light.png)](alert/after-page-narrow-light.png) |
+| Ordinary confirmation · narrow · before | [![Ordinary confirmation · narrow · before, dark](alert/before-normal-narrow-dark.png)](alert/before-normal-narrow-dark.png) | [![Ordinary confirmation · narrow · before, light](alert/before-normal-narrow-light.png)](alert/before-normal-narrow-light.png) |
+| Ordinary confirmation · narrow · after | [![Ordinary confirmation · narrow · after, dark](alert/after-normal-narrow-dark.png)](alert/after-normal-narrow-dark.png) | [![Ordinary confirmation · narrow · after, light](alert/after-normal-narrow-light.png)](alert/after-normal-narrow-light.png) |
+| Destructive confirmation · narrow · after | [![Destructive confirmation · narrow · after, dark](alert/after-danger-narrow-dark.png)](alert/after-danger-narrow-dark.png) | [![Destructive confirmation · narrow · after, light](alert/after-danger-narrow-light.png)](alert/after-danger-narrow-light.png) |
+| Cancellable operation · narrow · after | [![Cancellable operation · narrow · after, dark](alert/after-pending-narrow-dark.png)](alert/after-pending-narrow-dark.png) | [![Cancellable operation · narrow · after, light](alert/after-pending-narrow-light.png)](alert/after-pending-narrow-light.png) |
+| Failure and Retry · narrow · after | [![Failure and Retry · narrow · after, dark](alert/after-failed-narrow-dark.png)](alert/after-failed-narrow-dark.png) | [![Failure and Retry · narrow · after, light](alert/after-failed-narrow-light.png)](alert/after-failed-narrow-light.png) |
+| Successful retry · narrow · after | [![Successful retry · narrow · after, dark](alert/after-success-narrow-dark.png)](alert/after-success-narrow-dark.png) | [![Successful retry · narrow · after, light](alert/after-success-narrow-light.png)](alert/after-success-narrow-light.png) |
+
 ## Dialog
 
 [Short and scrolling dialogs](../dialog.md#private-gallery) in private Xvfb windows at 96 dpi and 1×. Wide windows measure 820 × 486 and narrow windows measure 480 × 470. The baseline had a three-row Workspace panel. The candidate adds a longer example with a final action reached by keyboard.

@@ -55,7 +55,12 @@ pub fn AlertState.request(s: AlertState, action: AlertAction) -> AlertRequest {
 // Keep validation on the redraw path allocation-free even for long messages.
 @budget(max_heap_allocs: 0)
 priv fn has_text(text: str) -> bool {
-    for i in 0..text.len { if text.byte(i) > 32u8 { return true } }
+    let at = 0u64
+    while at < text.len {
+        let ch = std.text.decode_char(text,at)
+        if ch.c > 32 && (ch.c < 127 || ch.c >= 160) && !std.text.is_whitespace(ch.c) { return true }
+        at += ch.len
+    }
     false
 }
 

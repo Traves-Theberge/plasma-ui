@@ -4,26 +4,26 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-27** · **7 of 36 milestones complete** · **25 of 153 capabilities verified** · 30 partial · 98 missing
+**Measured on 2026-12-27** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 29 partial · 98 missing
 
-**In progress** · [2.3 Dialogs and confirmations](PARITY.md#23-dialogs-and-confirmations) · 2 of 4 checks complete for Alert Dialog
+**In progress** · [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) · 0 of 4 checks complete for Tooltip
 
-**Up next** · Tooltip → Hover Card → Sheet → Drawer
+**Up next** · Hover Card → Sheet → Drawer → Toast queue
 
 **[On hold](#on-hold)** · Text and font metrics
 
 <!-- /summary -->
 
-## Now · Alert Dialog
+## Now · Tooltip
 
-**Goal** · Make confirmation a safe, reusable step for ordinary and destructive actions. Keep the existing [confirmation API](../plasma/selection.blood) usable. Reuse [Dialog](dialog.md) for containment, a persistent explanation and focus return.
+**Goal** · Give compact controls a short, accessible explanation on hover and keyboard focus. Reuse [placement](placement.md), the [window stack](stack.md) and [host scheduling](scheduling.md). Keep interactive content for Hover Card.
 
-- [x] [Define cancel-first focus, protected dismissal, pending actions and Linux semantics.](alert-dialog.md#contract)
-- [x] [Check the controller, duplicate suppression, retry, deadlines and owner restoration.](alert-dialog.md#controller-checks)
-- [ ] Exercise both variants by keyboard and pointer in the private gallery. Verify Orca output and capture both themes and densities at wide and narrow sizes.
-- [ ] Compare release footprint, idle frames, allocation and update cost against Dialog. Verify the package and isolated consumer before closing milestone 2.3.
+- [ ] Specify delay, focus, Escape, pointer departure, owner removal, accessibility and placement when space is tight.
+- [ ] Implement and test timing, keyboard and pointer transitions, collision handling, teardown and accessible description without changing the trigger name or Tab order.
+- [ ] Exercise both densities and themes at wide and narrow sizes in private windows. Check AT-SPI and Orca and capture the result.
+- [ ] Compare release size, startup, idle and updates against Alert Dialog. Verify package and consumer compatibility.
 
-**What follows** · Tooltip and Hover Card begin 2.4. Text and font metrics remain on hold separately.
+**What follows** · Hover Card, Sheet and Drawer continue milestone 2.4. Text and font metrics remain on hold separately.
 
 ## On hold
 
@@ -59,6 +59,8 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-27 | Alert Dialog closed milestone 2.3. The audit moved from 25 HAVE / 30 PARTIAL / 98 MISSING to 26 / 29 / 98, and from 7 to 8 of 36 complete milestones. Both Blood versions passed the gallery and Orca checks. Tooltip starts 2.4. | [Release probes](alert-dialog.md#release-probes), [compatibility](alert-dialog.md#compatibility) |
+| 2026-12-27 | Rejected Unicode whitespace-only alert labels. All 164 gallery tests passed. Checked cancel-first focus, pending cancellation, failure, Retry and focus return in private windows. Orca and independent AT-SPI checks passed. | [Controller](alert-dialog.md#controller-checks), [private checks](alert-dialog.md#private-gallery), [screenshots](screenshots/README.md#alert-dialog) |
 | 2026-12-27 | Published Plasma UI under the MIT License and updated the guides to match. No capability status changed. | [License](../LICENSE) |
 | 2026-12-27 | Tabs moved from MISSING to PARTIAL with horizontal page tabs. The gallery passed all 164 tests on Linux. The starter app ran on Windows for the first time, on one machine. Mouse clicks worked in both columns. Keyboard activation is not proven. On Windows, 162 gallery tests passed and two could not link the Linux typesetting code. Alert Dialog stays active, and closing it should now give 26 HAVE / 29 PARTIAL / 98 MISSING. | [Tabs](PARITY.md#52-collection-interactions), [Windows run](getting-started.md#what-is-proven-on-windows) |
 | 2026-12-27 | The gallery passed 163 tests. The alert controller rejects stale replies and returns a cancellable ticket. The redraw allocation test caught and verified a fix for string copies. | [Alert Dialog](alert-dialog.md#controller-checks) |
@@ -207,7 +209,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | Phase | Milestones done | Verified | Partial | Missing |
 |---|---:|---:|---:|---:|
 | [1. Focus, theme and host contracts](PARITY.md#1-focus-theme-and-host-contracts) | 5/6 | 15/16 | 1 | 0 |
-| [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 2/5 | 9/16 | 1 | 6 |
+| [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 3/5 | 10/16 | 0 | 6 |
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 0/6 | 1/30 | 9 | 20 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 0/4 | 0/17 | 9 | 8 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 3 | 19 |
@@ -225,8 +227,8 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [1.6 Versioned package](PARITY.md#16-versioned-package) | Complete | 1/1 | — |
 | [2.1 Layer ownership and dismissal](PARITY.md#21-layer-ownership-and-dismissal) | Complete | 5/5 | — |
 | [2.2 Anchored popups](PARITY.md#22-anchored-popups) | Complete | 3/3 | — |
-| [2.3 Dialogs and confirmations](PARITY.md#23-dialogs-and-confirmations) | **In progress** | 1/2 | Alert Dialog |
-| [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) | Planned | 0/4 | Tooltip |
+| [2.3 Dialogs and confirmations](PARITY.md#23-dialogs-and-confirmations) | Complete | 2/2 | — |
+| [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) | **In progress** | 0/4 | Tooltip |
 | [2.5 Notifications](PARITY.md#25-notifications) | Planned | 0/2 | Toast queue |
 | [3.1 Actions and toggles](PARITY.md#31-actions-and-toggles) | Planned | 1/4 | Button |
 | [3.2 Binary and exclusive choices](PARITY.md#32-binary-and-exclusive-choices) | Planned | 0/4 | Switch |

@@ -280,11 +280,12 @@ To see every Plasma control instead, on Linux, [run the gallery](../README.md#bu
 | Earlier revision `83417068f153`: fetch from GitHub with an empty cache, then `blood check` | Pass | Pass |
 | Earlier revision: app above, system wgpu-native, on a private X display | Opens | Opens |
 | Earlier revision: app above, staged build, on a private X display | Opens | Opens |
-| Current library: gallery tests | 163 of 163 | 163 of 163 |
+| Current library with Tabs and Alert Dialog, Linux gallery tests | 164 of 164 | 164 of 164 |
+| [Alert Dialog](alert-dialog.md#compatibility) in private Xvfb windows, keyboard, pointer and Orca | Pass | Pass |
 
 Blood's `pkg/` sources, including `ui`, are identical in the two releases. The 0.0.25 API report lists no added, changed or removed APIs, and its notes list no breaking changes. No Plasma-specific problem appeared in these checks.
 
-Set `toolchain: "0.0.25"` in your own workspace to use it. This repository's scripts still require 0.0.24, so `./run.sh` will not use 0.0.25 without editing `scripts/blood-env` and `workspace.blood`. Performance, Wayland and interactive input were not compared between the releases.
+Set `toolchain: "0.0.25"` in your own workspace to use it. This repository's scripts still require 0.0.24, so `./run.sh` will not use 0.0.25 without editing `scripts/blood-env` and `workspace.blood`. The Alert Dialog test used a disposable 0.0.25 workspace. Cross-version performance, Wayland and physical input remain unverified.
 
 ## Versions and stability
 
