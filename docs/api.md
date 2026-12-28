@@ -82,7 +82,7 @@ Start with `plasma.Palette {}`, `plasma.Palette.light()` or `plasma.Palette.cont
 | --- | --- |
 | `background`, `surface`, `control`, `hover` | Window, panel, interactive surface and hover fill |
 | `border`, `outline` | Dividers and the outlines of panels and cards |
-| `field_edge` | The edge of text fields and select triggers, 3:1 or better against the page, surfaces and the control fill |
+| `field_edge` | The edge of text fields and select triggers, 3:1 or better against the page, surfaces and the control fill; a disabled select trigger keeps the quieter `outline` edge |
 | `focus` | Focus and pressed outlines on neutral controls, independent of accent |
 | `text`, `muted` | Primary and secondary labels |
 | `accent`, `active_thumb` | Selected fill and its foreground |
