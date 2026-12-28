@@ -293,6 +293,7 @@ test "moving toward an open submenu keeps it open, and stopping on another entry
     let ev = ui.engine.HostEvent { kind: ui.engine.EV_MOVE,mods: 0,a: ((other.x+20.0)*16.0).to_i32(),b: ((other.y+8.0)*16.0).to_i32(),t_ns: 0 }
     let _ = gallery.filter_layer(mut s,mut w,ev)
     menu_input(mut w,mut s,.Move { x: other.x+20.0,y: other.y+8.0 })
+    menu_input(mut w,mut s,.Tick { now_ns: w.now_ns+400_000_000 })
     assert w.rect_of(menu.panel(1)) is .None && focused_entry(w,s) == "Delete"
 }
 
