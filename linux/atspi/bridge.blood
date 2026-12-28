@@ -219,6 +219,14 @@ priv fn name_panel<Msg>(scene: ui.Scene<Msg>, mut node: ui.engine.A11yNode, byte
     let group = node.role == ui.engine.Role.Group.raw()
     if (!group && node.role != ui.engine.Role.Dialog.raw()) || node.label_len != 0 || node.value_len == 0 { return }
     let panel = ui.Id { bits: node.id }
+    // A Command palette has no heading. Its filter and spoken row identify it.
+    if !group && scene.a11y.node(panel.child("search").child("filter")) is .Some(filter) && filter.role is .TextField &&
+        scene.a11y.node(panel.child("said")) is .Some(said) && said.role is .Label {
+        node.label_at = node.value_at
+        node.label_len = node.value_len
+        node.value_len = 0u32
+        return
+    }
     let title = if scene.a11y.node(panel.child("header").child("title")) is .Some(h) { h }
         else { let .Some(t) = scene.a11y.node(panel.child("title")) else { return }; t }
     if !(title.role is .Heading) || title.label_len != node.value_len { return }
