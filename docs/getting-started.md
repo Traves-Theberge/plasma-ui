@@ -13,7 +13,7 @@ Use this guide to add Plasma to a new Blood app and open a window that shows it 
 | Platforms | Linux x86-64 is tested. The app in this guide was [run on one Windows x86-64 machine](#what-is-proven-on-windows). The gallery is Linux only. |
 | Stability | Experimental, with [no compatibility promise](#versions-and-stability). |
 
-`main` has buttons, switches, checkboxes, segments, labeled fields, searchable selects, sliders, toggles, popovers, dialogs, dragging, theme tokens and keyboard focus tools. Other guides may still call some of these local or working-tree features. They are now on `main`. [Alert Dialog](alert-dialog.md) supports cancellation and retry. The [Rust port](../rust/README.md) is a separate library in progress.
+`main` has buttons, switches, checkboxes, segments, horizontal page tabs, labeled fields, searchable selects, sliders, toggles, popovers, dialogs, dragging, theme tokens and keyboard focus tools. Other guides may still call some of these local or working-tree features. They are now on `main`. [Alert Dialog](alert-dialog.md) supports cancellation and retry. The [Rust port](../rust/README.md) is a separate library in progress.
 
 ## Prepare Linux
 
