@@ -59,6 +59,8 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-28 | Documented 36 components and patterns with a checked example on each page. | [Core controls](https://github.com/joenilan/plasma-ui/pull/13), [Values](https://github.com/joenilan/plasma-ui/pull/14), [Forms](https://github.com/joenilan/plasma-ui/pull/15), [Presentation](https://github.com/joenilan/plasma-ui/pull/17), [Pickers](https://github.com/joenilan/plasma-ui/pull/18), [Display](https://github.com/joenilan/plasma-ui/pull/19), [Window host](https://github.com/joenilan/plasma-ui/pull/20), [Overlays](https://github.com/joenilan/plasma-ui/pull/21) |
+| 2026-12-28 | Added the guide checker, palette measurements and a changelog with a release note outline. | [Examples](https://github.com/joenilan/plasma-ui/pull/11), [contrast](https://github.com/joenilan/plasma-ui/pull/12), [release notes](https://github.com/joenilan/plasma-ui/pull/22) |
 | 2026-12-28 | Added a complete switch example and a component coverage table to the README. | [First window](https://github.com/joenilan/plasma-ui/pull/8) |
 | 2026-12-28 | Added prompts for review steps and verification limits. | [Pull request template](https://github.com/joenilan/plasma-ui/pull/7) |
 | 2026-12-28 | Added prompts for layout, keyboard and assistive input reports. | [Bug report template](https://github.com/joenilan/plasma-ui/pull/6) |
