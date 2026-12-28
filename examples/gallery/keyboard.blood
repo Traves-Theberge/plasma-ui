@@ -154,10 +154,10 @@ fn keyboard_example(demo: KeyboardDemo, mut v: ui.View<Msg>, p: plasma.Palette, 
             v.describe_heading()
         }
         v.text_box("aliases","Alt S   Select       Alt M   Move       Alt D   Draw",.Fill,.Hug,text)
-        file_example(demo.file,mut v,p)
         v.col("code",ui.Box { gap: p.tokens.space.tight, pad: padding, style: block }) { mut v =>
             v.text_box("bind","plasma.direction_style(mut v,dir)",.Fill,.Hug,mono)
             v.text_box("handle","keys.directed(dir)",.Fill,.Hug,mono)
         }
+        file_example(demo.file,mut v,p)
     }
 }
