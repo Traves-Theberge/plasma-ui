@@ -14,7 +14,7 @@ priv fn tab_labels() -> [str;4] { ["General","Devices","Accounts","Advanced"] }
 priv fn tabs_policy(demo: TabsDemo) -> plasma.KeyGroup {
     let root = sample_id(3)
     plasma.KeyGroup {
-        before: root.child("activation"), after: root.child("layout").child("opt0"),
+        before: root.child("activation"), after: root.child("sections").child("panel").child("first"),
         axis: .Vertical, activate_on_focus: demo.automatic
     }
 }
@@ -41,6 +41,8 @@ fn tabs_example(demo: TabsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
         plasma.tabs_with(mut v,"tabs",labels,demo.selected,group,TAB_OFF,p,send_tab)
         plasma.tab_panel(mut v,"panel",labels,demo.selected) { mut v =>
             v.text("body","Settings for this section.",text)
+            plasma.button(mut v,"first","Back to General",.Normal,p,send_tab(.Activate(plasma.tab_id(sample_id(3).child("sections").child("tabs"),0))))
+            plasma.group_entry(mut v,group,send_tab)
         }
     }
 }

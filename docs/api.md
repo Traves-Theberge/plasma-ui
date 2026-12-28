@@ -558,7 +558,7 @@ Message factories such as `pick` run when the view is built. Keep them free of s
 
 Use `tabs` for a short horizontal row where every arrow may switch the page at once and each tab can be its own Tab stop. Use `tabs_with` when the set should be one Tab stop, run vertically, skip disabled tabs or wait for Enter before switching.
 
-`tabs_with` takes the `KeyGroup` described under [Keyboard navigation](#keyboard-navigation). Its `axis` sets the layout, `activate_on_focus` picks automatic or manual activation, and `before` and `after` name the neighbors, which need `group_entry` as usual. Keep one `plasma.RovingFocus {}` and the selected index in application state. `disabled` follows the labels and missing entries are enabled.
+`tabs_with` takes the `KeyGroup` described under [Keyboard navigation](#keyboard-navigation). Its `axis` sets the layout, `activate_on_focus` picks automatic or manual activation, and `before` and `after` name the neighbors, which need `group_entry` as usual. Keep one `plasma.RovingFocus {}` and the selected index in application state. `disabled` follows the labels and missing entries are enabled. A disabled tab uses the theme's `disabled_text`, or halfway between muted text and the surface.
 
 The [gallery example](../examples/gallery/tabs.blood) compiles this:
 

@@ -206,6 +206,15 @@ pub fn tabs_with<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], selected: u6
     words.tabs_with(mut v,key,labels,selected,group,disabled,p,send)
 }
 
+/// The text of a disabled tab. An unselected tab is already muted, so without a
+/// theme's `disabled_text` this goes halfway from muted to the surface.
+pub fn Palette.tab_off_ink(p: Palette) -> u32 {
+    if p.tokens.interaction.disabled_text is .Some(c) { return c }
+    let out = 0u32
+    for shift in [16u32,8,0] { out |= ((((p.muted >> shift) & 255) + ((p.surface >> shift) & 255)) / 2) << shift }
+    out
+}
+
 pub fn Labels.tabs_with<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, labels: [str], selected: u64,
     group: KeyGroup, disabled: [bool], p: Palette, send: |NavEvent| -> Msg) {
     if labels.len() == 0 { return }
@@ -225,7 +234,7 @@ pub fn Labels.tabs_with<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label
             radius: p.tokens.corners.control,
             bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke,
             pressed_border: .Some(ink(p.focus)), hover_bg: .Some(if off { ui.Color.clear() } else { ink(p.hover) }),
-            color: .Some(ink(if off { p.disabled_ink() } else if active { p.text } else { p.muted }))
+            color: .Some(ink(if off { p.tab_off_ink() } else if active { p.text } else { p.muted }))
         })
         v.stack("tab${i}",ui.Box { w: if vertical { .Fill } else { .Hug } }) { mut v =>
             let id = v.scope_id().child("target")

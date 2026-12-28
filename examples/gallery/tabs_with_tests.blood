@@ -152,3 +152,10 @@ test "Tab and Shift+Tab enter on the selected tab, also after the arrows have mo
         assert w.focused() == plasma.tab_id(strip_id(),2) && s.selected == 2
     }
 }
+
+test "a disabled tab differs from an unselected one in every built-in theme" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        let p = plasma.Theme { mode }.palette()
+        assert p.tab_off_ink() != p.muted && p.tab_off_ink() != p.text && p.tab_off_ink() != p.surface
+    }
+}
