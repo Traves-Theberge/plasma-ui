@@ -1,0 +1,51 @@
+namespace gallery
+
+@derive(Copy)
+pub enum GridLayoutEvent { Edit(plasma.GridEvent) }
+
+priv fn dashboard() -> Vec<plasma.GridWidget> {
+    let items: Vec<plasma.GridWidget> = []
+    items.push(plasma.GridWidget { key: 1,title: "Meters",cell: plasma.GridCell { wide: 2 } })
+    items.push(plasma.GridWidget { key: 2,title: "Tempo",cell: plasma.GridCell { column: 2 } })
+    items.push(plasma.GridWidget { key: 3,title: "Tracks",cell: plasma.GridCell { row: 1,wide: 3 },min_wide: 2 })
+    move items
+}
+
+pub struct GridLayoutDemo {
+    layout: plasma.GridLayout = plasma.GridLayout { columns: 3,rows: 4 }
+    items: Vec<plasma.GridWidget> = dashboard()
+    edit: plasma.GridEdit = plasma.GridEdit.new()
+}
+
+pub fn GridLayoutDemo.handle(mut d: GridLayoutDemo, e: GridLayoutEvent) {
+    match e { .Edit(event) => { let _ = d.edit.handle(d.layout,mut d.items,event) } }
+}
+
+/// Run after layout, including when the page is removed during a drag.
+pub fn GridLayoutDemo.settle<Msg>(mut d: GridLayoutDemo, mut w: ui.Scene<Msg>, parent: ui.Id) -> bool {
+    if d.edit.active is .None { return false }
+    let r = w.rect_of(parent.child("dashboard")) ?? ui.Rect.zero()
+    if !d.edit.sync(d.layout,d.items.view_of(),r.w) { return false }
+    w.invalidate()
+    true
+}
+
+pub fn GridLayoutDemo.draw<Msg>(d: GridLayoutDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(GridLayoutEvent) -> Msg) {
+    let g = d.layout
+    let small = g.stacked(width)
+    let items = if !small && d.edit.active is .Some(_) { d.edit.preview.view_of() } else { d.items.view_of() }
+    let root = g.open(mut v,"dashboard",items,width)
+    let style = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.accent)
+    for rank in 0..items.len {
+        let item = items[g.index(items,width,rank)]
+        let groups = g.widget(mut v,item,rank,width,d.edit,p,|e| send(.Edit(e)))
+        let value = match item.key { 1 => "-12 dB", 2 => "96 BPM", _ => "8 tracks" }
+        v.text_box("value",value,.Fill,.Hug,style)
+        plasma.grid_close(mut v,move groups,g,item,width,d.edit,p,|e| send(.Edit(e)))
+    }
+    v.end(move root)
+    let help = if small { "Widen to edit the layout" } else if d.edit.announcement.len > 0 { d.edit.announcement }
+        else { "Drag a title or +. Enter to move, Shift + arrows to resize." }
+    plasma.typography(mut v,"grid-help",help,.Caption,p)
+}

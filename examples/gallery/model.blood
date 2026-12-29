@@ -145,6 +145,9 @@ pub fn State.feedback(s: State) -> (plasma.AnnouncementKind,str) {
     if s.more.active && s.more.page == .Code { return (.Status,s.more.code.feedback()) }
     if s.more.active && s.more.page == .Chat { return (.Status,s.more.chat.feedback()) }
     if s.more.active && s.more.page == .Talk { return (.Status,s.more.talk.notice.clone()) }
+    if s.more.active && s.more.page == .Slides { return (.Status,s.more.slides.notice.clone()) }
+    if s.more.active && s.more.page == .Board { return (.Status,s.more.board.edit.announcement.clone()) }
+    if s.more.active && s.more.page == .Survey { return (.Status,s.more.survey.status.clone()) }
     if s.more.active && s.more.page == .Results { return (.Status,s.more.results.feedback.clone()) }
     if s.page == KEYBOARD { return (.Status,s.keys.file.status()) }
     if s.page == 6 && !s.labels.active { return (.Status,s.connection()) }
@@ -376,7 +379,7 @@ pub fn State.matches(s: State, i: u64) -> bool {
     (i == 8 && std.text.contains("alert dialog destructive warning retry busy",q)) ||
     (i == 7 && std.text.contains("layout adaptive container resizing breakpoint",q)) ||
     (i == 4 && std.text.contains("motion transition animation settings row",q)) ||
-    (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter more accordion collapsible sections range color picker rating pagination breadcrumb stepper scroll area scrollbar fade status bar toolbar menubar menu tree file tree virtual list sidebar resizable split panes workspace navigation stack history back menu code block syntax diff changes conversation message bubble attachment reaction marker agent steps task plan tool call approval queue reasoning thought results stack trace test terminal subagent prompt suggestion context tokens model selector sources citation checkpoint chat reply stream",q)) ||
+    (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter more accordion collapsible sections range color picker rating pagination breadcrumb stepper scroll area scrollbar fade status bar toolbar menubar menu tree file tree virtual list sidebar resizable split panes workspace navigation stack history back menu code block syntax diff changes conversation message bubble attachment reaction marker agent steps task plan tool call approval queue reasoning thought results stack trace test terminal subagent prompt suggestion context tokens model selector sources citation checkpoint chat reply stream settings preferences reset defaults carousel slides slideshow questionnaire survey questions review grid layout dashboard widgets",q)) ||
     (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin shortcut sheet",q)) ||
     (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus drag and drop command palette search actions",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
 }

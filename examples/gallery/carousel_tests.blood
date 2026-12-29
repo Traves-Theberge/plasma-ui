@@ -1,0 +1,215 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum CarouselMsg { Demo(plasma.CarouselEvent) }
+
+struct CarouselFixture {
+    demo: gallery.CarouselDemo = gallery.CarouselDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+}
+
+priv fn carousel_send(e: plasma.CarouselEvent) -> CarouselMsg { .Demo(e) }
+
+priv fn carousel_draw(s: CarouselFixture, mut v: ui.View<CarouselMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    s.demo.draw(mut v,270.0,s.theme.palette(),carousel_send)
+    v.end(move host)
+}
+
+priv fn carousel_on(mut s: CarouselFixture, move msg: CarouselMsg, move cmds: ui.Cmds<CarouselMsg>) -> ui.Cmds<CarouselMsg> {
+    match move msg { .Demo(e) => s.demo.handle(e,ui.key("host"),mut cmds) }
+    move cmds
+}
+
+priv fn carousel_step(mut w: ui.Scene<CarouselMsg>, s: CarouselFixture) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},carousel_draw)
+}
+
+priv fn carousel_input(mut w: ui.Scene<CarouselMsg>, mut s: CarouselFixture, ev: ui.Input) {
+    w.input_with(mut s,ev,carousel_draw,carousel_on)
+    carousel_step(mut w,s)
+}
+
+priv fn carousel_press(mut w: ui.Scene<CarouselMsg>, mut s: CarouselFixture, id: ui.Id, keyboard: bool) {
+    if keyboard {
+        carousel_input(mut w,mut s,.Focus(id))
+        carousel_input(mut w,mut s,.Key { key: .Enter })
+    } else {
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && r.h > 0.0
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        carousel_input(mut w,mut s,.Move { x,y })
+        carousel_input(mut w,mut s,.Down { x,y })
+        carousel_input(mut w,mut s,.Up { x,y })
+    }
+}
+
+priv fn deck_root() -> ui.Id { ui.key("host").child("carousel") }
+
+test "carousel routes manual changes, skips disabled ends and keeps one marker stop" {
+    for keyboard in [false,true] {
+        let s = CarouselFixture { rtl: keyboard }
+        let w = ui.Scene.new<CarouselMsg>(270.0,400.0)
+        carousel_step(mut w,s)
+        let root = deck_root()
+        let nav = root.child("nav")
+        let marks = nav.child("markers")
+        let prev = plasma.button_id(nav.child("previous"))
+        let next = plasma.button_id(nav.child("next"))
+        let play = plasma.button_id(root.child("playback").child("toggle"))
+        assert w.a11y.node(prev) is .Some(n) && n.role is .Button && (n.flags & ui.DISABLED) != 0
+        assert w.a11y.speak(prev) == "Previous slide, button, dimmed"
+        assert w.a11y.speak(next) == "Next slide, button"
+        assert w.a11y.speak(play) == "Pause slideshow, button"
+        carousel_press(mut w,mut s,prev,keyboard)
+        assert s.demo.deck.current() == 10 && s.demo.notice == ""
+        carousel_press(mut w,mut s,play,keyboard)
+        assert w.a11y.speak(play) == "Play slideshow, button"
+        carousel_press(mut w,mut s,play,keyboard)
+        assert w.a11y.speak(play) == "Pause slideshow, button"
+        carousel_press(mut w,mut s,next,keyboard)
+        assert s.demo.deck.current() == 20 && s.demo.notice == "Mixer, slide 2 of 4"
+        assert w.a11y.speak(play) == "Play slideshow, button"
+        assert w.a11y.node(root.index(10).child("title")) is .None && w.rect_of(root.index(10)) is .None
+        assert std.text.contains(w.a11y.speak(root.index(20)),"Mixer, slide 2 of 4")
+        assert std.text.contains(w.a11y.speak(marks),"Mixer, slide 2 of 4")
+        assert w.a11y.node(marks) is .Some(n) && n.role is .Group && (n.flags & ui.SELECTED) != 0
+        carousel_press(mut w,mut s,prev,keyboard)
+        assert s.demo.deck.current() == 10 && w.focused() == marks
+        carousel_input(mut w,mut s,.Key { key: .Tab })
+        assert w.focused() == next
+        carousel_input(mut w,mut s,.Key { key: .Tab,mods: ui.Mods { shift: true } })
+        assert w.focused() == marks
+        carousel_input(mut w,mut s,.Key { key: if s.rtl { .Left } else { .Right } })
+        assert s.demo.deck.current() == 20
+        carousel_input(mut w,mut s,.Key { key: if s.rtl { .Right } else { .Left } })
+        assert s.demo.deck.current() == 10
+        carousel_input(mut w,mut s,.Key { key: .End })
+        assert s.demo.deck.current() == 40 && w.focused() == marks
+        assert w.a11y.node(next) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        assert w.a11y.node(play) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        carousel_input(mut w,mut s,.Key { key: .Home })
+        assert s.demo.deck.current() == 10
+        carousel_press(mut w,mut s,marks.index(30),false)
+        assert s.demo.deck.current() == 30 && w.focused() == marks
+        carousel_press(mut w,mut s,next,keyboard)
+        assert s.demo.deck.current() == 40 && w.focused() == marks
+        let _ = s.demo.settle(w,ui.key("host"),100,false)
+        assert s.demo.wakeup() is .Idle
+    }
+}
+
+test "carousel deadlines hold for pointer and focus, respect motion and stop at the end" {
+    let s = CarouselFixture {}
+    let w = ui.Scene.new<CarouselMsg>(270.0,400.0)
+    let parent = ui.key("host")
+    let period = 5_000_000_000u64
+    carousel_step(mut w,s)
+    let _ = s.demo.settle(w,parent,0,false)
+    assert s.demo.wakeup() is .At { deadline_ns } && deadline_ns == period
+    assert !s.demo.advance(period-1) && s.demo.advance(period)
+    assert s.demo.deck.current() == 20 && s.demo.notice == ""
+    w.invalidate()
+    carousel_step(mut w,s)
+    carousel_input(mut w,mut s,.Move { x: 50.0,y: 50.0 })
+    let _ = s.demo.settle(w,parent,period,false)
+    assert s.demo.wakeup() is .Idle && !s.demo.advance(period*2)
+    carousel_input(mut w,mut s,.Move { x: 50.0,y: 390.0 })
+    let _ = s.demo.settle(w,parent,period*2,false)
+    assert s.demo.wakeup() is .At { deadline_ns } && deadline_ns == period*3
+    carousel_input(mut w,mut s,.Focus(deck_root().child("nav").child("markers")))
+    let _ = s.demo.settle(w,parent,period*2,false)
+    assert s.demo.wakeup() is .Idle
+    for caller in [true,false] {
+        let a = CarouselFixture {}
+        let scene = ui.Scene.new<CarouselMsg>(270.0,400.0)
+        carousel_step(mut scene,a)
+        let _ = a.demo.settle(scene,parent,0,false)
+        if !caller { scene.prefer(.Reduced) }
+        assert a.demo.settle(scene,parent,1,caller)
+        assert a.demo.wakeup() is .Idle && !a.demo.advance(period)
+    }
+    let a = CarouselFixture {}
+    let scene = ui.Scene.new<CarouselMsg>(270.0,400.0)
+    carousel_step(mut scene,a)
+    let _ = a.demo.settle(scene,parent,0,false)
+    for i in 1u64..4u64 { assert a.demo.advance(period*i) }
+    assert a.demo.deck.current() == 40 && a.demo.wakeup() is .Idle
+}
+
+test "carousel rejects invalid slides, ignores stale picks and wraps by stable key" {
+    let one = plasma.CarouselSlide { key: 42,label: "First" }
+    for bad in [plasma.CarouselSlide { key: 0,label: "Zero" },plasma.CarouselSlide { key: 1,label: "  " },one.clone()] {
+        assert plasma.Carousel.new([one.clone(),bad.clone()]).current() == 0
+    }
+    let c = plasma.Carousel.new([one.clone(),plasma.CarouselSlide { key: 5,label: "Last" }],true)
+    let cmds = ui.Cmds.new<CarouselMsg>()
+    c.handle(.Pick(100),deck_root(),mut cmds)
+    assert c.current() == 42 && c.take_announcement() == ""
+    c.handle(.Previous,deck_root(),mut cmds)
+    assert c.current() == 5 && c.take_announcement() == "Last, slide 2 of 2"
+    c.handle(.Next,deck_root(),mut cmds)
+    assert c.current() == 42 && c.wakeup() is .Idle
+}
+
+test "carousel slides fit 270 points in both directions and all palettes" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let s = CarouselFixture { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<CarouselMsg>(270.0,400.0)
+                for page in 0..4u64 {
+                    let cmds = ui.Cmds.new<CarouselMsg>()
+                    s.demo.handle(.Slot(page),ui.key("host"),mut cmds)
+                    w.invalidate()
+                    carousel_step(mut w,s)
+                    assert w.slab.v.decl.len() > 0
+                    for i in 0..w.slab.v.decl.len() {
+                        let r = w.rect_of(w.slab.v.decl.id[i]) ?? ui.Rect { x: -1.0,y: -1.0,w: 0.0,h: 0.0 }
+                        assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "carousel slides allocate nothing on 100 warm redraws each" {
+    let s = CarouselFixture {}
+    let w = ui.Scene.new<CarouselMsg>(270.0,400.0)
+    for page in 0..4u64 {
+        let cmds = ui.Cmds.new<CarouselMsg>()
+        s.demo.handle(.Slot(page),ui.key("host"),mut cmds)
+        for _ in 0..10u64 { w.invalidate(); carousel_step(mut w,s) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { w.invalidate(); carousel_step(mut w,s) }
+        let used = std.perf.heap_allocs()-before
+        assert used == 0
+    }
+}
+
+test "carousel pause and manual changes cancel an armed deadline even outside the deck" {
+    let s = CarouselFixture {}
+    let w = ui.Scene.new<CarouselMsg>(270.0,400.0)
+    let parent = ui.key("host")
+    let cmds = ui.Cmds.new<CarouselMsg>()
+    carousel_step(mut w,s)
+    let _ = s.demo.settle(w,parent,0,false)
+    assert s.demo.wakeup() is .At { .. }
+    s.demo.handle(.Toggle,parent,mut cmds)
+    assert s.demo.wakeup() is .Idle
+    s.demo.handle(.Toggle,parent,mut cmds)
+    let _ = s.demo.settle(w,parent,1,false)
+    assert s.demo.wakeup() is .At { .. }
+    s.demo.handle(.Pick(30),parent,mut cmds)
+    assert s.demo.notice == "Monitor, slide 3 of 4"
+    assert s.demo.wakeup() is .Idle
+    w.invalidate()
+    carousel_step(mut w,s)
+    let _ = s.demo.settle(w,parent,2,false)
+    assert s.demo.wakeup() is .Idle && !s.demo.advance(10_000_000_000)
+}

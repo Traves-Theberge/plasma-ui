@@ -1,0 +1,298 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum QuestionKind { Single, Multiple, Text }
+
+pub struct Question {
+    key: str
+    prompt: str
+    kind: QuestionKind
+    detail: str = ""
+    required: bool = false
+    choices: Vec<RadioItem> = []
+}
+
+pub enum QuestionnaireEvent {
+    Select(NavEvent), Toggle(u64), Write(ui.FieldChange), Back, Next, Skip, Edit(u64), Submit
+}
+
+@derive(Copy, Eq)
+pub enum QuestionnairePhase { Asking, Review, Submitted }
+
+priv struct QuestionRow {
+    item: Question
+    progress: str
+    selected: Vec<bool> = []
+    field: ui.TextField = ui.TextField {}
+    summary: str = ""
+}
+
+/// Application-owned answers and navigation. Construct a fresh value to restart.
+pub struct Questionnaire {
+    priv rows: Vec<QuestionRow> = []
+    priv at: u64 = 0
+    priv phase: QuestionnairePhase = .Asking
+    priv editing: bool = false
+    priv invalid: bool = false
+}
+
+priv fn Question.valid(q: Question) -> bool {
+    if q.key.trim_view().len() == 0 || q.prompt.trim_view().len() == 0 { return false }
+    if q.kind is .Text { return q.choices.len() == 0 }
+    let enabled = false
+    for i in 0..q.choices.len() {
+        let item = q.choices[i]
+        if item.key.trim_view().len() == 0 || item.label.trim_view().len() == 0 { return false }
+        if !item.disabled { enabled = true }
+        for j in 0..i {
+            if item.key == q.choices[j].key || item.label == q.choices[j].label { return false }
+        }
+    }
+    enabled
+}
+
+/// Invalid definitions produce an empty, inert form. Prompts name the Edit buttons.
+pub fn Questionnaire.new(items: [Question]) -> Questionnaire {
+    let s = Questionnaire {}
+    for i in 0..items.len {
+        if !items[i].valid() { return Questionnaire {} }
+        for j in 0..i {
+            if items[i].key == items[j].key || items[i].prompt == items[j].prompt { return Questionnaire {} }
+        }
+        let row = QuestionRow { item: items[i].clone(),progress: "Question ${i+1} of ${items.len}" }
+        for _ in 0..items[i].choices.len() { row.selected.push(false) }
+        s.rows.push(move row)
+    }
+    move s
+}
+
+pub fn Questionnaire.len(s: Questionnaire) -> u64 { s.rows.len() }
+pub fn Questionnaire.phase(s: Questionnaire) -> QuestionnairePhase { s.phase }
+pub fn Questionnaire.current(s: Questionnaire) -> u64 { s.at }
+pub fn Questionnaire.invalid(s: Questionnaire) -> bool { s.invalid }
+
+pub fn Questionnaire.selected(s: Questionnaire, at: u64, choice: u64) -> bool {
+    at < s.rows.len() && choice < s.rows[at].selected.len() && s.rows[at].selected[choice]
+}
+
+/// Committed text or the selected labels in declaration order. Blank means skipped.
+pub fn Questionnaire.answer(s: Questionnaire, at: u64) -> view str from { s } {
+    if at >= s.rows.len() { return "" }
+    let row = s.rows[at]
+    if row.item.kind is .Text { return row.field.value }
+    row.summary
+}
+
+/// The error now shown, or an empty string.
+pub fn Questionnaire.error(s: Questionnaire) -> str {
+    if !s.invalid || !(s.phase is .Asking) || s.at >= s.rows.len() { return "" }
+    match s.rows[s.at].item.kind {
+        .Single => "Choose one answer.", .Multiple => "Choose at least one answer.", .Text => "Enter an answer."
+    }
+}
+
+/// One sentence to announce after each event. A choice only says its own name
+/// when it takes focus, so this carries the question, the error or the step.
+pub fn Questionnaire.status(s: Questionnaire) -> str {
+    if s.rows.len() == 0 { return "" }
+    match s.phase {
+        .Submitted => "Answers submitted"
+        .Review => "Review answers"
+        .Asking => if s.invalid { s.error() } else { "${s.rows[s.at].progress}, ${s.rows[s.at].item.prompt}" }
+    }
+}
+
+priv fn QuestionRow.summarize(mut row: QuestionRow) {
+    let text = ""
+    for i in 0..row.selected.len() {
+        if !row.selected[i] { continue }
+        let label = row.item.choices[i].label
+        text = if text.len == 0 { label.clone() } else { "${text}, ${label}" }
+    }
+    row.summary = move text
+}
+
+priv fn QuestionRow.choice(row: QuestionRow, root: ui.Id, i: u64) -> ui.Id {
+    let id = root.child(row.item.key)
+    let key = row.item.choices[i].key
+    if row.item.kind is .Single { return radio_group_id(id.child("single"),key) }
+    checkbox_id(id.child("multiple").child(key))
+}
+
+priv fn QuestionRow.group(row: QuestionRow, root: ui.Id, back: bool, rtl: bool) -> KeyGroup {
+    let nav = root.child(row.item.key).child("actions")
+    KeyGroup { axis: .Vertical,rtl,before: ui.Id.none(),
+        after: button_id(nav.child(if back { "back" } else if row.item.required { "next" } else { "skip" })) }
+}
+
+priv fn QuestionRow.picked(row: QuestionRow, root: ui.Id) -> ui.Id {
+    for i in 0..row.selected.len() { if row.selected[i] { return row.choice(root,i) } }
+    ui.Id.none()
+}
+
+/// First enabled answer, or the matching Edit button on review.
+pub fn Questionnaire.focus_id(s: Questionnaire, root: ui.Id) -> ui.Id {
+    if root.is_none() || s.rows.len() == 0 || s.phase is .Submitted { return ui.Id.none() }
+    let row = s.rows[s.at]
+    let id = root.child(row.item.key)
+    if s.phase is .Review { return button_id(root.child("rows").child(row.item.key).child("edit")) }
+    if row.item.kind is .Text { return id.child("text") }
+    for i in 0..row.item.choices.len() {
+        if !row.item.choices[i].disabled { return row.choice(root,i) }
+    }
+    ui.Id.none()
+}
+
+priv fn QuestionRow.select<Msg>(mut row: QuestionRow, root: ui.Id, back: bool, event: NavEvent,
+    mut cmds: ui.Cmds<Msg>) -> bool {
+    let order: Vec<FocusTarget> = []
+    for i in 0..row.selected.len() {
+        order.push(FocusTarget { id: row.choice(root,i),disabled: row.item.choices[i].disabled })
+    }
+    let .Some(id) = radio_handle(mut cmds,row.group(root,back,false),order.view_of(),row.picked(root),event) else { return false }
+    for i in 0..order.len() { row.selected[i] = order[i].id == id }
+    row.summarize()
+    true
+}
+
+/// Before Scene.input_with, consume Enter while the native editor owns a preedit.
+/// Blood routes on_key before the field and stores composition in the scene.
+pub fn Questionnaire.composing_enter<Msg>(s: Questionnaire, scene: ui.Scene<Msg>, root: ui.Id, event: ui.Input) -> bool {
+    if !(event is .Key { key: .Enter,.. }) || !(s.phase is .Asking) || s.rows.len() == 0 { return false }
+    let id = s.focus_id(root)
+    s.rows[s.at].item.kind is .Text && scene.focused() == id && scene.eph.preedit is .Some(pe) && pe.field == id
+}
+
+/// Returns true exactly once. Submit is gone by then, so move focus on when the application should submit its answers.
+pub fn Questionnaire.handle<Msg>(mut s: Questionnaire, event: QuestionnaireEvent, root: ui.Id,
+    mut cmds: ui.Cmds<Msg>) -> bool {
+    if root.is_none() || s.rows.len() == 0 || s.phase is .Submitted { return false }
+    if s.phase is .Review {
+        if event is .Submit { s.phase = .Submitted; return true }
+        if event is .Edit(i) && i < s.rows.len() {
+            s.at = i
+            s.editing = true
+            s.phase = .Asking
+            cmds.focus(s.focus_id(root))
+        }
+        return false
+    }
+    let at = s.at
+    let kind = s.rows[at].item.kind
+    match event {
+        .Select(nav) => {
+            if kind is .Single && s.rows[at].select(root,at > 0 || s.editing,nav,mut cmds) { s.invalid = false }
+            return false
+        }
+        .Toggle(i) => {
+            if !(kind is .Multiple) || i >= s.rows[at].selected.len() || s.rows[at].item.choices[i].disabled { return false }
+            s.rows[at].selected[i] = !s.rows[at].selected[i]
+            s.rows[at].summarize()
+            s.invalid = false
+            return false
+        }
+        .Write(change) => {
+            if kind is .Text && s.rows[at].field.apply_change(change) is .Changed { s.invalid = false }
+            return false
+        }
+        .Back => {
+            if s.editing {
+                if s.rows[at].item.required && s.answer(at).trim_view().len() == 0 { s.invalid = true }
+                else { s.phase = .Review }
+            } else if at > 0 { s.at -= 1 }
+            else { return false }
+        }
+        .Next | .Skip => {
+            if s.rows[at].field.marked_line.len > 0 { return false }
+            if event is .Skip {
+                if s.rows[at].item.required { return false }
+                for i in 0..s.rows[at].selected.len() { s.rows[at].selected[i] = false }
+                s.rows[at].summary = ""
+                s.rows[at].field = ui.TextField {}
+            }
+            if s.rows[at].item.required && s.answer(at).trim_view().len() == 0 { s.invalid = true }
+            else if s.editing || at+1 == s.rows.len() { s.phase = .Review }
+            else { s.at += 1 }
+        }
+        _ => return false
+    }
+    s.rows[at].field.blur()
+    if s.at != at { s.invalid = false }
+    if s.phase is .Review {
+        if !s.editing { s.at = 0 }
+        s.editing = false
+        s.invalid = false
+    }
+    cmds.focus(s.focus_id(root))
+    false
+}
+
+priv fn Questionnaire.review<Msg>(s: Questionnaire, mut v: ui.View<Msg>, p: Palette, send: |move QuestionnaireEvent| -> Msg) {
+    typography(mut v,"review-title","Review answers",.Heading,p)
+    let rows = v.open_col("rows",ui.Box { gap: 10.0 })
+    let edit = Button { size: .Small }
+    for i in 0..s.rows.len() {
+        let item = s.rows[i].item
+        let line = v.open_row(item.key,ui.Box { gap: 8.0,align: .Center })
+        let words = v.open_col("words",ui.Box { w: .Fill,gap: 2.0 })
+        typography(mut v,"prompt",item.prompt,.Caption,p)
+        let answer = s.answer(i)
+        if answer.trim_view().len() == 0 { typography(mut v,"answer","Skipped",.Body,p) }
+        else { typography(mut v,"answer",answer,.Body,p) }
+        v.end(move words)
+        edit.render_for(mut v,"edit","Edit",item.prompt,p,send(.Edit(i)))
+        v.end(move line)
+    }
+    v.end(move rows)
+    Button { kind: .Primary }.render(mut v,"submit","Submit",p,send(.Submit))
+}
+
+pub fn Questionnaire.render<Msg>(s: Questionnaire, mut v: ui.View<Msg>, key: str, width: f32,
+    p: Palette, send: |move QuestionnaireEvent| -> Msg) {
+    if s.rows.len() == 0 || key.len == 0 || width <= 0.0 { return }
+    let box = v.open_col(key,ui.Box { w: .Fixed(width),gap: 10.0,pad: ui.Insets.all(5.0) })
+    defer v.end(move box)
+    if s.phase is .Submitted { typography(mut v,"done","Answers submitted",.Heading,p); return }
+    if s.phase is .Review { s.review(mut v,p,send); return }
+    let root = v.scope_id()
+    let row = s.rows[s.at]
+    let q = row.item
+    let back = s.at > 0 || s.editing
+    let body = v.open_col(q.key,ui.Box { gap: 8.0 })
+    defer v.end(move body)
+    let line = v.open_row("status",ui.Box { gap: 6.0 })
+    typography(mut v,"progress",row.progress,.Caption,p)
+    typography(mut v,"required",if q.required { "Required" } else { "Optional" },.Caption,p,.Hug)
+    v.end(move line)
+    if !(q.kind is .Single) { typography(mut v,"prompt",q.prompt,.Heading,p) }
+    if q.detail.len > 0 { typography(mut v,"detail",q.detail,.Body,p) }
+    let note = v.scope_id().child("error")
+    match q.kind {
+        .Single => radio_group(mut v,"single",q.prompt,q.choices.view_of(),row.picked(root),
+            row.group(root,back,v.rtl()),p,|e| send(.Select(e)))
+        .Multiple => {
+            let list = v.open_col("multiple",ui.Box { gap: 6.0 })
+            for i in 0..q.choices.len() {
+                let item = q.choices[i]
+                checkbox_with(mut v,item.key,item.label,CheckboxSpec { disabled: item.disabled,
+                    state: if row.selected[i] { .Checked } else { .Unchecked } },p,send(.Toggle(i)))
+            }
+            v.end(move list)
+        }
+        .Text => {
+            input(mut v,"text",q.prompt,row.field,InputSpec { required: q.required,invalid: s.invalid,
+                description: if s.invalid { note } else { ui.Id.none() } },p,{ move change => send(.Write(move change)) })
+            if row.field.marked_line.len == 0 { v.on_key(.Enter,ui.Mods {},send(.Next)) }
+        }
+    }
+    if s.invalid {
+        let error = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.error)
+        v.text_box("error",s.error(),.Fill,.Hug,error)
+    }
+    let nav = v.open_row("actions",ui.Box { gap: 8.0 })
+    let b = Button { size: .Small,disabled: !back }
+    b.render(mut v,"back","Previous",p,send(.Back))
+    if !q.required { Button { size: .Small,kind: .Quiet }.render(mut v,"skip","Skip",p,send(.Skip)) }
+    Button { size: .Small,kind: .Primary }.render(mut v,"next","Next",p,send(.Next))
+    v.end(move nav)
+}

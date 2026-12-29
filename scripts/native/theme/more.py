@@ -653,6 +653,156 @@ def say_chat(p, say):
     assert 'stop' in say('stop')
 
 
+def settings(p, capture):
+    enabled, entry = Atspi.StateType.ENABLED, Atspi.Role.ENTRY
+    toggle = Atspi.Role.CHECK_BOX
+    p.at('Reset all')
+    assert not p.has('Reset all', enabled)
+    capture('defaults')
+    p.click('Sounds', toggle)
+    p.h.until(lambda: not p.has('Louder', enabled), 'blocked')
+    p.h.until(lambda: [n.get_name() for n in p.h.tree(p.root)].count('Turn on Sounds first') == 2, 'reasons')
+    capture('blocked')
+    p.click('Reset Sounds')
+    p.focused('Sounds', toggle)
+    p.absent('Reset Sounds')
+    p.h.until(lambda: p.has('Louder', enabled), 'unblocked')
+    p.click('Louder')
+    p.at('80%', Atspi.Role.LABEL)
+    p.click('Reset all')
+    p.focused('Undo reset')
+    p.at('70%', Atspi.Role.LABEL)
+    capture('reset')
+    p.h.control('Return')
+    p.at('80%', Atspi.Role.LABEL)
+    p.focused('Search settings', entry)
+    for key in 'beta':
+        p.h.control(key)
+    p.at('2 of 6 settings', Atspi.Role.LABEL)
+    p.absent('Sounds')
+    p.at('Automatic updates', toggle)
+    capture('search')
+    p.click('Clear search')
+    p.at('Sounds', toggle)
+    p.focused('Search settings', entry)
+
+
+def say_settings(p, say):
+    toggle = Atspi.Role.CHECK_BOX
+    assert Atspi.Component.grab_focus(p.at('Sounds', toggle))
+    assert 'sounds' in say('sounds')
+    say('off', 'space')
+    assert Atspi.Component.grab_focus(p.at('Reset Sounds'))
+    assert 'reset sounds' in say('reset')
+
+
+def carousel(p, capture):
+    enabled = Atspi.StateType.ENABLED
+    p.at('Next slide')
+    assert not p.has('Previous slide', enabled)
+    capture('first')
+    # Playing on its own, it reaches the next slide after five seconds.
+    p.h.control('motion', 5, 5)
+    p.h.until(lambda: p.has('Previous slide', enabled), 'autoplay')
+    p.click('Pause slideshow')
+    p.at('Play slideshow')
+    capture('paused')
+    for _ in range(2):
+        p.click('Next slide')
+    p.h.until(lambda: not p.has('Next slide', enabled), 'last')
+    p.h.drain(.3)
+    p.h.control('Home')
+    p.h.until(lambda: not p.has('Previous slide', enabled), 'home')
+    capture('markers')
+
+
+def say_carousel(p, say):
+    assert Atspi.Component.grab_focus(p.at('Next slide'))
+    assert 'next slide' in say('next')
+    say('moved', 'space')
+
+
+def questionnaire(p, capture):
+    entry, box, radio = Atspi.Role.ENTRY, Atspi.Role.CHECK_BOX, Atspi.Role.RADIO_BUTTON
+    p.at('WAV', radio)
+    capture('single')
+    p.click('Next')
+    p.at('Choose one answer.', Atspi.Role.LABEL)
+    p.focused('WAV', radio)
+    capture('error')
+    p.click('MP3', radio)
+    p.click('Next')
+    p.focused('Voice', box)
+    p.h.control('space')
+    p.h.until(lambda: p.has('Voice', Atspi.StateType.CHECKED, box), 'voice')
+    capture('multiple')
+    p.click('Next')
+    p.focused('Mix name', entry)
+    for key in 'mix':
+        p.h.control(key)
+    p.h.control('Return')
+    p.focused('Notes', entry)
+    capture('text')
+    p.click('Skip')
+    p.focused('Edit File format')
+    capture('review')
+    p.click('Edit Tracks')
+    p.focused('Voice', box)
+    p.click('Next')
+    p.focused('Edit Tracks')
+    p.click('Submit')
+    p.focused('Start again')
+    capture('submitted')
+    p.h.control('Return')
+    p.focused('WAV', radio)
+
+
+def say_questionnaire(p, say):
+    radio = Atspi.Role.RADIO_BUTTON
+    assert Atspi.Component.grab_focus(p.at('WAV', radio))
+    assert 'wav' in say('first')
+    assert Atspi.Component.grab_focus(p.at('Next'))
+    say('next')
+    assert 'choose one answer' in say('error', 'space')
+
+
+def grid_layout(p, capture):
+    name = 'Move Tempo'
+    p.at(name)
+    capture('board')
+    if not p.has(name, Atspi.StateType.ENABLED):
+        p.at('Widen to edit the layout', Atspi.Role.LABEL)
+        return
+    top = lambda: p.at(name).get_extents(Atspi.CoordType.WINDOW).y
+    y = top()
+    assert Atspi.Component.grab_focus(p.at(name))
+    p.focused(name)
+    p.h.control('Return')
+    p.h.control('Down')
+    p.at('Tempo, column 3, row 2, 1 wide, 1 tall', Atspi.Role.LABEL)
+    capture('moving')
+    p.h.control('Escape')
+    p.h.until(lambda: top() == y, 'cancelled')
+    p.focused(name)
+    p.h.control('Return')
+    p.h.control('Down')
+    p.h.control('Return')
+    p.h.until(lambda: top() > y + 40, 'moved')
+    capture('placed')
+    p.h.control('Return')
+    p.h.control('Up')
+    p.h.control('Return')
+    p.h.until(lambda: top() == y, 'returned')
+
+
+def say_grid_layout(p, say):
+    assert Atspi.Component.grab_focus(p.at('Move Tempo'))
+    assert 'move tempo' in say('handle')
+    say('start', 'Return')
+    assert 'row 2' in say('down', 'Down')
+    say('cancel', 'Escape')
+
+
 PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say_interval),
          'Color Picker': (colors, say_colors), 'Rating': (rating, say_rating),
          'Pagination': (pages, say_pages), 'Breadcrumb': (path, say_path), 'Stepper': (steps, say_steps),
@@ -663,7 +813,10 @@ PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say
          'Code & Diff': (code, say_code),
          'Conversation': (conversation, say_conversation),
          'Agent Steps': (agent, say_agent), 'Results': (results, say_results),
-         'Prompt': (prompt, say_prompt), 'Chat': (chat, say_chat)}
+         'Prompt': (prompt, say_prompt), 'Chat': (chat, say_chat),
+         'Settings': (settings, say_settings), 'Carousel': (carousel, say_carousel),
+         'Questionnaire': (questionnaire, say_questionnaire),
+         'Grid Layout': (grid_layout, say_grid_layout)}
 
 
 def verify(h, mode, only=()):
@@ -702,6 +855,7 @@ def speak(h, p):
             return words
         for name, (_, check) in PAGES.items():
             p.click(name)
+            p.absent('More')
             if name == 'Accordion':
                 assert Atspi.Component.grab_focus(p.at('Input'))
             check(p, say)
@@ -727,7 +881,13 @@ def windows(h, p, theme, proc, stats):
                 slug = name.lower().replace(' & ', '-').replace(' ', '-')
                 out = h.out.parent/slug
                 out.mkdir(parents=True, exist_ok=True)
-                p.click(name)
+                if narrow:
+                    # The narrow list scrolls, and focus brings an entry into view.
+                    assert Atspi.Component.grab_focus(p.at(name))
+                    p.focused(name)
+                    h.control('Return')
+                else:
+                    p.click(name)
                 p.absent('More')
                 check(p, lambda stage: h.grab(box).save(out/f'{tag}-{stage}.png'))
                 if not narrow and not compact:

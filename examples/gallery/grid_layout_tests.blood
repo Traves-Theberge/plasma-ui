@@ -1,0 +1,213 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum GridLayoutMsg { Demo(gallery.GridLayoutEvent) }
+
+struct GridLayoutFixture {
+    demo: gallery.GridLayoutDemo = gallery.GridLayoutDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+    width: f32 = 600.0
+}
+
+priv fn board_send(e: gallery.GridLayoutEvent) -> GridLayoutMsg { .Demo(e) }
+
+priv fn board_draw(s: GridLayoutFixture, mut v: ui.View<GridLayoutMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    s.demo.draw(mut v,s.width,s.theme.palette(),board_send)
+    v.end(move host)
+}
+
+priv fn board_on(mut s: GridLayoutFixture, move msg: GridLayoutMsg, move cmds: ui.Cmds<GridLayoutMsg>) -> ui.Cmds<GridLayoutMsg> {
+    match move msg { .Demo(e) => s.demo.handle(e) }
+    move cmds
+}
+
+priv fn board_step(mut w: ui.Scene<GridLayoutMsg>, s: GridLayoutFixture) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},board_draw)
+}
+
+priv fn board_input(mut w: ui.Scene<GridLayoutMsg>, mut s: GridLayoutFixture, ev: ui.Input) {
+    w.input_with(mut s,ev,board_draw,board_on)
+    board_step(mut w,s)
+}
+
+priv fn board_id(key: u64, corner: bool = false) -> ui.Id {
+    plasma.grid_handle(ui.key("host").child("dashboard"),key,corner)
+}
+
+test "grid rejects malformed restores and clamps and pushes without mutating the source" {
+    let d = gallery.GridLayoutDemo {}
+    let g = d.layout
+    let max = std.u64.MAX
+    assert g.valid(d.items.view_of())
+    let .Some(moved) = g.relocate(d.items.view_of(),1,max,0) else { assert false; return }
+    assert g.valid(moved.view_of()) && moved[0].cell.column == 1
+    assert moved[1].cell.row == 1 && moved[2].cell.row == 2 && d.items[1].cell.row == 0
+    let .Some(sized) = g.resize(d.items.view_of(),3,0,max) else { assert false; return }
+    assert g.valid(sized.view_of()) && sized[2].cell.wide == 2 && sized[2].cell.tall == 3
+    assert g.resize(d.items.view_of(),1,max,max) is .None
+    d.items[1].key = 1
+    assert !g.valid(d.items.view_of())
+    d.items[1].key = 2
+    for n in [0u64,max] {
+        d.items[1].cell.wide = n
+        assert !g.valid(d.items.view_of())
+        d.items[1].cell = plasma.GridCell { tall: n }
+        assert !g.valid(d.items.view_of())
+    }
+    d.items[1].cell = plasma.GridCell { row: max }
+    assert !g.valid(d.items.view_of())
+    d.items[1].cell = plasma.GridCell {}
+    assert !g.valid(d.items.view_of())
+}
+
+test "grid keys preview, describe, cancel and place on stable handles" {
+    for rtl in [false,true] {
+        let s = GridLayoutFixture { rtl }
+        let w = ui.Scene.new<GridLayoutMsg>(600.0,400.0)
+        board_step(mut w,s)
+        let id = board_id(1)
+        assert w.a11y.node(id) is .Some(n) && n.role is .Button
+        assert w.a11y.speak(id) == "Move Meters, button"
+        assert w.a11y.speak(board_id(1,true)) == "Resize Meters, button"
+        board_input(mut w,mut s,.Focus(id))
+        board_input(mut w,mut s,.Key { key: .Space })
+        board_input(mut w,mut s,.Key { key: if rtl { .Left } else { .Right } })
+        assert s.demo.edit.announcement == "Meters, column 2, row 1, 2 wide, 1 tall"
+        assert std.text.contains(w.a11y.speak(id),"column 2")
+        assert w.a11y.node(id) is .Some(n) && (n.flags & ui.SELECTED) != 0
+        board_input(mut w,mut s,.Key { key: .Escape })
+        assert s.demo.edit.active is .None && s.demo.items[0].cell.column == 0 && w.focused() == id
+        board_input(mut w,mut s,.Key { key: .Enter })
+        board_input(mut w,mut s,.Key { key: .Down,mods: ui.Mods { shift: true } })
+        board_input(mut w,mut s,.Key { key: .Enter })
+        assert s.demo.items[0].cell.tall == 2 && w.focused() == id
+        let corner = board_id(1,true)
+        board_input(mut w,mut s,.Focus(corner))
+        board_input(mut w,mut s,.Key { key: .Enter })
+        board_input(mut w,mut s,.Key { key: .Up })
+        board_input(mut w,mut s,.Key { key: .Enter })
+        assert s.demo.items[0].cell.tall == 1 && w.focused() == corner
+    }
+}
+
+test "grid lets another handle take over an edit left open" {
+    let s = GridLayoutFixture {}
+    let w = ui.Scene.new<GridLayoutMsg>(600.0,400.0)
+    board_step(mut w,s)
+    board_input(mut w,mut s,.Focus(board_id(1)))
+    board_input(mut w,mut s,.Key { key: .Enter })
+    board_input(mut w,mut s,.Key { key: .Right })
+    board_input(mut w,mut s,.Focus(board_id(2)))
+    board_input(mut w,mut s,.Key { key: .Enter })
+    assert s.demo.edit.active is .Some(key) && key == 2 && s.demo.items[0].cell.column == 0
+    board_input(mut w,mut s,.Key { key: .Down })
+    board_input(mut w,mut s,.Key { key: .Enter })
+    assert s.demo.items[1].cell.row == 1 && s.demo.items[2].cell.row == 2
+}
+
+test "grid drags capture, cancel and commit just once" {
+    for corner in [false,true] {
+        let s = GridLayoutFixture { rtl: corner }
+        let w = ui.Scene.new<GridLayoutMsg>(600.0,400.0)
+        board_step(mut w,s)
+        let id = board_id(1,corner)
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        let end = if s.rtl { x-200.0 } else { x+200.0 }
+        if s.rtl { assert x > 200.0 && x < 250.0 }
+        for attempt in 0..3u64 {
+            board_input(mut w,mut s,.Move { x,y })
+            board_input(mut w,mut s,.Down { x,y })
+            board_input(mut w,mut s,.Move { x: end,y })
+            assert s.demo.edit.active is .Some(1) && s.demo.items[1].cell.row == 0
+            assert s.demo.edit.preview[1].cell.row == 1
+            if attempt == 0 { board_input(mut w,mut s,.Cancel) }
+            else if attempt == 1 { board_input(mut w,mut s,.Key { key: .Escape }) }
+            else {
+                board_input(mut w,mut s,.Up { x: end,y })
+                board_input(mut w,mut s,.Up { x: end,y })
+                assert s.demo.items[1].cell.row == 1 && w.focused() == id
+            }
+            assert s.demo.edit.active is .None
+        }
+        if corner { assert s.demo.items[0].cell.wide == 3 }
+        else { assert s.demo.items[0].cell.column == 1 }
+        board_input(mut w,mut s,.Key { key: .Enter })
+        s.demo.items[0].key = 9
+        assert s.demo.settle(mut w,ui.key("host"))
+        assert s.demo.edit.active is .None
+    }
+}
+
+test "stacked grid fits both directions and disables editing" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let s = GridLayoutFixture { width: 270.0,rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<GridLayoutMsg>(270.0,400.0)
+                s.demo.items[0].cell.row = 2
+                board_step(mut w,s)
+                assert w.a11y.node(board_id(1)) is .Some(n) && (n.flags & ui.DISABLED) != 0
+                let first = w.rect_of(board_id(2)) ?? ui.Rect.zero()
+                let last = w.rect_of(board_id(1)) ?? ui.Rect.zero()
+                assert first.y < last.y && s.demo.items[0].cell.row == 2
+                board_input(mut w,mut s,.Activate(board_id(1)))
+                assert s.demo.edit.active is .None
+                for i in 0..w.slab.v.decl.len() {
+                    let r = w.rect_of(w.slab.v.decl.id[i]) ?? ui.Rect.zero()
+                    assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                }
+            }
+        }
+    }
+}
+
+test "grid warm redraws allocate nothing" {
+    for width in [270.0f32,600.0f32] {
+        let s = GridLayoutFixture { width }
+        let w = ui.Scene.new<GridLayoutMsg>(width,400.0)
+        for _ in 0..10u64 { w.invalidate(); board_step(mut w,s) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { w.invalidate(); board_step(mut w,s) }
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "grid unmount and width changes abandon captured previews and disabled handles ignore input" {
+    let s = GridLayoutFixture {}
+    let w = ui.Scene.new<GridLayoutMsg>(600.0,400.0)
+    board_step(mut w,s)
+    for corner in [false,true] {
+        let id = board_id(1,corner)
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let x = r.x+10.0
+        let y = r.y+10.0
+        board_input(mut w,mut s,.Move { x,y })
+        board_input(mut w,mut s,.Down { x,y })
+        board_input(mut w,mut s,.Move { x: x+200.0,y })
+        assert s.demo.edit.active is .Some(1)
+        if corner {
+            s.width = 270.0
+            w.invalidate()
+            board_step(mut w,s)
+            assert s.demo.settle(mut w,ui.key("host"))
+        } else { assert s.demo.settle(mut w,ui.key("removed")) }
+        board_input(mut w,mut s,.Up { x: x+200.0,y })
+        assert s.demo.edit.active is .None && s.demo.items[1].cell.row == 0
+    }
+    s.width = 600.0
+    s.demo.layout.disabled = true
+    w.invalidate()
+    board_step(mut w,s)
+    for corner in [false,true] {
+        let id = board_id(1,corner)
+        assert w.a11y.node(id) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        board_input(mut w,mut s,.Activate(id))
+        assert s.demo.edit.active is .None
+    }
+}

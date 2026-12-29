@@ -1,0 +1,57 @@
+namespace gallery
+
+priv fn studio_tour() -> plasma.Carousel {
+    plasma.Carousel.new([
+        plasma.CarouselSlide { key: 10,label: "Input" },
+        plasma.CarouselSlide { key: 20,label: "Mixer" },
+        plasma.CarouselSlide { key: 30,label: "Monitor" },
+        plasma.CarouselSlide { key: 40,label: "Export" }
+    ],false,5_000_000_000)
+}
+
+pub struct CarouselDemo {
+    deck: plasma.Carousel = studio_tour()
+    notice: str = ""
+}
+
+pub fn CarouselDemo.handle<Msg>(mut d: CarouselDemo, event: plasma.CarouselEvent, parent: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    d.deck.handle(event,parent.child("carousel"),mut cmds)
+    d.notice = d.deck.take_announcement()
+}
+
+pub fn CarouselDemo.settle<Msg>(mut d: CarouselDemo, scene: ui.Scene<Msg>, parent: ui.Id, now: u64, reduced: bool) -> bool {
+    d.deck.settle(scene,parent.child("carousel"),now,reduced)
+}
+
+pub fn CarouselDemo.wakeup(d: CarouselDemo) -> ui.Wakeup { d.deck.wakeup() }
+
+pub fn CarouselDemo.advance(mut d: CarouselDemo, now: u64) -> bool {
+    if !d.deck.advance(now) { return false }
+    d.notice = ""
+    true
+}
+
+pub fn CarouselDemo.draw<Msg>(d: CarouselDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(plasma.CarouselEvent) -> Msg) {
+    let root = v.open_col("carousel",ui.Box { w: .Fixed(width),gap: 12.0,pad: ui.Insets.all(6.0) })
+    let card = v.style(ui.Style { bg: .Some(plasma.ink(p.surface)),radius: p.tokens.corners.control,
+        border: .Some(plasma.ink(p.border)),border_w: p.tokens.interaction.stroke })
+    if move d.deck.open_slide(mut v,ui.Box { style: card,h: .Fixed(164.0),pad: ui.Insets.all(16.0),
+        gap: 10.0,justify: .Center }) is .Some(slide) {
+        let key = d.deck.current()
+        let glyph: plasma.Glyph = match key { 10 => plasma.Glyph.Mic, 20 => .Sliders, 30 => .Headphones, _ => .Music }
+        plasma.Icon { glyph,size: 28.0,color: .Some(p.accent) }.decorative(mut v,"icon",p)
+        let title = match key { 10 => "1 / 4   Input", 20 => "2 / 4   Mixer", 30 => "3 / 4   Monitor", _ => "4 / 4   Export" }
+        let tip = match key {
+            10 => "Choose a microphone."
+            20 => "Balance voice and music."
+            30 => "Listen on headphones."
+            _ => "Save the mix as a WAV file."
+        }
+        plasma.typography(mut v,"title",title,.Heading,p)
+        plasma.typography(mut v,"tip",tip,.Body,p)
+        v.end(move slide)
+    }
+    d.deck.controls(mut v,p,send)
+    v.end(move root)
+}

@@ -15,7 +15,9 @@ pub struct Switch {
 pub fn switch_id(root: ui.Id) -> ui.Id { root.child("control") }
 
 /// One native target, including the label. Hidden still needs a nonblank name.
-pub fn Switch.render<Msg>(s: Switch, mut v: ui.View<Msg>, key: str, label: str, p: Palette, move msg: Msg) {
+/// `detail` is read after the state but not drawn.
+pub fn Switch.render<Msg>(s: Switch, mut v: ui.View<Msg>, key: str, label: str, p: Palette, move msg: Msg,
+    detail: str = "") {
     if std.text.trim_start_view(label).len() == 0 { return }
     let m = p.metrics()
     let h = m.height(match s.size {
@@ -32,7 +34,7 @@ pub fn Switch.render<Msg>(s: Switch, mut v: ui.View<Msg>, key: str, label: str, 
     v.stack(key,ui.Box { w: .Hug, min_h: h }) { mut v =>
         v.button_box("control",label,.Fill,.Fill,action,move msg)
         v.describe_switch(s.checked)
-        if s.disabled { v.describe(ui.DISABLED,"") }
+        if s.disabled || detail.len > 0 { v.describe(if s.disabled { ui.DISABLED } else { 0u8 },detail) }
 
         // Let Blood mirror both rows together, including the thumb's spacer.
         let face = direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })

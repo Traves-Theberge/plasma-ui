@@ -26,6 +26,10 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Code Block](docs/code-block.md) and [Diff](docs/diff.md) with copy, change navigation and split view.
 - [Messages](docs/messages.md) that follow the latest reply and keep your place while history loads, with [attachments](docs/attachment.md).
 - [History](docs/history.md) for undo and redo of application changes, with grouping, a size limit, shortcuts and buttons.
+- [Settings page](docs/settings-page.md) with sections, search, dependent settings, reset and undo.
+- [Questionnaire](docs/questionnaire.md) that checks each answer and ends with a review.
+- [Carousel](docs/carousel.md) with optional playback that waits while you point at it or focus it.
+- [Grid Layout](docs/grid-layout.md) for dashboard widgets that move and resize by pointer or keyboard.
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.
 - [Component guides](docs/components/) with examples that are compiled by `./scripts/check-guides`.
 - [Alert Dialog](docs/alert-dialog.md) supports an explicit decision, cancellation during work, failure and retry. Focus enters on Cancel. Empty or whitespace-only labels are rejected.

@@ -50,6 +50,8 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | [Run output](results.md) (working tree) | `StackTrace`, `TestResults`, `Terminal`, `Subagent`, `Trace` | HAVE |
 | [Prompts and sources](prompt.md) (working tree) | `PromptInput`, `suggestions`, `ContextUsage`, `ModelSelector`, `sources`, `InlineCitation`, `Checkpoint` | HAVE |
 | [Conversations](chat.md) (working tree) | `Chat`, `ChatMessage` | HAVE |
+| [Settings pages](settings-page.md) and [question forms](questionnaire.md) (working tree) | `SettingsPage`, `Questionnaire` | HAVE |
+| [Slides](carousel.md) and [dashboards](grid-layout.md) (working tree) | `Carousel`, `GridLayout` | HAVE |
 | [Menu buttons](api.md#menu) (working tree) | `Menu.trigger`, `Menu.split` | HAVE |
 | [Intervals](range-slider.md) (working tree) | `range_slider` | PARTIAL |
 | Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |

@@ -1,0 +1,200 @@
+namespace gallery.tests
+
+priv enum SurveyMsg { Demo(gallery.SurveyEvent) }
+
+priv struct SurveyApp {
+    demo: gallery.QuestionnaireDemo = gallery.QuestionnaireDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+}
+
+priv fn survey_send(e: gallery.SurveyEvent) -> SurveyMsg { .Demo(e.clone()) }
+priv fn survey_root() -> ui.Id { ui.key("host").child("survey").child("questionnaire") }
+priv fn survey_nav(key: str, action: str) -> ui.Id { plasma.button_id(survey_root().child(key).child("actions").child(action)) }
+priv fn survey_edit(key: str) -> ui.Id { plasma.button_id(survey_root().child("rows").child(key).child("edit")) }
+
+priv fn survey_draw(a: SurveyApp, mut v: ui.View<SurveyMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    a.demo.draw(mut v,270.0,a.theme.palette(),survey_send)
+    v.end(move host)
+}
+
+priv fn survey_on(mut a: SurveyApp, move msg: SurveyMsg, move cmds: ui.Cmds<SurveyMsg>) -> ui.Cmds<SurveyMsg> {
+    match msg { .Demo(e) => a.demo.handle(e,ui.key("host"),mut cmds) }
+    move cmds
+}
+
+priv fn survey_step(mut w: ui.Scene<SurveyMsg>, a: SurveyApp) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},survey_draw)
+}
+
+priv fn survey_input(mut w: ui.Scene<SurveyMsg>, mut a: SurveyApp, event: ui.Input) {
+    if a.demo.form.composing_enter(w,survey_root(),event) { return }
+    w.input_with(mut a,event,survey_draw,survey_on)
+    survey_step(mut w,a)
+}
+
+priv fn survey_press(mut w: ui.Scene<SurveyMsg>, mut a: SurveyApp, id: ui.Id, keyboard: bool) {
+    if keyboard {
+        survey_input(mut w,mut a,.Focus(id))
+        assert w.focused() == id
+        survey_input(mut w,mut a,.Key { key: .Enter })
+    } else {
+        let .Some(r) = w.rect_of(id) else { assert false; return }
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        survey_input(mut w,mut a,.Move { x,y })
+        survey_input(mut w,mut a,.Down { x,y })
+        survey_input(mut w,mut a,.Up { x,y })
+    }
+}
+
+test "questionnaire validates, restores focus, edits and submits once by keyboard and pointer" {
+    for keyboard in [false,true] {
+        let a = SurveyApp { rtl: keyboard }
+        let w = ui.Scene.new<SurveyMsg>(270.0,400.0)
+        survey_step(mut w,a)
+        let root = survey_root()
+        let format = root.child("format")
+        let wav = plasma.radio_group_id(format.child("single"),"wav")
+        let mp3 = plasma.radio_group_id(format.child("single"),"mp3")
+        let tracks = root.child("tracks").child("multiple")
+        let voice = plasma.checkbox_id(tracks.child("voice"))
+        let guitar = plasma.checkbox_id(tracks.child("guitar"))
+        let bass = plasma.checkbox_id(tracks.child("bass"))
+        let name = root.child("name").child("text")
+        let notes = root.child("notes").child("text")
+        assert w.a11y.speak(wav) == "WAV, radio button, unchecked"
+        assert w.a11y.node(survey_nav("format","back")) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        assert w.rect_of(survey_nav("format","skip")) is .None
+        survey_press(mut w,mut a,survey_nav("format","next"),keyboard)
+        assert a.demo.form.invalid() && w.focused() == wav
+        assert std.text.contains(w.a11y.speak(format.child("error")),"Choose one answer.")
+        survey_press(mut w,mut a,wav,keyboard)
+        assert !a.demo.form.invalid() && w.a11y.speak(wav) == "WAV, radio button, checked"
+        survey_input(mut w,mut a,.Key { key: .Down })
+        assert w.focused() == mp3 && a.demo.form.answer(0) == "MP3"
+        survey_press(mut w,mut a,survey_nav("format","next"),keyboard)
+        assert w.focused() == voice
+        assert std.text.contains(w.a11y.speak(root.child("tracks").child("status").child("progress")),"Question 2 of 4")
+        assert w.a11y.speak(bass) == "Bass, switch, unchecked, dimmed"
+        survey_press(mut w,mut a,bass,false)
+        assert !a.demo.form.selected(1,2)
+        survey_press(mut w,mut a,survey_nav("tracks","next"),keyboard)
+        assert a.demo.form.invalid() && w.focused() == voice
+        survey_press(mut w,mut a,guitar,keyboard)
+        survey_press(mut w,mut a,voice,keyboard)
+        assert !a.demo.form.invalid() && a.demo.form.answer(1) == "Voice, Guitar"
+        assert w.a11y.speak(voice) == "Voice, switch, checked"
+        survey_press(mut w,mut a,survey_nav("tracks","back"),keyboard)
+        assert w.focused() == wav && a.demo.form.selected(0,1)
+        survey_press(mut w,mut a,survey_nav("format","next"),keyboard)
+        survey_press(mut w,mut a,survey_nav("tracks","next"),keyboard)
+        assert w.focused() == name && w.a11y.node(name) is .Some(n) && n.role is .TextField
+        assert std.text.contains(w.a11y.speak(name),"Mix name")
+        survey_input(mut w,mut a,.Commit { text: " " })
+        survey_input(mut w,mut a,.Key { key: .Enter })
+        assert a.demo.form.invalid() && w.focused() == name
+        if !keyboard { survey_press(mut w,mut a,name,false) }
+        survey_input(mut w,mut a,.Commit { text: "Mix" })
+        assert !a.demo.form.invalid()
+        survey_input(mut w,mut a,.Preedit { text: "ni",cursor_start: 2,cursor_end: 2 })
+        assert w.eph.preedit is .Some(_)
+        survey_input(mut w,mut a,.Key { key: .Enter })
+        assert w.focused() == name && a.demo.form.current() == 2
+        survey_input(mut w,mut a,.Commit { text: "に",composed: true })
+        survey_input(mut w,mut a,.Key { key: .Enter })
+        assert w.focused() == notes
+        if !keyboard { survey_press(mut w,mut a,notes,false) }
+        survey_input(mut w,mut a,.Commit { text: "Remove" })
+        survey_press(mut w,mut a,survey_nav("notes","skip"),keyboard)
+        assert a.demo.form.phase() is .Review && w.focused() == survey_edit("format")
+        assert a.demo.form.answer(3) == ""
+        assert std.text.contains(w.a11y.speak(root.child("rows").child("notes").child("words").child("answer")),"Skipped")
+        assert w.a11y.speak(survey_edit("tracks")) == "Edit Tracks, button"
+        survey_press(mut w,mut a,survey_edit("tracks"),keyboard)
+        assert w.focused() == voice
+        survey_press(mut w,mut a,guitar,keyboard)
+        survey_press(mut w,mut a,survey_nav("tracks","next"),keyboard)
+        assert w.focused() == survey_edit("tracks") && a.demo.form.answer(1) == "Voice"
+        survey_press(mut w,mut a,plasma.button_id(root.child("submit")),keyboard)
+        assert a.demo.form.phase() is .Submitted && w.rect_of(root.child("done")) is .Some(_)
+        let cmds = ui.Cmds.new<SurveyMsg>()
+        a.demo.handle(.Form(.Submit),ui.key("host"),mut cmds)
+        assert a.demo.submissions == 1 && a.demo.status == "Answers submitted"
+        let again = plasma.button_id(ui.key("host").child("survey").child("again").child("restart"))
+        assert w.focused() == again
+        survey_press(mut w,mut a,again,keyboard)
+        assert a.demo.form.answer(0) == "" && w.focused() == wav
+        assert a.demo.status == "Question 1 of 4, File format"
+        survey_press(mut w,mut a,survey_nav("format","next"),keyboard)
+        assert a.demo.status == "Choose one answer."
+    }
+}
+
+test "invalid questionnaire definitions and stale events are inert" {
+    let q = plasma.Question { key: "a",prompt: "Name",kind: .Text }
+    assert plasma.Questionnaire.new([q.clone(),q.clone()]).len() == 0
+    assert plasma.Questionnaire.new([plasma.Question { key: " ",prompt: "Name",kind: .Text }]).len() == 0
+    assert plasma.Questionnaire.new([plasma.Question { key: "x",prompt: " ",kind: .Text }]).len() == 0
+    assert plasma.Questionnaire.new([plasma.Question { key: "x",prompt: "Pick",kind: .Single }]).len() == 0
+    let item = plasma.RadioItem { key: "a",label: "A" }
+    assert plasma.Questionnaire.new([plasma.Question { key: "x",prompt: "Pick",kind: .Multiple,choices: [item.clone(),item.clone()] }]).len() == 0
+    let a = SurveyApp {}
+    let cmds = ui.Cmds.new<SurveyMsg>()
+    for event in [plasma.QuestionnaireEvent.Submit,.Back,.Skip,.Toggle(999),.Edit(100)] {
+        a.demo.handle(.Form(event.clone()),ui.key("host"),mut cmds)
+    }
+    assert a.demo.form.current() == 0 && a.demo.submissions == 0 && a.demo.form.answer(999) == ""
+}
+
+priv fn survey_advance(mut a: SurveyApp) {
+    let cmds = ui.Cmds.new<SurveyMsg>()
+    let root = survey_root()
+    if a.demo.form.phase() is .Review { a.demo.handle(.Form(.Submit),ui.key("host"),mut cmds); return }
+    match a.demo.form.current() {
+        0 => a.demo.handle(.Form(.Select(.Activate(a.demo.form.focus_id(root)))),ui.key("host"),mut cmds)
+        1 => a.demo.handle(.Form(.Toggle(0)),ui.key("host"),mut cmds)
+        2 => a.demo.handle(.Form(.Write(ui.FieldChange { operation: .Type,text: "Live",selection: ui.FieldSelection {} })),ui.key("host"),mut cmds)
+        _ => ()
+    }
+    a.demo.handle(.Form(.Next),ui.key("host"),mut cmds)
+}
+
+test "questionnaire fits 270 points across themes, directions and densities" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let a = SurveyApp { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<SurveyMsg>(270.0,400.0)
+                for _ in 0..6 {
+                    w.invalidate()
+                    survey_step(mut w,a)
+                    assert w.slab.v.decl.len() > 0
+                    for i in 0..w.slab.v.decl.len() {
+                        let .Some(r) = w.rect_of(w.slab.v.decl.id[i]) else { assert false; return }
+                        assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                    }
+                    survey_advance(mut a)
+                }
+                assert a.demo.submissions == 1
+            }
+        }
+    }
+}
+
+test "questionnaire allocates nothing over 100 warm redraws of each step" {
+    let a = SurveyApp {}
+    let w = ui.Scene.new<SurveyMsg>(270.0,400.0)
+    for _ in 0..6 {
+        for _ in 0..10 { w.invalidate(); survey_step(mut w,a) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100 { w.invalidate(); survey_step(mut w,a) }
+        let used = std.perf.heap_allocs()-before
+        assert used == 0
+        survey_advance(mut a)
+    }
+    assert a.demo.submissions == 1
+}

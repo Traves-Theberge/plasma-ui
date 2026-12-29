@@ -71,3 +71,20 @@ test "a toolbar menu opens above the page and goes away with it" {
         assert s.root.overlay_count() == 0
     }
 }
+
+test "every page on the More index fits a wide window and never spills sideways" {
+    for width in [820.0f32,480.0] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true } }
+            s.compact = density == .Compact
+            let high = if width > 500.0 { 486.0f32 } else { 470.0f32 }
+            let w = ui.Scene.new<gallery.Msg>(width,high)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            for page in gallery.MORE_PAGES {
+                let .Some(r) = w.rect_of(gallery.more_entry(page)) else { assert false; return }
+                assert r.x >= 0.0 && r.right() <= width && (width < 500.0 || r.bottom() <= high)
+            }
+        }
+    }
+}

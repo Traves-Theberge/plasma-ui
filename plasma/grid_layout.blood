@@ -1,0 +1,346 @@
+namespace plasma
+
+/// Zero-based logical coordinates. Columns count from the leading edge.
+@derive(Copy)
+pub struct GridCell {
+    column: u64 = 0
+    row: u64 = 0
+    wide: u64 = 1
+    tall: u64 = 1
+}
+
+/// Persist these records in priority order. Use distinct titles for speech.
+pub struct GridWidget {
+    key: u64
+    title: str
+    cell: GridCell = GridCell {}
+    min_wide: u64 = 1
+    min_tall: u64 = 1
+}
+
+@derive(Copy)
+pub struct GridLayout {
+    columns: u64
+    rows: u64 = 65536
+    disabled: bool = false
+}
+
+priv fn grid_hit(a: GridCell, b: GridCell) -> bool {
+    a.column < b.column+b.wide && b.column < a.column+a.wide &&
+        a.row < b.row+b.tall && b.row < a.row+a.tall
+}
+
+/// Reject malformed restores before adding any untrusted coordinates.
+pub fn GridLayout.valid(g: GridLayout, items: [GridWidget]) -> bool {
+    if g.columns == 0 || g.rows == 0 || g.columns > 65536 || g.rows > 65536 { return false }
+    for i in 0..items.len {
+        let c = items[i].cell
+        if items[i].min_wide == 0 || items[i].min_tall == 0 ||
+            c.wide < items[i].min_wide || c.tall < items[i].min_tall ||
+            c.wide > g.columns || c.tall > g.rows ||
+            c.column > g.columns-c.wide || c.row > g.rows-c.tall { return false }
+        for j in 0..i {
+            if items[j].key == items[i].key || grid_hit(c,items[j].cell) { return false }
+        }
+    }
+    true
+}
+
+priv fn grid_index(items: [GridWidget], key: u64) -> u64 {
+    for i in 0..items.len { if items[i].key == key { return i } }
+    items.len
+}
+
+/// Place the edited widget first. Each subsequent item slides below all
+/// earlier collisions. A full board rejects the entire operation.
+priv fn GridLayout.place(g: GridLayout, items: [GridWidget], key: u64, next: GridCell) -> Option<Vec<GridWidget>> {
+    let at = grid_index(items,key)
+    if at == items.len || !g.valid(items) { return .None }
+    let out: Vec<GridWidget> = []
+    for item in items { out.push(item.clone()) }
+    out[at].cell = next
+    for i in 0..items.len {
+        if i == at { continue }
+        let c = items[i].cell
+        loop {
+            let start = c.row
+            if grid_hit(c,next) { c.row = next.row+next.tall }
+            for j in 0..i {
+                let b = out[j].cell
+                if grid_hit(c,b) { c.row = b.row+b.tall }
+            }
+            if c.row > g.rows-c.tall { return .None }
+            if c.row == start { break }
+        }
+        out[i].cell = c
+    }
+    .Some(move out)
+}
+
+pub fn GridLayout.relocate(g: GridLayout, items: [GridWidget], key: u64, column: u64, row: u64) -> Option<Vec<GridWidget>> {
+    let i = grid_index(items,key)
+    if i == items.len { return .None }
+    let c = items[i].cell
+    if c.wide > g.columns || c.tall > g.rows { return .None }
+    c.column = std.num.min<u64>(column,g.columns-c.wide)
+    c.row = std.num.min<u64>(row,g.rows-c.tall)
+    g.place(items,key,c)
+}
+
+pub fn GridLayout.resize(g: GridLayout, items: [GridWidget], key: u64, wide: u64, tall: u64) -> Option<Vec<GridWidget>> {
+    let i = grid_index(items,key)
+    if i == items.len { return .None }
+    let c = items[i].cell
+    if c.column >= g.columns || c.row >= g.rows { return .None }
+    c.wide = std.num.min<u64>(g.columns-c.column,std.num.max<u64>(items[i].min_wide,wide))
+    c.tall = std.num.min<u64>(g.rows-c.row,std.num.max<u64>(items[i].min_tall,tall))
+    g.place(items,key,c)
+}
+
+@derive(Copy)
+pub enum GridAction {
+    Activate, Step(f32,f32,bool), Pointer(DragInput,f32), Cancel
+}
+
+@derive(Copy)
+pub struct GridEvent { key: u64, corner: bool, action: GridAction }
+
+pub struct GridEdit {
+    active: Option<u64> = .None
+    corner: bool = false
+    preview: Vec<GridWidget> = []
+    announcement: str = ""
+    priv blocked: bool = false
+    priv drag: DragSession = DragSession {}
+}
+
+pub fn GridEdit.new() -> GridEdit { GridEdit {} }
+
+pub fn GridEdit.cancel(mut s: GridEdit) { s = GridEdit {} }
+
+/// Call after external edits or a width change, and cancel on unmount.
+pub fn GridEdit.sync(mut s: GridEdit, g: GridLayout, items: [GridWidget], width: f32) -> bool {
+    if s.active is .None { return false }
+    if !g.disabled && !g.stacked(width) && s.matches(items) { return false }
+    s.cancel()
+    true
+}
+
+priv fn GridEdit.matches(s: GridEdit, items: [GridWidget]) -> bool {
+    if items.len == s.preview.len() {
+        let same = true
+        for i in 0..items.len { if items[i].key != s.preview[i].key { same = false } }
+        return same
+    }
+    false
+}
+
+priv fn grid_delta(x: u64, d: f32) -> u64 {
+    let n = x.to_f32()+d
+    if n <= 0.0 { return 0 }
+    if n >= 65536.0 { return 65536 }
+    (n+0.5).to_u64()
+}
+
+priv const GRID_ROW: f32 = 86.0
+
+/// Only a successful placement changes items and returns true. Preview
+/// always resolves neighbours from the original board, even on reversal.
+pub fn GridEdit.handle(mut s: GridEdit, g: GridLayout, mut items: Vec<GridWidget>, e: GridEvent) -> bool {
+    if g.disabled || !g.valid(items.view_of()) { s.cancel(); return false }
+    if s.active is .Some(key) {
+        if !s.matches(items.view_of()) || !g.valid(s.preview.view_of()) { s.cancel(); return false }
+        if key != e.key || s.corner != e.corner {
+            // Another handle takes over from an edit left open by keyboard.
+            let press = if e.action is .Pointer(input,_) { input.kind is .Press } else { false }
+            if s.drag.active || !(press || e.action is .Activate) { return false }
+            s.cancel()
+        }
+    }
+    let i = grid_index(items.view_of(),e.key)
+    if i == items.len() { return false }
+    let c = items[i].cell
+    let commit = false
+    let dx = 0.0f32
+    let dy = 0.0f32
+    let resize = e.corner
+    match e.action {
+        .Cancel => { s.cancel(); return false }
+        .Activate => {
+            if s.drag.active { return false }
+            commit = s.active is .Some(_)
+            if commit { c = s.preview[i].cell }
+        }
+        .Step(x,y,shift) => {
+            if s.active is .None || s.drag.active || !std.f32.is_finite(x) || !std.f32.is_finite(y) { return false }
+            c = s.preview[i].cell
+            dx = x
+            dy = y
+            resize = resize || shift
+        }
+        .Pointer(input,pitch) => {
+            if !s.drag.active && !(input.kind is .Press) { return false }
+            let origin = s.drag.origin
+            let action = s.drag.route(input,0,.Some(e.key),.Some(e.key))
+            if action is .Cancel || !std.f32.is_finite(pitch) || pitch == 0.0 { s.cancel(); return false }
+            if input.kind is .Release {
+                if !(action is .Drop) { s.cancel(); return false }
+                commit = true
+            }
+            if !(input.kind is .Press) {
+                dx = (input.point.x-origin.x)/pitch
+                dy = (input.point.y-origin.y)/GRID_ROW
+            }
+        }
+    }
+    if resize {
+        c.wide = std.num.min<u64>(g.columns-c.column,std.num.max<u64>(items[i].min_wide,grid_delta(c.wide,dx)))
+        c.tall = std.num.min<u64>(g.rows-c.row,std.num.max<u64>(items[i].min_tall,grid_delta(c.tall,dy)))
+    } else {
+        c.column = std.num.min<u64>(g.columns-c.wide,grid_delta(c.column,dx))
+        c.row = std.num.min<u64>(g.rows-c.tall,grid_delta(c.row,dy))
+    }
+    // A captured pointer may send many motion events within one cell.
+    if !commit && e.action is .Pointer(input,_) && input.kind is .Motion && s.active is .Some(_) {
+        let last = s.preview[i].cell
+        if c.column == last.column && c.row == last.row && c.wide == last.wide && c.tall == last.tall &&
+            !s.blocked { return false }
+    }
+    let .Some(board) = g.place(items.view_of(),e.key,c) else {
+        if commit { s.cancel() }
+        s.blocked = true
+        s.announcement = "No room here"
+        return false
+    }
+    s.blocked = false
+    s.announcement = "${items[i].title}, column ${c.column+1}, row ${c.row+1}, ${c.wide} wide, ${c.tall} tall"
+    if commit {
+        items = move board
+        s.active = .None
+        s.preview = []
+        return true
+    }
+    s.active = .Some(e.key)
+    s.corner = e.corner
+    s.preview = move board
+    false
+}
+
+pub fn GridLayout.stacked(g: GridLayout, width: f32) -> bool { width < 128.0*g.columns.to_f32() }
+
+/// Iterate indices in reading order when stacked, so Tab follows the cards.
+pub fn GridLayout.index(g: GridLayout, items: [GridWidget], width: f32, rank: u64) -> u64 {
+    if !g.stacked(width) { return rank }
+    for i in 0..items.len {
+        let a = items[i].cell
+        let before = 0u64
+        for item in items {
+            let b = item.cell
+            if b.row < a.row || (b.row == a.row && b.column < a.column) { before += 1 }
+        }
+        if before == rank { return i }
+    }
+    rank
+}
+
+pub fn grid_handle(root: ui.Id, key: u64, corner: bool = false) -> ui.Id {
+    let card = root.child("widget").index(key).child("card")
+    if corner { card.child("line").child("resize").child("action") }
+    else { card.child("move").child("action") }
+}
+
+priv fn grid_button<Msg>(mut v: ui.View<Msg>, item: GridWidget, corner: bool, pitch: f32,
+    active: bool, disabled: bool, detail: str, p: Palette, send: |GridEvent| -> Msg) {
+    let key = item.key
+    let rtl = v.rtl()
+    let group = v.open_stack(if corner { "resize" } else { "move" },ui.Box {
+        w: if corner { .Fixed(28.0) } else { .Fill },h: .Fixed(28.0),align: .Center,justify: .Center })
+    defer v.end(move group)
+    let style = v.style(ui.Style { focus_for: v.scope_id().child("action"),bg: .Some(ink(p.control)),
+        hover_bg: .Some(ink(if disabled { p.control } else { p.hover })),radius: p.tokens.corners.control,
+        border: .Some(ui.Color.clear()),border_w: p.tokens.interaction.stroke,pressed_border: .Some(ink(p.focus)),
+        font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),pad: ui.Insets.zero() })
+    v.button_box("action",if corner { "Resize " } else { "Move " },.Fill,.Fill,style,
+        send(GridEvent { key,corner,action: .Activate }))
+    name_suffix(mut v,item.title)
+    v.describe(if disabled { ui.DISABLED } else if active { ui.SELECTED | ui.SELECTABLE } else { 0u8 },detail)
+    if !disabled {
+        v.on_input(|move e| {
+            if e.kind is .Key { key: k,.. } {
+                if !active || e.mods.ctrl || e.mods.cmd || e.mods.opt { return .Pass }
+                let right = if rtl { -1.0f32 } else { 1.0f32 }
+                let action = match k {
+                    .Escape => GridAction.Cancel
+                    .Left => GridAction.Step(-right,0.0,e.mods.shift)
+                    .Right => GridAction.Step(right,0.0,e.mods.shift)
+                    .Up => GridAction.Step(0.0,-1.0,e.mods.shift)
+                    .Down => GridAction.Step(0.0,1.0,e.mods.shift)
+                    _ => return .Pass
+                }
+                return .Send(send(GridEvent { key,corner,action }))
+            }
+            if drag_input(move e,active) is .Some(input) {
+                if input.kind is .Middle | .Wheel { return .Pass }
+                let action = if input.kind is .Cancel { GridAction.Cancel }
+                    else { GridAction.Pointer(input,if rtl { -pitch } else { pitch }) }
+                return .Send(send(GridEvent { key,corner,action }))
+            }
+            .Pass
+        })
+    }
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,
+        if disabled { p.disabled_ink() } else if active { p.focus } else { p.text })
+    let side = if corner { 0.0f32 } else { 8.0f32 }
+    let face = v.open_row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,
+        justify: if corner { .Center } else { .Start },pad: ui.Insets { left: side,right: side } })
+    v.text("label",if corner { "+" } else { item.title },text)
+    v.decorative()
+    v.end(move face)
+}
+
+pub fn GridLayout.open<Msg>(g: GridLayout, mut v: ui.View<Msg>, key: str, items: [GridWidget], width: f32) -> ui.Group {
+    let rows = 0u64
+    for item in items { rows = std.num.max<u64>(rows,item.cell.row.saturating_add(item.cell.tall)) }
+    let height = if g.stacked(width) { items.len } else { rows }
+    v.open_stack(key,ui.Box.fixed(width,height.to_f32()*GRID_ROW))
+}
+
+/// Supply a validated board (the preview while active) and its reading rank.
+/// The caller draws into the remaining clipped body, then calls grid_close.
+pub fn GridLayout.widget<Msg>(g: GridLayout, mut v: ui.View<Msg>, item: GridWidget, rank: u64,
+    width: f32, edit: GridEdit, p: Palette, send: |GridEvent| -> Msg) -> (ui.Group,ui.Group,ui.Group,ui.Group) {
+    let stack = g.stacked(width)
+    let off = stack || g.disabled
+    let active = !off && edit.active is .Some(id) && id == item.key
+    let c = if stack { GridCell { row: rank } } else { item.cell }
+    let pitch = if stack { width } else { width/g.columns.to_f32() }
+    let lead = pitch*c.column.to_f32()+4.0
+    let trail = width-pitch*(c.column+c.wide).to_f32()+4.0
+    // Blood mirrors the entire subtree, including the padding.
+    let pad = ui.Insets { top: GRID_ROW*c.row.to_f32()+4.0,left: lead,right: trail }
+    let slot = v.open_col_at("widget",item.key,ui.Box { w: .Fill,h: .Fill,pad })
+    let face = v.style(ui.Style { bg: .Some(ink(p.surface)),border_w: 1.0,
+        border: .Some(ink(if active { p.focus } else { p.outline })),radius: p.tokens.corners.control })
+    let card = v.open_col("card",ui.Box { w: .Fill,h: .Fixed(c.tall.to_f32()*GRID_ROW-8.0),
+        style: face,pad: ui.Insets.all(6.0),gap: 6.0 })
+    let detail = if active && !edit.corner { edit.announcement } else if stack { "Stacked" } else { "" }
+    grid_button(mut v,item,false,pitch,active && !edit.corner,off,detail,p,send)
+    let line = v.open_row("line",ui.Box { w: .Fill,h: .Fill,align: .End,gap: 4.0 })
+    let clip = v.style(ui.Style { clip_children: true })
+    let body = v.open_col("body",ui.Box { w: .Fill,h: .Fill,style: clip,justify: .Center })
+    (move slot,move card,move line,move body)
+}
+
+pub fn grid_close<Msg>(mut v: ui.View<Msg>, move groups: (ui.Group,ui.Group,ui.Group,ui.Group),
+    g: GridLayout, item: GridWidget, width: f32, edit: GridEdit, p: Palette, send: |GridEvent| -> Msg) {
+    let (slot,card,line,body) = move groups
+    v.end(move body)
+    if !g.stacked(width) {
+        let active = edit.corner && edit.active is .Some(id) && id == item.key
+        grid_button(mut v,item,true,width/g.columns.to_f32(),active,g.disabled,
+            if active { edit.announcement } else { "" },p,send)
+    }
+    v.end(move line)
+    v.end(move card)
+    v.end(move slot)
+}

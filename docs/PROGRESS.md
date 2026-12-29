@@ -4,9 +4,9 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **25 of 36 milestones complete** · **126 of 153 capabilities verified** · 18 partial · 9 missing
+**Measured on 2026-12-29** · **25 of 36 milestones complete** · **130 of 153 capabilities verified** · 17 partial · 6 missing
 
-**In progress** · [6.2 Date entry and settings](PARITY.md#62-date-entry-and-settings) · 0 of 4 checks complete for Settings
+**In progress** · [6.2 Date entry and settings](PARITY.md#62-date-entry-and-settings) · 0 of 4 checks complete for Time Field
 
 **Up next** · Drag and drop → Tabs → Menu → Context Menu
 
@@ -14,16 +14,16 @@
 
 <!-- /summary -->
 
-## Now · Settings
+## Now · Time Field
 
-**Goal** · Group setting rows into sections that can be searched, depend on each other and be reset.
+**Goal** · Add twelve-hour entry and seconds to the time field.
 
-- [ ] Agree who owns values, defaults, search words and dependencies.
-- [ ] Test sections, search, a disabled dependent row, reset and right-to-left layout.
+- [ ] Agree how the day period and seconds join the existing segments.
+- [ ] Test rollover across midnight and noon, typed entry, clearing and right-to-left layout.
 - [ ] Check it in private windows across themes and densities, with a screen reader.
 - [ ] Measure redraw and idle costs and verify the Input Overlay consumer.
 
-**What follows** · Questionnaire, Carousel and Grid Layout, which need nothing new from Blood. Menu and Context Menu still wait for a menu role, menus inside dialogs, the Menu key and long press.
+**What follows** · Date Picker, Tabs, Chart and Native Select. Menu and Context Menu still wait for a menu role, menus inside dialogs, the Menu key and long press.
 
 ## On hold
 
@@ -60,6 +60,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-29 | Settings, Questionnaire, Carousel and Grid Layout passed together in the working tree. The audit moved from 126 HAVE / 18 PARTIAL / 9 MISSING to 130 / 17 / 6, still with 25 of 36 milestones complete. The gallery's More list now uses three columns, because 24 examples no longer fit in two. All 541 gallery tests, 72 private windows, Orca and Input Overlay passed. | [Checks and costs](settings-checks.md), [captures](screenshots/README.md#settings-forms-and-layouts) |
 | 2026-12-28 | Chat passed in the working tree, which completes milestone 8.1. The audit moved from 125 HAVE / 18 PARTIAL / 10 MISSING to 126 / 18 / 9 and from 24 to 25 of 36 milestones. Window checks found that a screen reader could not focus a button scrolled out of sight. The transcript now scrolls to it first. All 516 gallery tests, 60 private windows, Orca and Input Overlay passed. | [Guide](chat.md), [checks and costs](agent-checks.md), [captures](screenshots/README.md#chat) |
 | 2026-12-28 | Dropdown Menu, Dropdown Button and 19 agent, result and prompt capabilities passed together in the working tree. The audit moved from 104 HAVE / 21 PARTIAL / 28 MISSING to 125 / 18 / 10 and from 21 to 24 of 36 milestones. All 507 gallery tests, 60 private windows, Orca and Input Overlay passed. | [Checks and costs](agent-checks.md), [captures](screenshots/README.md#agent-examples) |
 | 2026-12-28 | Virtualization and 18 more capabilities passed together in the working tree, covering bars, trees, lists, resizable panes, navigation, code, diffs and conversations. The audit moved from 85 HAVE / 22 PARTIAL / 46 MISSING to 104 / 21 / 28 and from 19 to 21 of 36 milestones. Scroll Area no longer adopts an old scroll position when its state is replaced. All 486 gallery tests, 48 private windows, Orca and Input Overlay passed. | [Checks and costs](workspace-checks.md), [captures](screenshots/README.md#workspace-examples) |
@@ -247,8 +248,8 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 3/4 | 16/17 | 1 | 0 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 2/4 | 18/22 | 4 | 0 |
-| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 3/18 | 10 | 5 |
-| [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 8/14 | 2 | 4 |
+| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 6/18 | 9 | 3 |
+| [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 9/14 | 2 | 3 |
 | [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 4/4 | 20/20 | 0 | 0 |
 
 | Milestone | Status | Verified | Next capability |
@@ -279,10 +280,10 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [5.3 Menus](PARITY.md#53-menus) | Planned | 3/5 | Menu |
 | [5.4 Navigation and wayfinding](PARITY.md#54-navigation-and-wayfinding) | Complete | 6/6 | — |
 | [6.1 Search and selection](PARITY.md#61-search-and-selection) | Planned | 0/4 | Select |
-| [6.2 Date entry and settings](PARITY.md#62-date-entry-and-settings) | **In progress** | 0/5 | Settings |
+| [6.2 Date entry and settings](PARITY.md#62-date-entry-and-settings) | **In progress** | 2/5 | Time Field |
 | [6.3 Tables and trees](PARITY.md#63-tables-and-trees) | Planned | 1/3 | Table |
-| [6.4 Desktop workspaces](PARITY.md#64-desktop-workspaces) | Planned | 2/6 | Dock |
-| [7.1 Charts and galleries](PARITY.md#71-charts-and-galleries) | Planned | 0/3 | Chart |
+| [6.4 Desktop workspaces](PARITY.md#64-desktop-workspaces) | Planned | 3/6 | Dock |
+| [7.1 Charts and galleries](PARITY.md#71-charts-and-galleries) | Planned | 1/3 | Chart |
 | [7.2 Editors and code](PARITY.md#72-editors-and-code) | Planned | 2/4 | Editor |
 | [7.3 Messages and media](PARITY.md#73-messages-and-media) | Planned | 6/7 | Speech |
 | [8.1 Conversation workflows](PARITY.md#81-conversation-workflows) | Complete | 5/5 | — |
