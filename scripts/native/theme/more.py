@@ -449,6 +449,163 @@ def say_steps(p, say):
     assert 'input' in words and 'current' in words
 
 
+def agent(p, capture):
+    enabled, opened = Atspi.StateType.ENABLED, Atspi.StateType.EXPANDED
+    capture('ready')
+    p.click('Approve Save draft')
+    p.absent('Approve Save draft')
+    p.focused('Save draft')
+    p.click('Save draft')
+    p.h.until(lambda: p.has('Save draft', opened), 'tool open')
+    p.h.control(*spot(p, 'Build'))
+    p.click('Retry Build')
+    p.absent('Retry Build')
+    capture('retried')
+    assert not p.has('Move up Proofread', enabled)
+    p.click('Move down Proofread')
+    p.focused('Cancel Proofread')
+    p.h.until(lambda: p.has('Move up Proofread', enabled), 'moved')
+    p.click('Cancel Proofread')
+    p.absent('Cancel Proofread')
+    p.focused('Cancel Export')
+    capture('queue')
+
+
+def say_agent(p, say):
+    p.h.control(*spot(p, 'Read notes'))
+    words = say('plan')
+    assert 'read notes' in words and 'done' in words
+    words = say('next', 'Down')
+    assert 'build' in words and 'failed' in words
+    assert Atspi.Component.grab_focus(p.at('Approve Save draft'))
+    assert 'approve save draft' in say('approve')
+    words = say('approved', 'space')
+    assert 'save draft' in words and 'approved' in words
+    assert Atspi.Component.grab_focus(p.at('Cancel Proofread'))
+    assert 'cancel proofread' in say('queue')
+    assert 'cancel export' in say('cancel', 'space')
+
+
+def results(p, capture):
+    enabled = Atspi.StateType.ENABLED
+
+    def shown(text):
+        p.h.until(lambda: any(text in (n.get_name() or '') for n in p.h.tree(p.root)), text)
+
+    def turn(title):
+        p.click('Next result section')
+        shown(title)
+    p.click('Libraries')
+    shown('Library · dispatch')
+    p.click('Copy Range error')
+    shown('Stack copy requested')
+    capture('stack')
+    turn('Test results')
+    p.click('Failed only')
+    p.absent('Mixer / Mute')
+    p.click('All tests')
+    p.h.control(*spot(p, 'Mixer / Gain'))
+    shown('Expected 100')
+    capture('tests')
+    turn('Terminal')
+    p.h.control(*spot(p, 'Check gain'))
+    p.h.until(lambda: p.has('Follow', enabled), 'follow')
+    capture('terminal')
+    turn('Subagent')
+    p.click('Result Audio review')
+    shown('One gain error')
+    p.click('Stop Audio review')
+    p.h.until(lambda: not p.has('Stop Audio review', enabled), 'stopped')
+    capture('subagent')
+    turn('Trace')
+    p.h.control(*spot(p, 'Mix / Load'))
+    shown('Read two tracks')
+    capture('trace')
+
+
+def say_results(p, say):
+    p.h.control(*spot(p, 'set_gain'))
+    words = say('frame')
+    assert 'set_gain' in words and '1 of 2' in words
+    assert 'apply' in say('next', 'Down')
+    assert Atspi.Component.grab_focus(p.at('Next result section'))
+    say('tests', 'space')
+    p.h.control(*spot(p, 'Mixer / Gain'))
+    words = say('test')
+    assert 'failed' in words and 'expected 100' in words
+    p.click('Next result section')
+    p.h.control(*spot(p, 'Check gain'))
+    assert 'check gain' in say('terminal')
+    p.click('Next result section')
+    assert Atspi.Component.grab_focus(p.at('Stop Audio review'))
+    assert 'stop audio review' in say('subagent')
+    p.click('Next result section')
+    p.h.control(*spot(p, 'Mix / Load'))
+    assert 'mix / load' in say('trace')
+
+
+def prompt(p, capture):
+    enabled, entry = Atspi.StateType.ENABLED, Atspi.Role.ENTRY
+    assert not p.has('Submit', enabled)
+    capture('blank')
+    p.click('List edits')
+    p.focused('Message', entry)
+    # The suggestion fills the draft. Typing and Enter reach the editor.
+    p.h.until(lambda: p.has('Submit', enabled), 'ready')
+    p.h.control('End')
+    p.h.control('Shift+Return')
+    p.h.control('a')
+    p.h.drain(.2)
+    text = Atspi.Text.get_text(p.at('Message', entry), 0, -1)
+    assert text == 'List edits\na', repr(text)
+    capture('draft')
+    p.h.control('Return')
+    p.at('Stop')
+    assert Atspi.Text.get_character_count(p.at('Message', entry)) == 0
+    p.click('Stop')
+    p.at('Submit')
+    p.click('Model')
+    capture('context')
+    p.click('Model · Fern')
+    p.at('Find model', entry)
+    assert not p.has('Reed · Mosswell', enabled)
+    capture('models')
+    p.click('Kite · Skyloft')
+    p.focused('Model · Kite')
+    p.click('Refs')
+    p.click('[1]')
+    p.at('Open Mix log')
+    capture('citation')
+    p.h.control('Escape')
+    p.focused('[1]')
+    p.click('Saves')
+    p.click('Restore First take')
+    p.focused('Cancel First take')
+    capture('checkpoint')
+    p.click('Confirm First take')
+    p.at('Restore Final mix')
+
+
+def say_prompt(p, say):
+    assert Atspi.Component.grab_focus(p.at('Summarize'))
+    assert 'summarize' in say('idea')
+    assert 'list edits' in say('next', 'Right')
+    assert 'message' in say('draft', 'space')
+    p.click('Model')
+    assert Atspi.Component.grab_focus(p.at('Model · Fern'))
+    say('model')
+    assert 'find model' in say('search', 'space')
+    assert 'fern' in say('first', 'Tab')
+    p.click('Refs')
+    assert Atspi.Component.grab_focus(p.at('[1]'))
+    assert 'mix log' in say('citation')
+    assert 'open mix log' in say('preview', 'space')
+    p.click('Saves')
+    assert Atspi.Component.grab_focus(p.at('Restore First take'))
+    assert 'restore first take' in say('restore')
+    assert 'cancel first take' in say('ask', 'space')
+
+
 PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say_interval),
          'Color Picker': (colors, say_colors), 'Rating': (rating, say_rating),
          'Pagination': (pages, say_pages), 'Breadcrumb': (path, say_path), 'Stepper': (steps, say_steps),
@@ -457,7 +614,9 @@ PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say
          'Workspace': (workspace, say_workspace),
          'Navigation': (navigation, say_navigation),
          'Code & Diff': (code, say_code),
-         'Conversation': (conversation, say_conversation)}
+         'Conversation': (conversation, say_conversation),
+         'Agent Steps': (agent, say_agent), 'Results': (results, say_results),
+         'Prompt': (prompt, say_prompt)}
 
 
 def verify(h, mode, only=()):

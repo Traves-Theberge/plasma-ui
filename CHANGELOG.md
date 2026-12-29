@@ -32,6 +32,10 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Horizontal page tabs](docs/api.md) let a host select a page by index. Applications still draw the page content.
 - The [MIT License](LICENSE) now covers Plasma UI. Dependencies keep their own licenses.
 - The [Windows starter guide](docs/getting-started.md#prepare-windows) covers prerequisites and the first window, with measured results and limits.
+- [Agent steps](docs/agent-steps.md): Task, Plan, Tool with approval, Queue, Reasoning and Chain of Thought.
+- [Results](docs/results.md): Stack Trace, Test Results, Terminal output, Subagent and Trace.
+- [Prompt](docs/prompt.md): Prompt Input, Suggestions, Context, Model Selector, Sources, Inline Citation and Checkpoint.
+- [Split button](docs/api.md#menu) that joins an action and its menu in one outline.
 
 ### Fixed
 

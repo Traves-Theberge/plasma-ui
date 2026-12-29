@@ -320,7 +320,7 @@ menu.trigger(mut v,s.menu,root,"edit","Edit",plasma.ButtonSpec {},p,{ ev => .Men
 ```
 
 - Entries are one flat list in reading order. The entries of a submenu follow it with a `depth` one higher. Four levels are drawn. Kinds are `.Action`, `.Check(on)`, `.Radio(on)`, `.Submenu`, `.Heading` and `.Rule`. A `hint` shows a shortcut. It does not bind one. Set `stays` to keep the menu open after a choice.
-- `menu.trigger` declares a button that opens the menu on a press, on Down at the first entry and on Up at the last. `menu.arrow` declares the narrow second half of a split button. Its button is `plasma.menu_arrow_id(id)`, so pass that ID as the trigger. Follow a list row with `menu.context(mut v,root,send)` to open at a right press, or below the row with Shift+F10.
+- `menu.trigger` declares a button that opens the menu on a press, on Down at the first entry and on Up at the last. `menu.split` draws an action and its menu arrow in one outline. Pass `plasma.split_arrow_id(id)` as the trigger. `plasma.split_main_id(id)` is the action. `menu.arrow` draws the arrow alone, with `plasma.menu_arrow_id(id)` as its trigger. Follow a list row with `menu.context(mut v,root,send)` to open at a right press, or below the row with Shift+F10.
 - Handle every event with `menu.handle(mut s.menu,mut root,mut cmds,entries,ev,order,rtl,send)`. It returns the index of a chosen entry. `order` is the focus order that remains when the menu closes, with the trigger first.
 - Render last in the window's root stack with `menu.render(mut v,s.menu,root,entries,p,words,send)`. The panel flips and shrinks to stay inside the window. A long menu scrolls to the focused entry. A right press outside closes it, and on another row with a menu it opens that one.
 - Pass `menu.host(mut s.menu,root,scene,event)` each event before ordinary dispatch and stop on Consume or Request. After input and after each scene step call `menu.settle(mut s.menu,root,mut scene,entries)` and send its result back to `handle`. It places panels beside their opener and moves focus into them.
@@ -1031,6 +1031,8 @@ Keep a `ScrollArea` in state, forward its events to `handle` and call `settle` a
 ## Code and conversations
 
 `CodeBlock` shows read-only source and `Diff` compares two texts. See [Code Block](code-block.md) and [Diff](diff.md). `Message`, `Bubble`, `Marker` and `MessageScroller` build a conversation. See [Messages](messages.md) and [Attachment](attachment.md).
+
+`Task`, `Plan`, `ToolCall`, `Queue` and `Reasoning` show work as it runs. See [Agent steps](agent-steps.md). `StackTrace`, `TestResults`, `Terminal`, `Subagent` and `Trace` show what a run produced. See [Results](results.md). `PromptInput`, `suggestions`, `ContextUsage`, `ModelSelector`, `sources`, `InlineCitation` and `Checkpoint` surround a prompt. See [Prompt](prompt.md).
 
 When several rows repeat a button, use `Button.render_for(v,key,label,item,p,msg)`. It draws `label` and adds `item` to the accessible name, for example “Retry take-2.wav”.
 

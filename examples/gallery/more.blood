@@ -1,7 +1,7 @@
 namespace gallery
 
 @derive(Copy, Eq)
-pub enum MorePage { Index, Sections, Interval, Colors, Rating, Pages, Path, Steps, Scroll, Status, Bars, Tree, List, Workspace, Nav, Code, Chat }
+pub enum MorePage { Index, Sections, Interval, Colors, Rating, Pages, Path, Steps, Scroll, Status, Bars, Tree, List, Workspace, Nav, Code, Chat, Agent, Results, Prompt }
 
 pub enum MoreEvent {
     Show, Back, Open(MorePage)
@@ -9,9 +9,10 @@ pub enum MoreEvent {
     Pages(PaginationEvent), Path(BreadcrumbEvent), Steps(StepperEvent), Scroll(ScrollDemoEvent)
     Status(StatusBarEvent), Bars(BarsEvent), Tree(TreeDemoMsg), List(VirtualDemoEvent), Workspace(WorkspaceEvent)
     Nav(NavigationMsg), Code(CodeDemoEvent), Chat(ConversationEvent)
+    Agent(AgentEvent), Results(ResultsEvent), Prompt(PromptEvent)
 }
 
-const MORE_PAGES: [MorePage;16] = [.Sections,.Interval,.Colors,.Rating,.Pages,.Path,.Steps,.Scroll,.Status,.Bars,.Tree,.List,.Workspace,.Nav,.Code,.Chat]
+const MORE_PAGES: [MorePage;19] = [.Sections,.Interval,.Colors,.Rating,.Pages,.Path,.Steps,.Scroll,.Status,.Bars,.Tree,.List,.Workspace,.Nav,.Code,.Chat,.Agent,.Results,.Prompt]
 
 /// Further components behind Slider & Toggle, one at a time.
 pub struct MoreDemo {
@@ -35,6 +36,9 @@ pub struct MoreDemo {
     nav_width: f32 = 480.0
     code: CodeDemo = more_code()
     chat: ConversationDemo = ConversationDemo {}
+    agent: AgentDemo = AgentDemo {}
+    results: ResultsDemo = ResultsDemo {}
+    prompt: PromptDemo = PromptDemo {}
 }
 
 fn more_link() -> ui.Id {
@@ -58,6 +62,7 @@ priv fn more_key(page: MorePage) -> str {
         .Index => "index", .Sections => "sections", .Interval => "interval", .Colors => "colors"
         .Rating => "rating", .Pages => "pages", .Path => "path", .Steps => "steps", .Scroll => "scroll"
         .Status => "status", .Bars => "bars", .Tree => "tree", .List => "list", .Workspace => "workspace", .Nav => "nav", .Code => "code", .Chat => "chat"
+        .Agent => "agent", .Results => "results", .Prompt => "prompt"
     }
  }
 
@@ -66,6 +71,7 @@ fn more_title(page: MorePage) -> str {
         .Index => "More", .Sections => "Accordion", .Interval => "Range Slider", .Colors => "Color Picker"
         .Rating => "Rating", .Pages => "Pagination", .Path => "Breadcrumb", .Steps => "Stepper", .Scroll => "Scroll Area"
         .Status => "Status Bar", .Bars => "Toolbar", .Tree => "Tree", .List => "Virtual List", .Workspace => "Workspace", .Nav => "Navigation", .Code => "Code & Diff", .Chat => "Conversation"
+        .Agent => "Agent Steps", .Results => "Results", .Prompt => "Prompt"
     }
  }
 
@@ -99,6 +105,9 @@ fn MoreDemo.handle(mut d: MoreDemo, mut root: plasma.RootView, p: plasma.Palette
         .Nav(e) => if d.page == .Nav { d.nav.update(e,nav_layout(d.nav_width),p,mut cmds) }
         .Code(e) => if d.page == .Code { d.code.handle(e) }
         .Chat(e) => if d.page == .Chat { conversation_update(mut d.chat,e) }
+        .Agent(e) => if d.page == .Agent { d.agent.handle(e,more_root(),mut cmds) }
+        .Results(e) => if d.page == .Results { d.results.handle(e) }
+        .Prompt(e) => if d.page == .Prompt { d.prompt.handle(e,more_root(),mut cmds) }
         .Bars(e) => if d.page == .Bars { d.bars.handle(mut root,mut cmds,p,e,{ ev => Msg.More(.Bars(ev)) }) }
     }
 }
@@ -141,11 +150,41 @@ fn more_example(d: MoreDemo, mut v: ui.View<Msg>, p: plasma.Palette, width: f32)
             .Nav => d.nav.draw(mut v,"nav",nav_layout(width),p,nav_send)
             .Code => d.code.view(mut v,width,p,{ e => Msg.More(.Code(e)) })
             .Chat => conversation_draw(d.chat,mut v,p,{ e => Msg.More(.Chat(e)) },width)
+            .Agent => d.agent.draw(mut v,p,agent_send)
+            .Results => d.results.draw(mut v,std.num.min<f32>(480.0,width),p,results_send)
+            .Prompt => d.prompt.draw(mut v,std.num.min<f32>(480.0,width),p,prompt_send)
             .Bars => {
                 v.col("bars",ui.Box { w: .Fill,gap: p.metrics().gap }) { mut v => d.bars.render(mut v,p,{ e => Msg.More(.Bars(e)) }) }
             }
         }
     }
+}
+
+priv fn agent_send(e: AgentEvent) -> Msg { .More(.Agent(e)) }
+priv fn results_send(e: ResultsEvent) -> Msg { .More(.Results(e)) }
+priv fn prompt_send(e: PromptEvent) -> Msg { .More(.Prompt(e.clone())) }
+
+fn State.shows_prompt(s: State) -> bool { s.page == SLIDER && s.more.active && s.more.page == .Prompt }
+
+/// The draft takes keys before the scene, as Notes does.
+pub fn filter_prompt(mut s: State, mut scene: ui.Scene<Msg>, mut window: ui.Window, ev: ui.engine.HostEvent) -> bool
+    needs { ui.WindowHost } {
+    if !s.shows_prompt() || s.more.prompt.page != 0 || s.more.prompt.draft.len() == 0 { return false }
+    let field = plasma.prompt_field(more_root().child("prompt").child("compose"))
+    if scene.focused() != field || !(ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT ||
+        ev.kind == ui.engine.EV_COMMIT || ev.kind == ui.engine.EV_PREEDIT) { return false }
+    let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
+    let done = s.more.prompt.draft[0].clipboard(mut scene,field,input,
+        { => window.clipboard_read() },{ text => window.clipboard_write(text) })
+    done is .Some(_) || s.more.prompt.input(mut scene,more_root(),input)
+}
+
+/// Lay out the draft with the window's own text measuring.
+fn settle_prompt(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window) -> bool needs { ui.WindowHost } {
+    if !s.shows_prompt() || s.more.prompt.page != 0 { return false }
+    let p = s.palette()
+    let text = window.host_text()
+    s.more.prompt.settle(mut scene,more_root(),window.ui_scale(),p,{ font,bytes,at,len => text.line(font,bytes,at,len) })
 }
 
 const DESK_HEIGHT: f32 = 300.0

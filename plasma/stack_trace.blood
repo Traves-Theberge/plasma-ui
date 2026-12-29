@@ -1,0 +1,164 @@
+namespace plasma
+
+/// Shared cursor messages for result lists. A press selects and activates.
+@derive(Copy)
+pub enum ResultMove { Select(u64), Activate(u64) }
+
+struct ResultRow {
+    key: u64
+    title: str
+    note: str
+    glyph: Glyph
+    detail: str = ""
+    start: f32 = 0.0
+    end: f32 = 0.0
+}
+
+pub struct ResultList {
+    priv rows: Vec<ResultRow> = Vec.new<ResultRow>()
+    priv first: u64 = 0
+    cursor: u64 = 0
+    expanded: bool = false
+    priv speech: str = ""
+}
+
+pub fn ResultList.len(s: ResultList) -> u64 { s.rows.len() }
+
+fn ResultList.select(mut s: ResultList, i: u64, toggle: bool) {
+    if i >= s.len() { return }
+    let r = s.rows[i]
+    s.expanded = toggle && r.detail.len > 0 && (i != s.cursor || !s.expanded)
+    s.cursor = i
+    if i < s.first { s.first = i }
+    if i >= s.first+4 { s.first = i-3 }
+    s.speech = "${r.title}, ${r.note}, ${i+1} of ${s.len()}"
+    if s.expanded { s.speech.push(", "); s.speech.push(r.detail) }
+}
+
+fn ResultList.handle(mut s: ResultList, e: ResultMove) {
+    match e { .Select(i) => s.select(i,false), .Activate(i) => s.select(i,true) }
+}
+
+fn result_text<Msg>(mut v: ui.View<Msg>, key: str, value: str, p: Palette, small: bool = false) {
+    let style = if small { type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,p.muted) }
+        else { type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text) }
+    v.text_box(key,value,.Fill,.Hug,style)
+}
+
+fn result_input<Msg>(mut v: ui.View<Msg>, first: u64, count: u64, at: u64, h: f32, send: |ResultMove| -> Msg) {
+    v.on_input { move e =>
+        if e.kind is .Down { button: .Left,.. } && e.y >= 0.0 && e.y < e.rect.h {
+            return .Send(send(.Activate(first+(e.y/h).to_u64())))
+        }
+        if e.kind is .Wheel { dy,.. } {
+            if dy < 0.0 && at > 0 { return .Send(send(.Select(at-1))) }
+            if dy > 0.0 && at+1 < count { return .Send(send(.Select(at+1))) }
+        }
+        if e.kind is .Key { key,.. } && !e.mods.opt && !e.mods.cmd && !e.mods.ctrl {
+            if key is .Enter | .Space { return .Send(send(.Activate(at))) }
+            if key is .Home { return .Send(send(.Select(0))) }
+            if key is .End { return .Send(send(.Select(count-1))) }
+            if key is .Up && at > 0 { return .Send(send(.Select(at-1))) }
+            if key is .Down && at+1 < count { return .Send(send(.Select(at+1))) }
+        }
+        .Pass
+    }
+}
+
+fn ResultList.draw<Msg>(s: ResultList, mut v: ui.View<Msg>, p: Palette, send: |ResultMove| -> Msg) {
+    if s.len() == 0 { result_text(mut v,"empty","No matches",p); return }
+    let first = s.first
+    let h = p.metrics().control+16.0
+    let focus_for = v.scope_id().child("rows")
+    let active = v.style(ui.Style { bg: .Some(p.selected_fill()),focus_for,
+        pressed_border: .Some(ink(p.focus)),radius: p.tokens.corners.row })
+    let list = v.open_col("rows",ui.Box { w: .Fill })
+    for i in first..std.num.min<u64>(first+4,s.len()) {
+        let r = s.rows[i]
+        let row = v.open_row_ix(r.key,ui.Box { w: .Fill,h: .Fixed(h),align: .Center,
+            pad: ui.Insets.xy(5.0,0.0),gap: 5.0,style: if i == s.cursor { active } else { ui.StyleId.none() } })
+        Icon { glyph: r.glyph }.decorative(mut v,"icon",p)
+        let body = v.open_col("body",ui.Box { w: .Fill })
+        result_text(mut v,"title",r.title,p)
+        result_text(mut v,"note",r.note,p,true)
+        v.end(move body)
+        if r.end > r.start { span_bar(mut v,r.start,r.end,p) }
+        if r.detail.len > 0 {
+            Icon { glyph: if s.expanded && i == s.cursor { .Up } else { .Down } }.decorative(mut v,"toggle",p)
+        }
+        v.end(move row)
+    }
+    v.end(move list)
+    v.describe(ui.SELECTABLE | ui.SELECTED | (if s.expanded { ui.EXPANDED } else { 0u8 }),s.speech)
+    result_input(mut v,first,s.len(),s.cursor,h,send)
+    if s.expanded { result_text(mut v,"detail",s.rows[s.cursor].detail,p) }
+}
+
+pub struct StackFrame {
+    key: u64
+    function: str
+    path: str
+    line: u64
+    column: u64
+    library: bool = false
+}
+
+@derive(Copy)
+pub enum StackTraceEvent { Frames(ResultMove), Libraries, Open(u64), Copy }
+
+pub struct StackTrace {
+    name: str
+    message: str
+    frames: Vec<StackFrame>
+    priv has_library: bool = false
+    libraries: bool = false
+    list: ResultList = ResultList {}
+}
+
+pub fn StackTrace.new(name: str, message: str, frames: [StackFrame]) -> StackTrace {
+    let s = StackTrace { name: name.clone(),message: message.clone(),frames: [] }
+    for frame in frames {
+        if frame.library { s.has_library = true }
+        s.frames.push(frame.clone())
+    }
+    s.rebuild()
+    move s
+}
+
+priv fn StackTrace.rebuild(mut s: StackTrace) {
+    s.list = ResultList {}
+    // Keep call order when library frames are shown.
+    for f in s.frames {
+        if f.library && !s.libraries { continue }
+        let title = if f.library { "Library · ${f.function}" } else { f.function.clone() }
+        s.list.rows.push(ResultRow { key: f.key,title: move title,glyph: if f.library { .Menu } else { .Arrow },
+            note: "${f.path}:${f.line}:${f.column}" })
+    }
+    s.list.select(0,false)
+}
+
+/// Open and Copy belong to the application.
+pub fn StackTrace.handle(mut s: StackTrace, e: StackTraceEvent) {
+    match e {
+        .Frames(m) => s.list.handle(m)
+        .Libraries => { s.libraries = !s.libraries; s.rebuild() }
+        _ => {}
+    }
+}
+
+pub fn StackTrace.render<Msg>(s: StackTrace, mut v: ui.View<Msg>, key: str, p: Palette, send: |StackTraceEvent| -> Msg) {
+    let root = v.open_col(key,ui.Box { w: .Fill,gap: 7.0 })
+    result_text(mut v,"name",s.name,p)
+    result_text(mut v,"message",s.message,p,true)
+    let actions = v.open_row("actions",ui.Box { gap: 7.0 })
+    let b = Button { size: .Small }
+    Button { size: .Small,disabled: !s.has_library }.render(mut v,"fold",if s.libraries { "Hide libs" } else { "Libraries" },p,send(.Libraries))
+    if s.list.len() > 0 {
+        let r = s.list.rows[s.list.cursor]
+        b.render_for(mut v,"open","Open",r.title,p,send(.Open(r.key)))
+    }
+    b.render_for(mut v,"copy","Copy",s.name,p,send(.Copy))
+    v.end(move actions)
+    s.list.draw(mut v,p,|m| send(.Frames(m)))
+    v.end(move root)
+}

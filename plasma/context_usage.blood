@@ -1,0 +1,30 @@
+namespace plasma
+
+/// Cache the localized amounts and breakdown when counts change.
+pub struct ContextUsage {
+    used: u64
+    total: u64
+    amounts: str
+    breakdown: str
+}
+
+pub fn ContextUsage.warning(c: ContextUsage) -> str {
+    if c.total == 0 { "Limit unknown" }
+    else if c.used > c.total { "Over context limit" }
+    else if c.used == c.total { "Context full" }
+    else if c.used >= c.total-c.total/10 { "Near context limit" }
+    else { "" }
+}
+
+pub fn ContextUsage.render<Msg>(c: ContextUsage, mut v: ui.View<Msg>, key: str, width: f32, p: Palette) {
+    let box = v.open_col(key,ui.Box { gap: p.metrics().stack })
+    typography(mut v,"amounts",c.amounts,.Body,p)
+    if c.total > 0 {
+        progress(mut v,"meter","Context",c.amounts,ProgressSpec { length: width,
+            current: .Some(std.num.min<u64>(c.used,c.total).to_f32()),maximum: c.total.to_f32() },p)
+    }
+    typography(mut v,"detail",c.breakdown,.Caption,p)
+    let warning = c.warning()
+    if warning.len > 0 { typography(mut v,"warning",warning,.Body,p) }
+    v.end(move box)
+}

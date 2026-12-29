@@ -1,0 +1,55 @@
+namespace plasma
+
+pub struct Source { id: u64, key: str, group: str, title: str, preview: str }
+
+@derive(Copy)
+pub enum SourceEvent { Open(u64), Preview(u64), Close(u64) }
+
+/// Keep references in group order and keys unique across groups.
+pub fn sources<Msg>(mut v: ui.View<Msg>, key: str, items: [Source], p: Palette, send: |SourceEvent| -> Msg) {
+    let list = v.open_col(key,ui.Box { gap: p.metrics().gap })
+    for i in 0..items.len {
+        let row = v.open_col(items[i].key,ui.Box { gap: p.metrics().stack })
+        if i == 0 || items[i].group != items[i-1].group {
+            typography(mut v,"group",items[i].group,.Caption,p)
+        }
+        link(mut v,"link",items[i].title,LinkSpec { width: .Fill },p,send(.Open(items[i].id)))
+        v.end(move row)
+    }
+    v.end(move list)
+}
+
+@derive(Copy)
+pub struct InlineCitation { open: bool = false }
+
+/// Place the numbered trigger inline and the preview below the line.
+pub fn InlineCitation.marker<Msg>(c: InlineCitation, mut v: ui.View<Msg>, key: str, number: str,
+    item: Source, p: Palette, send: |SourceEvent| -> Msg) {
+    button(mut v,key,number,.Normal,p,send(if c.open { .Close(item.id) } else { .Preview(item.id) }))
+    v.describe(if c.open { ui.EXPANDED } else { 0u8 },item.title)
+    if c.open { v.on_key(.Escape,ui.Mods {},send(.Close(item.id))) }
+}
+
+pub fn InlineCitation.preview<Msg>(c: InlineCitation, mut v: ui.View<Msg>, key: str, item: Source,
+    p: Palette, send: |SourceEvent| -> Msg) {
+    if !c.open { return }
+    let box = v.open_col(key,ui.Box { gap: p.metrics().gap })
+    typography(mut v,"title",item.title,.Body,p)
+    typography(mut v,"summary",item.preview,.Caption,p)
+    button(mut v,"open","Open",.Normal,p,send(.Open(item.id)))
+    name_suffix(mut v," ")
+    name_suffix(mut v,item.title)
+    v.on_key(.Escape,ui.Mods {},send(.Close(item.id)))
+    button(mut v,"close","Close preview",.Quiet,p,send(.Close(item.id)))
+    v.on_key(.Escape,ui.Mods {},send(.Close(item.id)))
+    v.end(move box)
+}
+
+pub fn InlineCitation.handle<Msg>(mut c: InlineCitation, mut cmds: ui.Cmds<Msg>, trigger: ui.Id,
+    preview: ui.Id, id: u64, event: SourceEvent) {
+    match event {
+        .Preview(key) => if key == id { c.open = true; cmds.focus(preview.child("open")) }
+        .Close(key) => if key == id && c.open { c.open = false; cmds.focus(trigger) }
+        .Open(_) => ()
+    }
+}

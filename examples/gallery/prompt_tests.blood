@@ -1,0 +1,252 @@
+namespace gallery.tests
+
+priv enum PromptOuter { Demo(gallery.PromptEvent) }
+
+priv struct PromptApp {
+    demo: gallery.PromptDemo = gallery.PromptDemo {}
+    palette: plasma.Palette = plasma.Palette {}
+    rtl: bool = false
+    width: f32 = 270.0
+}
+
+priv fn prompt_send(e: gallery.PromptEvent) -> PromptOuter { .Demo(e.clone()) }
+priv fn prompt_root() -> ui.Id { ui.key("host").child("prompt") }
+
+priv fn prompt_draw(a: PromptApp, mut v: ui.View<PromptOuter>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    v.col("host",ui.Box { w: .Fill,style }) { mut v =>
+        a.demo.draw(mut v,a.width,a.palette,prompt_send)
+    }
+}
+
+priv fn prompt_on(mut a: PromptApp, move msg: PromptOuter, move cmds: ui.Cmds<PromptOuter>) -> ui.Cmds<PromptOuter> {
+    match msg { .Demo(e) => a.demo.handle(e,ui.key("host"),mut cmds) }
+    move cmds
+}
+
+priv fn prompt_step(mut a: PromptApp, mut w: ui.Scene<PromptOuter>, event: ui.Input) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},prompt_draw)
+    if !a.demo.input(mut w,ui.key("host"),event) { w.input_with(mut a,event,prompt_draw,prompt_on) }
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},prompt_draw)
+    let _ = a.demo.settle(mut w,ui.key("host"),1.0,a.palette,ime_line)
+}
+
+priv fn prompt_click(mut a: PromptApp, mut w: ui.Scene<PromptOuter>, id: ui.Id) {
+    let .Some(r) = w.rect_of(id) else { assert false; return }
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    prompt_step(mut a,mut w,.Down { x,y })
+    prompt_step(mut a,mut w,.Up { x,y })
+}
+
+test "prompt protects preedit and blank drafts and clears only on acceptance" {
+    let a = PromptApp {}
+    let w = ui.Scene.new<PromptOuter>(270.0,400.0)
+    let root = prompt_root().child("compose")
+    let field = plasma.prompt_field(root)
+    let submit = root.child("actions").child("submit")
+    prompt_step(mut a,mut w,.Focus(field))
+    assert w.a11y.node(submit) is .Some(n) && (n.flags & ui.DISABLED) != 0
+    assert w.a11y.speak(field) == "Message, text field"
+    assert w.a11y.speak(submit) == "Submit, button, dimmed"
+    prompt_step(mut a,mut w,.Commit { text: " " })
+    prompt_step(mut a,mut w,.Key { key: .Enter })
+    assert !a.demo.running
+    prompt_step(mut a,mut w,.Commit { text: "Go" })
+    prompt_step(mut a,mut w,.Key { key: .Enter,mods: ui.Mods { shift: true } })
+    assert a.demo.draft[0].value() == " Go\n"
+    prompt_step(mut a,mut w,.Preedit { text: "に",cursor_start: 3,cursor_end: 3 })
+    prompt_step(mut a,mut w,.Key { key: .Enter })
+    assert a.demo.draft[0].composing() && !a.demo.running
+    prompt_step(mut a,mut w,.Commit { text: "日",composed: true })
+    prompt_step(mut a,mut w,.Key { key: .Enter })
+    assert a.demo.running && a.demo.draft[0].value() == ""
+    prompt_click(mut a,mut w,root.child("actions").child("stop"))
+    assert !a.demo.running
+}
+
+test "suggestions wrap with one tab stop and prompt actions work by pointer and key" {
+    let a = PromptApp {}
+    let w = ui.Scene.new<PromptOuter>(270.0,400.0)
+    let root = prompt_root()
+    let group = root.child("ideas")
+    let first = group.child("summary").child("summary")
+    let compose = root.child("compose")
+    let field = plasma.prompt_field(compose)
+    let file = compose.child("files").child("mix.txt").child("actions")
+    prompt_step(mut a,mut w,.Focus(root.child("tabs").child("Saves")))
+    prompt_step(mut a,mut w,.Key { key: .Tab })
+    assert w.focused() == first
+    prompt_step(mut a,mut w,.Key { key: .Left })
+    assert w.focused() != first
+    prompt_step(mut a,mut w,.Key { key: .Tab })
+    assert w.focused() == field
+    prompt_step(mut a,mut w,.Key { key: .Tab,mods: ui.Mods { shift: true } })
+    prompt_step(mut a,mut w,.Key { key: .Enter })
+    assert a.demo.draft[0].value() == "Check levels" && w.focused() == field
+    prompt_click(mut a,mut w,first)
+    assert a.demo.draft[0].value() == "Summarize the mix"
+    prompt_click(mut a,mut w,plasma.button_id(file.child("open")))
+    assert a.demo.opened == 41
+    prompt_step(mut a,mut w,.Focus(plasma.button_id(file.child("remove"))))
+    prompt_step(mut a,mut w,.Key { key: .Space })
+    assert !a.demo.attached
+    prompt_click(mut a,mut w,compose.child("actions").child("attach"))
+    assert a.demo.attached
+    prompt_click(mut a,mut w,compose.child("actions").child("submit"))
+    assert a.demo.running
+    prompt_step(mut a,mut w,.Focus(compose.child("actions").child("stop")))
+    prompt_step(mut a,mut w,.Key { key: .Enter })
+    assert !a.demo.running
+}
+
+test "model search respects disabled choices and returns focus after Escape or selection" {
+    let a = PromptApp {}
+    let w = ui.Scene.new<PromptOuter>(270.0,400.0)
+    let root = prompt_root().child("models")
+    let trigger = root.child("trigger")
+    let disabled = root.child("reed").child("pick")
+    prompt_step(mut a,mut w,.Focus(prompt_root().child("tabs").child("Model")))
+    prompt_step(mut a,mut w,.Key { key: .Space })
+    assert std.text.contains(w.a11y.speak(prompt_root().child("usage").child("warning")),"Near context limit")
+    prompt_click(mut a,mut w,trigger)
+    assert w.focused() == root.child("search")
+    assert w.a11y.node(root.child("fern").child("pick")) is .Some(n) && (n.flags & ui.SELECTED) != 0
+    assert w.a11y.node(disabled) is .Some(n) && (n.flags & ui.DISABLED) != 0
+    assert std.text.contains(w.a11y.speak(disabled),"Needs a connection")
+    prompt_click(mut a,mut w,disabled)
+    assert a.demo.selector.selected == 11 && a.demo.selector.open
+    prompt_step(mut a,mut w,.Focus(root.child("search")))
+    prompt_step(mut a,mut w,.Commit { text: "xyz" })
+    assert w.a11y.speak(root.child("empty")) == "No matching models, text"
+    prompt_step(mut a,mut w,.Key { key: .Escape })
+    assert !a.demo.selector.open && w.focused() == trigger
+    prompt_step(mut a,mut w,.Key { key: .Enter })
+    prompt_step(mut a,mut w,.Commit { text: "sky" })
+    assert w.rect_of(disabled) is .None
+    prompt_step(mut a,mut w,.Key { key: .Tab })
+    prompt_step(mut a,mut w,.Key { key: .Space })
+    assert a.demo.selector.selected == 24 && w.focused() == trigger
+    prompt_click(mut a,mut w,trigger)
+    prompt_click(mut a,mut w,root.child("fern").child("pick"))
+    assert a.demo.selector.selected == 11
+}
+
+test "citation previews and grouped links dispatch stable reference keys" {
+    let a = PromptApp {}
+    let w = ui.Scene.new<PromptOuter>(270.0,400.0)
+    let root = prompt_root()
+    let marker = root.child("line").child("cite")
+    let preview = root.child("preview")
+    prompt_step(mut a,mut w,.Key { key: .Tab })
+    prompt_click(mut a,mut w,root.child("tabs").child("Refs"))
+    prompt_click(mut a,mut w,marker)
+    assert w.a11y.node(marker) is .Some(n) && (n.flags & ui.EXPANDED) != 0
+    assert w.focused() == preview.child("open")
+    prompt_click(mut a,mut w,preview.child("open"))
+    assert a.demo.opened == 31
+    prompt_click(mut a,mut w,preview.child("close"))
+    for key in [ui.KeyIn.Enter,ui.KeyIn.Space] {
+        assert w.focused() == marker
+        prompt_step(mut a,mut w,.Key { key })
+        assert a.demo.citation.open
+        prompt_step(mut a,mut w,.Key { key: .Escape })
+        assert !a.demo.citation.open && w.focused() == marker
+    }
+    prompt_click(mut a,mut w,plasma.link_id(root.child("refs").child("notes").child("link")))
+    assert a.demo.opened == 57
+    prompt_step(mut a,mut w,.Focus(plasma.link_id(root.child("refs").child("log").child("link"))))
+    prompt_step(mut a,mut w,.Key { key: .Enter })
+    assert a.demo.opened == 31
+}
+
+test "checkpoint cancels safely and consumes confirmation once" {
+    let a = PromptApp {}
+    let w = ui.Scene.new<PromptOuter>(270.0,400.0)
+    let first = prompt_root().child("first")
+    let restore = plasma.button_id(first.child("restore"))
+    prompt_step(mut a,mut w,.Key { key: .Tab })
+    prompt_click(mut a,mut w,prompt_root().child("tabs").child("Saves"))
+    assert std.text.contains(w.a11y.speak(restore),"Restore First take")
+    prompt_click(mut a,mut w,restore)
+    assert a.demo.restores == 0 && a.demo.pending == .Some(1)
+    prompt_step(mut a,mut w,.Key { key: .Space })
+    assert a.demo.pending is .None && w.focused() == restore
+    prompt_step(mut a,mut w,.Key { key: .Enter })
+    prompt_click(mut a,mut w,plasma.button_id(first.child("actions").child("confirm")))
+    assert a.demo.restores == 1 && a.demo.current == 1
+    assert std.text.contains(w.a11y.speak(first.child("label")),"Current")
+    let saved = plasma.Checkpoint { id: 1,label: "Saved",time: "Now" }
+    let pending: Option<u64> = .None
+    assert !saved.handle(mut pending,.Ask(1))
+    assert saved.handle(mut pending,.Confirm(1))
+    assert !saved.handle(mut pending,.Confirm(1))
+}
+
+test "context handles unavailable and exceeded totals without overflow" {
+    let c = plasma.ContextUsage { used: 7,total: 0,amounts: "7 tokens",breakdown: "7 in chat" }
+    assert c.warning() == "Limit unknown"
+    c.total = 6
+    assert c.warning() == "Over context limit"
+    c.total = 7
+    assert c.warning() == "Context full"
+    c.total = std.u64.MAX
+    assert c.warning() == ""
+    c.used = c.total-1
+    assert c.warning() == "Near context limit"
+}
+
+priv fn prompt_variant(mut a: PromptApp, i: u64) {
+    a.demo.page = if i < 4 { i } else { i-3 }
+    a.demo.selector.open = i == 4
+    a.demo.citation.open = i == 5
+    a.demo.pending = if i == 6 { .Some(1) } else { .None }
+}
+
+test "all prompt views fit narrow and wide pages across themes densities and directions" {
+    for theme in [plasma.Palette {},plasma.Palette.light(),plasma.Palette.contrast()] {
+        for compact in [false,true] {
+            for rtl in [false,true] {
+                for width in [270.0f32,620.0f32] {
+                    let a = PromptApp { width,rtl,palette: plasma.Palette {
+                        density: if compact { .Compact } else { .Regular },..theme.clone() } }
+                    let w = ui.Scene.new<PromptOuter>(width,400.0)
+                    let sh = ui.FakeShell {}
+                    for i in 0..7u64 {
+                        prompt_variant(mut a,i)
+                        w.invalidate()
+                        let _ = w.step_with(a,mut sh,ui.OutlineText {},prompt_draw)
+                        assert w.rect_of(prompt_root()) is .Some(box) && box.w == width
+                        for j in 0..w.slab.v.decl.len() {
+                            let id = w.slab.v.decl.id[j]
+                            if w.rect_of(id) is .Some(r) {
+                                assert r.x >= -0.1 && r.x+r.w <= width+0.1
+                                assert r.y >= -0.1 && r.y+r.h <= 400.1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "prompt redraws allocate nothing after warmup" {
+    let a = PromptApp {}
+    let w = ui.Scene.new<PromptOuter>(270.0,400.0)
+    let sh = ui.FakeShell {}
+    for i in 0..7u64 {
+        prompt_variant(mut a,i)
+        for _ in 0..5u64 {
+            w.invalidate()
+            let _ = w.step_with(a,mut sh,ui.OutlineText {},prompt_draw)
+        }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 {
+            w.invalidate()
+            let _ = w.step_with(a,mut sh,ui.OutlineText {},prompt_draw)
+        }
+        assert std.perf.heap_allocs() == before
+    }
+}

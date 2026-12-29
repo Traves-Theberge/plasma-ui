@@ -1,0 +1,34 @@
+namespace plasma
+
+/// Ordered, application-supplied summaries. No inference or timing happens here.
+pub fn chain_of_thought<Msg>(mut v: ui.View<Msg>, key: str, steps: [Task], p: Palette) {
+    let root = v.open_col(key,ui.Box { w: .Fill })
+    defer v.end(move root)
+    for i in 0..steps.len {
+        let row = v.open_row_ix(i,ui.Box { w: .Fill,min_h: p.metrics().control,align: .Center,gap: 6.0 })
+        steps[i].face(mut v,p,.None)
+        v.end(move row)
+    }
+}
+
+@derive(Eq)
+pub struct Reasoning {
+    duration: str
+    text: str
+    streaming: bool = false
+    open: bool = false
+    disabled: bool = false
+    streaming_label: str = "Thinking…"
+}
+
+pub fn Reasoning.render<Msg>(r: Reasoning, mut v: ui.View<Msg>, key: str, steps: [Task], p: Palette, move toggle: Msg) {
+    let root = v.open_col(key,ui.Box { w: .Fill,gap: 4.0 })
+    defer v.end(move root)
+    let label = if r.streaming { r.streaming_label } else { r.duration }
+    Collapsible { open: r.open,disabled: r.disabled }.header(mut v,label,p,move toggle)
+    if r.open {
+        let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+        v.text_box("text",r.text,.Fill,.Hug,text)
+        chain_of_thought(mut v,"steps",steps,p)
+    }
+}

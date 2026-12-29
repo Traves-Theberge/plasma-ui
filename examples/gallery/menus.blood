@@ -58,7 +58,7 @@ pub fn menu_entries(demo: MenusDemo, which: u64) -> Vec<plasma.MenuEntry> {
 pub fn menu_opener(which: u64, row: u64 = 0) -> ui.Id {
     let sample = sample_id(1)
     if which == EDIT { sample.child("bar").child("edit") }
-    else if which == SAVE_AS { plasma.menu_arrow_id(sample.child("bar").child("split").child("more")) }
+    else if which == SAVE_AS { plasma.split_arrow_id(sample.child("bar").child("split")) }
     else { sample.child("notes").child("note").index(row).child("open") }
 }
 
@@ -103,11 +103,8 @@ fn menus_example(demo: MenusDemo, root: plasma.RootView, mut v: ui.View<Msg>, p:
         v.row("bar",ui.Box { gap: p.metrics().gap,align: .Center }) { mut v =>
             gallery_menu(EDIT,0,scale).trigger(mut v,demo.state,root,"edit","Edit",plasma.ButtonSpec {},p,
                 { ev => .Menus(.Send(EDIT,0,ev)) })
-            v.row("split",ui.Box { w: .Hug,gap: p.tokens.space.seam }) { mut v =>
-                plasma.button(mut v,"save","Save",.Primary,p,.Menus(.Save))
-                gallery_menu(SAVE_AS,0,scale).arrow(mut v,demo.state,root,"more","More ways to save",
-                    plasma.ButtonSpec { kind: .Primary },p,{ ev => .Menus(.Send(SAVE_AS,0,ev)) })
-            }
+            gallery_menu(SAVE_AS,0,scale).split(mut v,demo.state,root,"split","Save","More ways to save",
+                plasma.ButtonSpec { kind: .Primary },p,.Menus(.Save),{ ev => .Menus(.Send(SAVE_AS,0,ev)) })
             v.space()
             v.text("chosen",demo.note,hint)
             v.describe_live_polite()

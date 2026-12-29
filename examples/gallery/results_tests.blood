@@ -1,0 +1,211 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum ResultsMsg { Demo(gallery.ResultsEvent) }
+
+struct ResultsFixture {
+    demo: gallery.ResultsDemo = gallery.ResultsDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+}
+
+priv fn results_send(e: gallery.ResultsEvent) -> ResultsMsg { .Demo(e) }
+
+priv fn results_draw(s: ResultsFixture, mut v: ui.View<ResultsMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    s.demo.draw(mut v,270.0,s.theme.palette(),results_send)
+    v.end(move host)
+}
+
+priv fn results_on(mut s: ResultsFixture, move msg: ResultsMsg, move cmds: ui.Cmds<ResultsMsg>) -> ui.Cmds<ResultsMsg> {
+    match move msg { .Demo(e) => s.demo.handle(e) }
+    move cmds
+}
+
+priv fn results_step(mut w: ui.Scene<ResultsMsg>, s: ResultsFixture) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},results_draw)
+}
+
+priv fn results_input(mut w: ui.Scene<ResultsMsg>, mut s: ResultsFixture, ev: ui.Input) {
+    w.input_with(mut s,ev,results_draw,results_on)
+    results_step(mut w,s)
+}
+
+priv fn results_press(mut w: ui.Scene<ResultsMsg>, mut s: ResultsFixture, id: ui.Id, keyboard: bool) {
+    if keyboard {
+        results_input(mut w,mut s,.Focus(id))
+        results_input(mut w,mut s,.Key { key: .Enter })
+    } else {
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && r.h > 0.0
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        results_input(mut w,mut s,.Move { x,y })
+        results_input(mut w,mut s,.Down { x,y })
+        results_input(mut w,mut s,.Up { x,y })
+    }
+}
+
+priv fn result_button(root: ui.Id, name: str) -> ui.Id {
+    plasma.button_id(root.child("actions").child(name))
+}
+
+test "result controls dispatch with keys and pointer through a live outer scene" {
+    for keyboard in [false,true] {
+        let s = ResultsFixture { rtl: keyboard }
+        let w = ui.Scene.new<ResultsMsg>(270.0,400.0)
+        results_step(mut w,s)
+        let root = ui.key("host").child("results")
+        let next = plasma.button_id(root.child("nav").child("next"))
+        let stack = root.child("stack")
+        let frames = stack.child("rows")
+        results_press(mut w,mut s,result_button(stack,"fold"),keyboard)
+        assert s.demo.stack.list.len() == 3
+        if keyboard {
+            results_input(mut w,mut s,.Focus(frames))
+            results_input(mut w,mut s,.Key { key: .Down })
+        } else { results_press(mut w,mut s,frames,false) }
+        assert std.text.contains(w.a11y.speak(frames),"2 of 3")
+        results_press(mut w,mut s,result_button(stack,"open"),keyboard)
+        assert s.demo.feedback == "Open frame 12 requested"
+        results_press(mut w,mut s,result_button(stack,"copy"),keyboard)
+        assert s.demo.feedback == "Stack copy requested"
+        results_press(mut w,mut s,next,keyboard)
+        let tests = root.child("tests")
+        results_press(mut w,mut s,result_button(tests,"filter"),keyboard)
+        assert s.demo.tests.list.len() == 1
+        results_press(mut w,mut s,tests.child("rows"),keyboard)
+        assert s.demo.tests.list.expanded
+        assert std.text.contains(w.a11y.speak(tests.child("rows")),"Failed")
+        results_press(mut w,mut s,result_button(tests,"rerun"),keyboard)
+        assert s.demo.feedback == "Rerun requested"
+        results_press(mut w,mut s,next,keyboard)
+        let output = root.child("output")
+        let lines = output.child("rows")
+        let rect = w.rect_of(lines) ?? ui.Rect.zero()
+        results_input(mut w,mut s,.Wheel { x: 100.0,y: rect.y+10.0,dy: -24.0 })
+        assert !s.demo.output.following
+        if keyboard {
+            results_input(mut w,mut s,.Focus(lines))
+            results_input(mut w,mut s,.Key { key: .Home })
+        } else { results_press(mut w,mut s,lines,false) }
+        assert s.demo.output.selected < 5
+        results_press(mut w,mut s,result_button(output,"copy"),keyboard)
+        assert std.text.contains(s.demo.feedback,"Copy:")
+        results_press(mut w,mut s,result_button(output,"tail"),keyboard)
+        assert s.demo.output.following
+        results_press(mut w,mut s,result_button(output,"clear"),keyboard)
+        assert s.demo.output.len() == 0
+        assert w.a11y.node(result_button(output,"copy")) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        results_press(mut w,mut s,result_button(output,"copy"),keyboard)
+        assert s.demo.feedback == ""
+        results_press(mut w,mut s,next,keyboard)
+        let agent = root.child("agent")
+        let stop = result_button(agent,"stop")
+        assert w.a11y.node(stop) is .Some(n) && n.role is .Button
+        assert std.text.contains(w.a11y.speak(stop),"Stop Audio review")
+        results_press(mut w,mut s,result_button(agent,"result"),keyboard)
+        assert s.demo.agent.expanded
+        results_press(mut w,mut s,result_button(agent,"open"),keyboard)
+        assert s.demo.feedback == "Open review requested"
+        results_press(mut w,mut s,stop,keyboard)
+        assert w.a11y.node(stop) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        assert std.text.contains(w.a11y.speak(agent.child("state").child("status")),"Stopped")
+        results_press(mut w,mut s,next,keyboard)
+        let spans = root.child("timing").child("rows")
+        if keyboard {
+            results_input(mut w,mut s,.Focus(spans))
+            results_input(mut w,mut s,.Key { key: .Down })
+        }
+        results_press(mut w,mut s,spans,keyboard)
+        assert s.demo.timing.list.cursor == 1 && s.demo.timing.list.expanded
+        assert std.text.contains(w.a11y.speak(spans),"Done")
+        results_press(mut w,mut s,plasma.button_id(root.child("nav").child("previous")),keyboard)
+        assert s.demo.page == 3
+    }
+}
+
+test "output strips split CSI and OSC, keeps selection and evicts oldest lines" {
+    let t = plasma.Terminal.new(3)
+    t.append("a\n\u{1b}[3")
+    t.append("1mbé\u{1b}[0m\n")
+    t.append("\u{1b}]title\u{1b}")
+    t.append("\\c\n")
+    assert t.line(1) == "bé" && t.line(2) == "c" && t.selected == 2
+    t.handle(.Lines(.Select(1)))
+    t.append("d\n")
+    assert t.len() == 3 && !t.following && t.selected == 0 && t.line(0) == "bé"
+    t.handle(.Tail)
+    t.append("e")
+    t.append("nd")
+    assert t.line(t.selected) == "end" && t.line(0) == "c"
+    let wide = plasma.Terminal.new(10)
+    wide.append("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight")
+    wide.handle(.Lines(.Select(5)))
+    wide.append("\nnine")
+    assert wide.line(wide.selected) == "six" && !wide.following
+    wide.handle(.Tail)
+    assert wide.line(wide.selected) == "nine"
+}
+
+test "result pages fit 270 points in both directions and all palettes" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let s = ResultsFixture { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<ResultsMsg>(270.0,400.0)
+                s.demo.handle(.Tests(.Tests(.Activate(0))))
+                s.demo.handle(.Stack(.Libraries))
+                s.demo.handle(.Agent(.Result))
+                s.demo.handle(.Timing(.Activate(1)))
+                for page in 0..5u64 {
+                    s.demo.page = page
+                    w.invalidate()
+                    results_step(mut w,s)
+                    assert w.slab.v.decl.len() > 0
+                    for i in 0..w.slab.v.decl.len() {
+                        let r = w.rect_of(w.slab.v.decl.id[i]) ?? ui.Rect { x: -1.0,y: -1.0,w: 0.0,h: 0.0 }
+                        assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "result pages allocate nothing on 100 warm redraws each" {
+    let s = ResultsFixture {}
+    let w = ui.Scene.new<ResultsMsg>(270.0,400.0)
+    for page in 0..5u64 {
+        s.demo.page = page
+        for _ in 0..10u64 { w.invalidate(); results_step(mut w,s) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { w.invalidate(); results_step(mut w,s) }
+        let used = std.perf.heap_allocs()-before
+        assert used == 0
+    }
+}
+
+test "output rewrites progress lines and drops character set escapes" {
+    let t = plasma.Terminal.new(4)
+    t.append("10%\r5")
+    t.append("0%\r")
+    assert t.line(0) == "50%"
+    t.append("done\r\nnext\r\n\u{1b}(")
+    t.append("Bplain")
+    assert t.len() == 3 && t.line(0) == "done" && t.line(1) == "next" && t.line(2) == "plain"
+}
+
+test "library frames keep their place in the call order" {
+    let s = plasma.StackTrace.new("Error","Failed",[
+        plasma.StackFrame { key: 1,function: "inner",path: "a",line: 1,column: 1,library: true },
+        plasma.StackFrame { key: 2,function: "app",path: "b",line: 2,column: 1 }])
+    let w = ui.Scene.new<plasma.StackTraceEvent>(270.0,400.0)
+    assert s.list.len() == 1
+    s.handle(.Libraries)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},{ s, mut v => s.render(mut v,"stack",plasma.Theme {}.palette(),{ e => e }) })
+    assert std.text.contains(w.a11y.speak(ui.key("stack").child("rows")),"inner, a:1:1, 1 of 2")
+}

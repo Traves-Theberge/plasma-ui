@@ -943,3 +943,75 @@ The [private sample import checks](../loading.md) capture scanning with motion e
 | Contrast | Regular | 480 × 470 | [Earlier](conversation/contrast-narrow-regular-earlier.png) · [Ready](conversation/contrast-narrow-regular-ready.png) · [Received](conversation/contrast-narrow-regular-received.png) |
 | Contrast | Compact | 820 × 486 | [Earlier](conversation/contrast-wide-compact-earlier.png) · [Ready](conversation/contrast-wide-compact-ready.png) · [Received](conversation/contrast-wide-compact-received.png) |
 | Contrast | Compact | 480 × 470 | [Earlier](conversation/contrast-narrow-compact-earlier.png) · [Ready](conversation/contrast-narrow-compact-ready.png) · [Received](conversation/contrast-narrow-compact-received.png) |
+
+## Agent examples
+
+[Private Xvfb checks](../agent-checks.md) of the Menus page and three pages behind More.
+
+### Menus
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Context](menus/dark-wide-regular-context.png) · [Edit](menus/dark-wide-regular-edit.png) · [Ready](menus/dark-wide-regular-ready.png) · [Split](menus/dark-wide-regular-split.png) |
+| Dark | Regular | 480 × 470 | [Context](menus/dark-narrow-regular-context.png) · [Edit](menus/dark-narrow-regular-edit.png) · [Ready](menus/dark-narrow-regular-ready.png) · [Split](menus/dark-narrow-regular-split.png) |
+| Dark | Compact | 820 × 486 | [Context](menus/dark-wide-compact-context.png) · [Edit](menus/dark-wide-compact-edit.png) · [Ready](menus/dark-wide-compact-ready.png) · [Split](menus/dark-wide-compact-split.png) |
+| Dark | Compact | 480 × 470 | [Context](menus/dark-narrow-compact-context.png) · [Edit](menus/dark-narrow-compact-edit.png) · [Ready](menus/dark-narrow-compact-ready.png) · [Split](menus/dark-narrow-compact-split.png) |
+| Light | Regular | 820 × 486 | [Context](menus/light-wide-regular-context.png) · [Edit](menus/light-wide-regular-edit.png) · [Ready](menus/light-wide-regular-ready.png) · [Split](menus/light-wide-regular-split.png) |
+| Light | Regular | 480 × 470 | [Context](menus/light-narrow-regular-context.png) · [Edit](menus/light-narrow-regular-edit.png) · [Ready](menus/light-narrow-regular-ready.png) · [Split](menus/light-narrow-regular-split.png) |
+| Light | Compact | 820 × 486 | [Context](menus/light-wide-compact-context.png) · [Edit](menus/light-wide-compact-edit.png) · [Ready](menus/light-wide-compact-ready.png) · [Split](menus/light-wide-compact-split.png) |
+| Light | Compact | 480 × 470 | [Context](menus/light-narrow-compact-context.png) · [Edit](menus/light-narrow-compact-edit.png) · [Ready](menus/light-narrow-compact-ready.png) · [Split](menus/light-narrow-compact-split.png) |
+| Contrast | Regular | 820 × 486 | [Context](menus/contrast-wide-regular-context.png) · [Edit](menus/contrast-wide-regular-edit.png) · [Ready](menus/contrast-wide-regular-ready.png) · [Split](menus/contrast-wide-regular-split.png) |
+| Contrast | Regular | 480 × 470 | [Context](menus/contrast-narrow-regular-context.png) · [Edit](menus/contrast-narrow-regular-edit.png) · [Ready](menus/contrast-narrow-regular-ready.png) · [Split](menus/contrast-narrow-regular-split.png) |
+| Contrast | Compact | 820 × 486 | [Context](menus/contrast-wide-compact-context.png) · [Edit](menus/contrast-wide-compact-edit.png) · [Ready](menus/contrast-wide-compact-ready.png) · [Split](menus/contrast-wide-compact-split.png) |
+| Contrast | Compact | 480 × 470 | [Context](menus/contrast-narrow-compact-context.png) · [Edit](menus/contrast-narrow-compact-edit.png) · [Ready](menus/contrast-narrow-compact-ready.png) · [Split](menus/contrast-narrow-compact-split.png) |
+
+### Agent Steps
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Queue](agent-steps/dark-wide-regular-queue.png) · [Ready](agent-steps/dark-wide-regular-ready.png) · [Retried](agent-steps/dark-wide-regular-retried.png) |
+| Dark | Regular | 480 × 470 | [Queue](agent-steps/dark-narrow-regular-queue.png) · [Ready](agent-steps/dark-narrow-regular-ready.png) · [Retried](agent-steps/dark-narrow-regular-retried.png) |
+| Dark | Compact | 820 × 486 | [Queue](agent-steps/dark-wide-compact-queue.png) · [Ready](agent-steps/dark-wide-compact-ready.png) · [Retried](agent-steps/dark-wide-compact-retried.png) |
+| Dark | Compact | 480 × 470 | [Queue](agent-steps/dark-narrow-compact-queue.png) · [Ready](agent-steps/dark-narrow-compact-ready.png) · [Retried](agent-steps/dark-narrow-compact-retried.png) |
+| Light | Regular | 820 × 486 | [Queue](agent-steps/light-wide-regular-queue.png) · [Ready](agent-steps/light-wide-regular-ready.png) · [Retried](agent-steps/light-wide-regular-retried.png) |
+| Light | Regular | 480 × 470 | [Queue](agent-steps/light-narrow-regular-queue.png) · [Ready](agent-steps/light-narrow-regular-ready.png) · [Retried](agent-steps/light-narrow-regular-retried.png) |
+| Light | Compact | 820 × 486 | [Queue](agent-steps/light-wide-compact-queue.png) · [Ready](agent-steps/light-wide-compact-ready.png) · [Retried](agent-steps/light-wide-compact-retried.png) |
+| Light | Compact | 480 × 470 | [Queue](agent-steps/light-narrow-compact-queue.png) · [Ready](agent-steps/light-narrow-compact-ready.png) · [Retried](agent-steps/light-narrow-compact-retried.png) |
+| Contrast | Regular | 820 × 486 | [Queue](agent-steps/contrast-wide-regular-queue.png) · [Ready](agent-steps/contrast-wide-regular-ready.png) · [Retried](agent-steps/contrast-wide-regular-retried.png) |
+| Contrast | Regular | 480 × 470 | [Queue](agent-steps/contrast-narrow-regular-queue.png) · [Ready](agent-steps/contrast-narrow-regular-ready.png) · [Retried](agent-steps/contrast-narrow-regular-retried.png) |
+| Contrast | Compact | 820 × 486 | [Queue](agent-steps/contrast-wide-compact-queue.png) · [Ready](agent-steps/contrast-wide-compact-ready.png) · [Retried](agent-steps/contrast-wide-compact-retried.png) |
+| Contrast | Compact | 480 × 470 | [Queue](agent-steps/contrast-narrow-compact-queue.png) · [Ready](agent-steps/contrast-narrow-compact-ready.png) · [Retried](agent-steps/contrast-narrow-compact-retried.png) |
+
+### Results
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Stack](results/dark-wide-regular-stack.png) · [Subagent](results/dark-wide-regular-subagent.png) · [Terminal](results/dark-wide-regular-terminal.png) · [Tests](results/dark-wide-regular-tests.png) · [Trace](results/dark-wide-regular-trace.png) |
+| Dark | Regular | 480 × 470 | [Stack](results/dark-narrow-regular-stack.png) · [Subagent](results/dark-narrow-regular-subagent.png) · [Terminal](results/dark-narrow-regular-terminal.png) · [Tests](results/dark-narrow-regular-tests.png) · [Trace](results/dark-narrow-regular-trace.png) |
+| Dark | Compact | 820 × 486 | [Stack](results/dark-wide-compact-stack.png) · [Subagent](results/dark-wide-compact-subagent.png) · [Terminal](results/dark-wide-compact-terminal.png) · [Tests](results/dark-wide-compact-tests.png) · [Trace](results/dark-wide-compact-trace.png) |
+| Dark | Compact | 480 × 470 | [Stack](results/dark-narrow-compact-stack.png) · [Subagent](results/dark-narrow-compact-subagent.png) · [Terminal](results/dark-narrow-compact-terminal.png) · [Tests](results/dark-narrow-compact-tests.png) · [Trace](results/dark-narrow-compact-trace.png) |
+| Light | Regular | 820 × 486 | [Stack](results/light-wide-regular-stack.png) · [Subagent](results/light-wide-regular-subagent.png) · [Terminal](results/light-wide-regular-terminal.png) · [Tests](results/light-wide-regular-tests.png) · [Trace](results/light-wide-regular-trace.png) |
+| Light | Regular | 480 × 470 | [Stack](results/light-narrow-regular-stack.png) · [Subagent](results/light-narrow-regular-subagent.png) · [Terminal](results/light-narrow-regular-terminal.png) · [Tests](results/light-narrow-regular-tests.png) · [Trace](results/light-narrow-regular-trace.png) |
+| Light | Compact | 820 × 486 | [Stack](results/light-wide-compact-stack.png) · [Subagent](results/light-wide-compact-subagent.png) · [Terminal](results/light-wide-compact-terminal.png) · [Tests](results/light-wide-compact-tests.png) · [Trace](results/light-wide-compact-trace.png) |
+| Light | Compact | 480 × 470 | [Stack](results/light-narrow-compact-stack.png) · [Subagent](results/light-narrow-compact-subagent.png) · [Terminal](results/light-narrow-compact-terminal.png) · [Tests](results/light-narrow-compact-tests.png) · [Trace](results/light-narrow-compact-trace.png) |
+| Contrast | Regular | 820 × 486 | [Stack](results/contrast-wide-regular-stack.png) · [Subagent](results/contrast-wide-regular-subagent.png) · [Terminal](results/contrast-wide-regular-terminal.png) · [Tests](results/contrast-wide-regular-tests.png) · [Trace](results/contrast-wide-regular-trace.png) |
+| Contrast | Regular | 480 × 470 | [Stack](results/contrast-narrow-regular-stack.png) · [Subagent](results/contrast-narrow-regular-subagent.png) · [Terminal](results/contrast-narrow-regular-terminal.png) · [Tests](results/contrast-narrow-regular-tests.png) · [Trace](results/contrast-narrow-regular-trace.png) |
+| Contrast | Compact | 820 × 486 | [Stack](results/contrast-wide-compact-stack.png) · [Subagent](results/contrast-wide-compact-subagent.png) · [Terminal](results/contrast-wide-compact-terminal.png) · [Tests](results/contrast-wide-compact-tests.png) · [Trace](results/contrast-wide-compact-trace.png) |
+| Contrast | Compact | 480 × 470 | [Stack](results/contrast-narrow-compact-stack.png) · [Subagent](results/contrast-narrow-compact-subagent.png) · [Terminal](results/contrast-narrow-compact-terminal.png) · [Tests](results/contrast-narrow-compact-tests.png) · [Trace](results/contrast-narrow-compact-trace.png) |
+
+### Prompt
+
+| Theme | Density | Window | Captures |
+| --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Blank](prompt/dark-wide-regular-blank.png) · [Checkpoint](prompt/dark-wide-regular-checkpoint.png) · [Citation](prompt/dark-wide-regular-citation.png) · [Context](prompt/dark-wide-regular-context.png) · [Draft](prompt/dark-wide-regular-draft.png) · [Models](prompt/dark-wide-regular-models.png) |
+| Dark | Regular | 480 × 470 | [Blank](prompt/dark-narrow-regular-blank.png) · [Checkpoint](prompt/dark-narrow-regular-checkpoint.png) · [Citation](prompt/dark-narrow-regular-citation.png) · [Context](prompt/dark-narrow-regular-context.png) · [Draft](prompt/dark-narrow-regular-draft.png) · [Models](prompt/dark-narrow-regular-models.png) |
+| Dark | Compact | 820 × 486 | [Blank](prompt/dark-wide-compact-blank.png) · [Checkpoint](prompt/dark-wide-compact-checkpoint.png) · [Citation](prompt/dark-wide-compact-citation.png) · [Context](prompt/dark-wide-compact-context.png) · [Draft](prompt/dark-wide-compact-draft.png) · [Models](prompt/dark-wide-compact-models.png) |
+| Dark | Compact | 480 × 470 | [Blank](prompt/dark-narrow-compact-blank.png) · [Checkpoint](prompt/dark-narrow-compact-checkpoint.png) · [Citation](prompt/dark-narrow-compact-citation.png) · [Context](prompt/dark-narrow-compact-context.png) · [Draft](prompt/dark-narrow-compact-draft.png) · [Models](prompt/dark-narrow-compact-models.png) |
+| Light | Regular | 820 × 486 | [Blank](prompt/light-wide-regular-blank.png) · [Checkpoint](prompt/light-wide-regular-checkpoint.png) · [Citation](prompt/light-wide-regular-citation.png) · [Context](prompt/light-wide-regular-context.png) · [Draft](prompt/light-wide-regular-draft.png) · [Models](prompt/light-wide-regular-models.png) |
+| Light | Regular | 480 × 470 | [Blank](prompt/light-narrow-regular-blank.png) · [Checkpoint](prompt/light-narrow-regular-checkpoint.png) · [Citation](prompt/light-narrow-regular-citation.png) · [Context](prompt/light-narrow-regular-context.png) · [Draft](prompt/light-narrow-regular-draft.png) · [Models](prompt/light-narrow-regular-models.png) |
+| Light | Compact | 820 × 486 | [Blank](prompt/light-wide-compact-blank.png) · [Checkpoint](prompt/light-wide-compact-checkpoint.png) · [Citation](prompt/light-wide-compact-citation.png) · [Context](prompt/light-wide-compact-context.png) · [Draft](prompt/light-wide-compact-draft.png) · [Models](prompt/light-wide-compact-models.png) |
+| Light | Compact | 480 × 470 | [Blank](prompt/light-narrow-compact-blank.png) · [Checkpoint](prompt/light-narrow-compact-checkpoint.png) · [Citation](prompt/light-narrow-compact-citation.png) · [Context](prompt/light-narrow-compact-context.png) · [Draft](prompt/light-narrow-compact-draft.png) · [Models](prompt/light-narrow-compact-models.png) |
+| Contrast | Regular | 820 × 486 | [Blank](prompt/contrast-wide-regular-blank.png) · [Checkpoint](prompt/contrast-wide-regular-checkpoint.png) · [Citation](prompt/contrast-wide-regular-citation.png) · [Context](prompt/contrast-wide-regular-context.png) · [Draft](prompt/contrast-wide-regular-draft.png) · [Models](prompt/contrast-wide-regular-models.png) |
+| Contrast | Regular | 480 × 470 | [Blank](prompt/contrast-narrow-regular-blank.png) · [Checkpoint](prompt/contrast-narrow-regular-checkpoint.png) · [Citation](prompt/contrast-narrow-regular-citation.png) · [Context](prompt/contrast-narrow-regular-context.png) · [Draft](prompt/contrast-narrow-regular-draft.png) · [Models](prompt/contrast-narrow-regular-models.png) |
+| Contrast | Compact | 820 × 486 | [Blank](prompt/contrast-wide-compact-blank.png) · [Checkpoint](prompt/contrast-wide-compact-checkpoint.png) · [Citation](prompt/contrast-wide-compact-citation.png) · [Context](prompt/contrast-wide-compact-context.png) · [Draft](prompt/contrast-wide-compact-draft.png) · [Models](prompt/contrast-wide-compact-models.png) |
+| Contrast | Compact | 480 × 470 | [Blank](prompt/contrast-narrow-compact-blank.png) · [Checkpoint](prompt/contrast-narrow-compact-checkpoint.png) · [Citation](prompt/contrast-narrow-compact-citation.png) · [Context](prompt/contrast-narrow-compact-context.png) · [Draft](prompt/contrast-narrow-compact-draft.png) · [Models](prompt/contrast-narrow-compact-models.png) |

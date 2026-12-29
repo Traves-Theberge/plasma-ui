@@ -1,0 +1,62 @@
+namespace gallery
+
+@derive(Copy, Eq)
+pub enum AgentEvent { Plan(plasma.PlanEvent), Tool(plasma.ToolEvent), Reasoning, Queue(plasma.QueueEvent) }
+
+priv fn sample_plan() -> plasma.Plan {
+    let plan = plasma.Plan.new()
+    plan.tasks.push(plasma.Task { title: "Read notes",status: .Done,detail: "Found two edits." })
+    plan.tasks.push(plasma.Task { title: "Build",status: .Failed,detail: "Missing cover." })
+    plan.refresh()
+    move plan
+}
+
+priv fn sample_queue() -> plasma.Queue {
+    let q = plasma.Queue {}
+    q.items.push(plasma.QueueItem { key: 17,title: "Proofread" })
+    q.items.push(plasma.QueueItem { key: 42,title: "Export" })
+    move q
+}
+
+@derive(Eq)
+pub struct AgentDemo {
+    plan: plasma.Plan = sample_plan()
+    tool: plasma.ToolCall = plasma.ToolCall { name: "Save draft",status: .AwaitingApproval,
+        input: "Notes.txt",output: "No file written.",duration: "0 ms" }
+    reasoning: plasma.Reasoning = plasma.Reasoning { duration: "Thought for 4 seconds",text: "Keep the original intact." }
+    steps: [plasma.Task;2] = [plasma.Task { title: "Check edits",status: .Done },plasma.Task { title: "Copy draft" }]
+    queue: plasma.Queue = sample_queue()
+}
+
+/// Root is the scope in which draw is called.
+pub fn AgentDemo.handle<Msg>(mut d: AgentDemo, event: AgentEvent, root: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Plan(e) => {
+            if d.plan.handle(e) is .Some(i) {
+                d.plan.tasks[i].status = .Running
+                d.plan.tasks[i].fraction = .Some(0.5)
+                d.plan.tasks[i].progress_text = "50%"
+                d.plan.tasks[i].detail = "Preparing cover."
+                d.plan.refresh()
+                cmds.focus(root.child("plan").child("rows"))
+            }
+        }
+        .Tool(e) => {
+            if d.tool.handle(e) { cmds.focus(plasma.collapsible_id(root.child("tool"))) }
+        }
+        .Reasoning => { if !d.reasoning.disabled { d.reasoning.open = !d.reasoning.open } }
+        .Queue(e) => d.queue.handle(e,root.child("queue"),plasma.collapsible_id(root.child("reasoning")),mut cmds)
+    }
+}
+
+pub fn AgentDemo.draw<Msg>(d: AgentDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: fn(AgentEvent) -> Msg) {
+    d.plan.render(mut v,"plan",p,|e| send(.Plan(e)))
+    v.spacer("plan-gap",.Fill,.Fixed(6.0))
+    d.tool.render(mut v,"tool",p,|e| send(.Tool(e)))
+    v.spacer("tool-gap",.Fill,.Fixed(6.0))
+    d.reasoning.render(mut v,"reasoning",d.steps,p,send(.Reasoning))
+    v.spacer("reason-gap",.Fill,.Fixed(6.0))
+    let title = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    v.text("queue-title","Pending",title)
+    d.queue.render(mut v,"queue",p,|e| send(.Queue(e)))
+}

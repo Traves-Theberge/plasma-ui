@@ -46,6 +46,10 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | [Trees](tree.md) and [long lists](virtual-list.md) (working tree) | `Tree`, `file_tree`, `VirtualList`, `List` | HAVE |
 | [Code](code-block.md) and [changes](diff.md) (working tree) | `CodeBlock`, `Diff` | HAVE |
 | [Conversations](messages.md) and [files](attachment.md) (working tree) | `Message`, `Bubble`, `Marker`, `MessageScroller`, `Attachment` | HAVE |
+| [Tasks, tools and queues](agent-steps.md) (working tree) | `Task`, `Plan`, `ToolCall`, `Queue`, `Reasoning`, `chain_of_thought` | HAVE |
+| [Run output](results.md) (working tree) | `StackTrace`, `TestResults`, `Terminal`, `Subagent`, `Trace` | HAVE |
+| [Prompts and sources](prompt.md) (working tree) | `PromptInput`, `suggestions`, `ContextUsage`, `ModelSelector`, `sources`, `InlineCitation`, `Checkpoint` | HAVE |
+| [Menu buttons](api.md#menu) (working tree) | `Menu.trigger`, `Menu.split` | HAVE |
 | [Intervals](range-slider.md) (working tree) | `range_slider` | PARTIAL |
 | Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |
 | [Notifications](api.md#notifications) (working tree) | `ToastQueue`, `Toast` | HAVE |
