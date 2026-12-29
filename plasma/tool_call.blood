@@ -1,0 +1,58 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum ToolStatus { Pending, AwaitingApproval, Approved, Running, Done, Failed, Denied }
+
+@derive(Copy, Eq)
+pub enum ToolEvent { Toggle, Approve, Deny }
+
+@derive(Eq)
+pub struct ToolCall {
+    name: str
+    status: ToolStatus = .Pending
+    input: str = ""
+    output: str = ""
+    duration: str = ""
+    open: bool = false
+    disabled: bool = false
+}
+
+/// True exactly when a pending decision was accepted. Execution belongs to the caller.
+pub fn ToolCall.handle(mut t: ToolCall, event: ToolEvent) -> bool {
+    if t.disabled { return false }
+    if event is .Toggle { t.open = !t.open; return false }
+    if !(t.status is .AwaitingApproval) { return false }
+    t.status = if event is .Approve { .Approved } else { .Denied }
+    true
+}
+
+pub fn ToolStatus.label(s: ToolStatus) -> str {
+    match s {
+        .Pending => "Pending", .AwaitingApproval => "Awaiting approval", .Running => "Running",
+        .Done => "Done", .Failed => "Failed", .Denied => "Denied", .Approved => "Approved"
+    }
+}
+
+pub fn ToolCall.render<Msg>(t: ToolCall, mut v: ui.View<Msg>, key: str, p: Palette, send: |ToolEvent| -> Msg) {
+    let root = v.open_col(key,ui.Box { w: .Fill,gap: 4.0 })
+    defer v.end(move root)
+    Collapsible { open: t.open,disabled: t.disabled,closed_note: t.status.label() }.header(mut v,t.name,p,send(.Toggle))
+    let caption = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+    let line = v.open_row("state",ui.Box { w: .Fill,gap: 6.0 })
+    v.text("status",t.status.label(),caption)
+    if t.duration.len > 0 { v.text_box("duration",t.duration,.Fill,.Hug,caption) }
+    v.end(move line)
+    if t.open {
+        v.text("in","Input",caption)
+        v.text_box("input",t.input,.Fill,.Hug,text)
+        v.text("out","Output",caption)
+        v.text_box("output",t.output,.Fill,.Hug,text)
+    }
+    if t.status is .AwaitingApproval {
+        let actions = v.open_row("actions",ui.Box { w: .Fill,gap: 8.0 })
+        Button { size: .Small,kind: .Primary,disabled: t.disabled }.render_for(mut v,"approve","Approve",t.name,p,send(.Approve))
+        Button { size: .Small,disabled: t.disabled }.render_for(mut v,"deny","Deny",t.name,p,send(.Deny))
+        v.end(move actions)
+    }
+}

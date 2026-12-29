@@ -214,7 +214,7 @@ pub fn filter_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window, 
 /// frame. Notes needs the window's text measuring. Codes, numbers and hidden
 /// passwords take keys as typed.
 pub fn settle_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window) -> bool needs { ui.WindowHost } {
-    if !s.inputs.active { return false }
+    if !s.inputs.active { return settle_prompt(mut s,mut scene,window) }
     let changed = false
     if s.inputs.notes.len() == 1 {
         let p = s.palette()

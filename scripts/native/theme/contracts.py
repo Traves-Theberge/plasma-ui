@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import time
 
-from gi.repository import Atspi
+from gi.repository import Atspi, GLib
 from budgets import Sample, budget
 
 
@@ -39,7 +39,13 @@ def observe(h, proc, stats, action):
 
 def node(h, root, name, role):
     def matches():
-        return [n for n in h.tree(root) if n.get_role() == role and n.get_name() == name]
+        try:
+            return [n for n in h.tree(root) if n.get_role() == role and n.get_name() == name]
+        except GLib.GError as gone:
+            # A redraw can remove a node during the walk, so walk again.
+            if 'does not exist' not in str(gone):
+                raise
+            return []
 
     hits = h.until(matches, name)
     assert len(hits) == 1, (name, role, len(hits))

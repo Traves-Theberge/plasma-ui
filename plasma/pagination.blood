@@ -1,0 +1,110 @@
+namespace plasma
+
+/// One-based pages in display order. Zero inside the used prefix denotes a gap.
+pub struct PageRange {
+    current: u64 = 0
+    len: u64 = 0
+    slots: [u64; 7] = [0u64; 7]
+}
+
+/// Keep both endpoints and one neighbor on each side whenever available.
+pub fn page_range(page: u64, total: u64) -> PageRange {
+    let r = PageRange { current: std.num.min<u64>(total,std.num.max<u64>(1,page)),len: std.num.min<u64>(total,7) }
+    if total <= 7 {
+        for i in 0..total { r.slots[i] = i+1 }
+    } else if r.current <= 4 {
+        r.slots = [1,2,3,4,5,0,total]
+    } else if total-r.current <= 3 {
+        r.slots = [1,0,total-4,total-3,total-2,total-1,total]
+    } else {
+        r.slots = [1,0,r.current-1,r.current,r.current+1,0,total]
+    }
+    r
+}
+
+/// Localizable page controls and current-page description.
+pub struct PaginationSpec {
+    disabled: bool = false
+    previous: str = "Previous page"
+    next: str = "Next page"
+    current: str = "Current page"
+    page: str = "Page "
+}
+
+// Append directly to Blood's text arena as in count_badge.
+priv fn page_number<Msg>(mut v: ui.View<Msg>, n: u64, short: bool) {
+    let digits = [0u8; 20]
+    let len = std.text.write_decimal(mut digits,0u64,n)
+    let start = if short && len > 4 { len-4 } else { 0u64 }
+    if start > 0 { std.buf.push_str(mut v.decl.bytes.items,"…") }
+    v.decl.bytes.push_bytes(digits[start..len])
+    let i = v.decl.len()-1
+    v.decl.text_len[i] = v.decl.bytes.len().to_u32()-v.decl.text_at[i]
+}
+
+/// Render stable slots and send absolute page requests. The surrounding row sets direction.
+pub fn pagination<Msg>(mut v: ui.View<Msg>, key: str, page: u64, total: u64,
+    spec: PaginationSpec, p: Palette, change: |u64| -> Msg) {
+    let r = page_range(page,total)
+    let rtl = v.rtl()
+    let h = p.metrics().control
+    let prev = plasma.Button { kind: .Quiet,disabled: spec.disabled || r.current <= 1 }
+    let next = plasma.Button { kind: .Quiet,disabled: spec.disabled || r.current >= total }
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,if spec.disabled { p.disabled_ink() } else { p.text })
+    // Every slot fits the widest number, so changing pages moves nothing.
+    let font = ui.Font.sized(p.tokens.type_scale.body,ui.FACE_MEDIUM)
+    let widest = if total > 9999 { "…0000" } else if total > 999 { "0000" } else if total > 99 { "000" } else { "00" }
+    let cell_w = std.num.max<f32>(h,std.f32.ceil(v.measure_text(widest,font))+2.0*p.tokens.space.tight)
+    let outer = v.open_col(key,ui.Box { w: .Hug })
+    defer v.end(move outer)
+    v.row("pages",ui.Box { w: .Hug,align: .Center,gap: p.tokens.space.mini }) { mut v =>
+        prev.icon(mut v,"prev",spec.previous,if rtl { "›" } else { "‹" },p,change(if r.current > 1 { r.current-1 } else { r.current }))
+        for i in 0..r.len {
+            let n = r.slots[i]
+            let selected = n == r.current
+            let cell = v.open_stack_ix(i,ui.Box { w: .Fixed(cell_w),h: .Fixed(h) })
+            if n != 0 {
+                let style = v.style(ui.Style {
+                    bg: .Some(if selected { p.selected_fill() } else { ink(p.surface) }),
+                    color: .Some(ui.Color.clear()),font: ui.Font.sized(0.0,0u8),pad: ui.Insets.zero(),
+                    radius: p.tokens.corners.control,border_w: p.tokens.interaction.stroke,
+                    border: .Some(if selected { ink(p.accent) } else { ui.Color.clear() }),
+                    hover_bg: .Some(if spec.disabled { ink(p.surface) } else { ink(p.hover) }),
+                    pressed_border: .Some(ink(p.focus))
+                })
+                v.button_box("control",spec.page,.Fill,.Fill,style,change(n))
+                page_number(mut v,n,false)
+                let flags = if spec.disabled { ui.DISABLED } else { 0u8 }
+                v.describe(if selected { flags | ui.SELECTED } else { flags },if selected { spec.current } else { "" })
+                if !spec.disabled {
+                    v.on_key(.Home,ui.Mods {},change(1))
+                    v.on_key(.End,ui.Mods {},change(total))
+                    if r.current > 1 { v.on_key(if rtl { .Right } else { .Left },ui.Mods {},change(r.current-1)) }
+                    if r.current < total { v.on_key(if rtl { .Left } else { .Right },ui.Mods {},change(r.current+1)) }
+                }
+            }
+            v.col("face",ui.Box { h: .Fill,align: .Center,justify: .Center }) { mut v =>
+                v.decorative()
+                if n == 0 { v.text("gap","…",text) }
+                else {
+                    v.text("number","",text)
+                    page_number(mut v,n,true)
+                    if selected {
+                        let line = v.style(ui.Style { bg: .Some(ink(if spec.disabled { p.disabled_ink() } else { p.text })) })
+                        v.rect("mark",ui.Box { w: .Fixed(14.0),h: .Fixed(2.0),style: line })
+                    }
+                }
+            }
+            v.end(move cell)
+        }
+        next.icon(mut v,"next",spec.next,if rtl { "‹" } else { "›" },p,change(if r.current < total { r.current+1 } else { r.current }))
+    }
+    if total > 9999 {
+        v.row("full",ui.Box { gap: p.tokens.space.stack }) { mut v =>
+            v.text("page",spec.page,text)
+            page_number(mut v,r.current,false)
+            v.text("total","/ ",text)
+            page_number(mut v,total,false)
+        }
+    }
+}

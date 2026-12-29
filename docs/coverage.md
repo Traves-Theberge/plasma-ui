@@ -36,12 +36,33 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | [Single-line input with optional adornments](inputs.md#input-and-group) | `input`, `input_with_clear`, `InputGroup` | HAVE |
 | [Resizable multiline text](inputs.md#textarea) | `Textarea`, `TextareaRows`, `textarea` | HAVE |
 | [Copy button with success and refusal](copy-button.md) | `CopyButton` | HAVE |
-| Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |
+| [Sections](accordion.md) (working tree) | `Collapsible`, `accordion` | HAVE |
+| [Paths](breadcrumb.md), [pages](pagination.md) and [steps](stepper.md) (working tree) | `breadcrumb`, `pagination`, `stepper` | HAVE |
+| [Scores](rating.md) and [colors](color-picker.md) (working tree) | `rating`, `ColorPicker` | HAVE |
+| [Scrolling](scroll-area.md) (working tree) | `ScrollArea`, `Scrollbar`, `ScrollFade` | HAVE |
+| [Toolbars and menu bars](toolbar.md) (working tree) | `toolbar`, `menubar`, `Bar` | HAVE |
+| [Navigation](navigation-menu.md), [page stacks](nav-stack.md) and [sidebars](sidebar.md) (working tree) | `NavigationMenu`, `NavStack`, `Sidebar` | HAVE |
+| [Split panes](resizable.md) and [status bars](status-bar.md) (working tree) | `resizable`, `status_bar` | HAVE |
+| [Trees](tree.md) and [long lists](virtual-list.md) (working tree) | `Tree`, `file_tree`, `VirtualList`, `List` | HAVE |
+| [Code](code-block.md) and [changes](diff.md) (working tree) | `CodeBlock`, `Diff` | HAVE |
+| [Conversations](messages.md) and [files](attachment.md) (working tree) | `Message`, `Bubble`, `Marker`, `MessageScroller`, `Attachment` | HAVE |
+| [Tasks, tools and queues](agent-steps.md) (working tree) | `Task`, `Plan`, `ToolCall`, `Queue`, `Reasoning`, `chain_of_thought` | HAVE |
+| [Run output](results.md) (working tree) | `StackTrace`, `TestResults`, `Terminal`, `Subagent`, `Trace` | HAVE |
+| [Prompts and sources](prompt.md) (working tree) | `PromptInput`, `suggestions`, `ContextUsage`, `ModelSelector`, `sources`, `InlineCitation`, `Checkpoint` | HAVE |
+| [Conversations](chat.md) (working tree) | `Chat`, `ChatMessage` | HAVE |
+| [Settings pages](settings-page.md) and [question forms](questionnaire.md) (working tree) | `SettingsPage`, `Questionnaire` | HAVE |
+| [Slides](carousel.md) and [dashboards](grid-layout.md) (working tree) | `Carousel`, `GridLayout` | HAVE |
+| [Menu buttons](api.md#menu) (working tree) | `Menu.trigger`, `Menu.split` | HAVE |
+| [Intervals](range-slider.md) (working tree) | `range_slider` | PARTIAL |
+| [Select](components/select.md) and [combobox](components/combobox.md) (working tree) | `SelectMenu`, `Combobox` | HAVE |
+| Older inline selects | `select`, `search_select`, `picker` | PARTIAL |
+| [Dates](date-picker.md) and [times](time-field.md) (working tree) | `DateRange`, `TimeEntry` | HAVE |
 | [Notifications](api.md#notifications) (working tree) | `ToastQueue`, `Toast` | HAVE |
 | Inline notice | `notice` | PARTIAL |
 | [Confirmation and Retry](api.md#alert-dialog) (`main` only) | `AlertDialog`, `AlertState` | HAVE |
 | [Hover surfaces and side panels](surfaces.md) (working tree) | `Tooltip`, `HoverCard`, `Sheet`, `Drawer` | HAVE |
-| Activity chart | `activity` | PARTIAL |
+| [Charts](components/chart.md) and [plot helpers](components/plot.md) (working tree) | `Chart`, `PlotLinear`, `PlotBand`, `PlotMark` | HAVE |
+| Activity strip | `activity` | PARTIAL |
 | Focus trap, scopes and return | `focus_trap`, `FocusTrap`, `FocusScopes` | HAVE |
 | Arrow-key groups and shortcuts | `KeyGroup`, `RovingFocus`, `shortcuts` | HAVE |
 
@@ -64,11 +85,11 @@ This sorts the MISSING rows by whether Blood 0.0.24 or 0.0.25 offers a counterpa
 
 **Compose or build yourself:**
 
-- **Both revisions, desktop apps:** table, data table, tree, resizable panes, dock, sidebar, toolbar, menubar, context menu, command palette, status bar, title bar, breadcrumb, pagination and stepper.
-- **Both revisions, input:** one-time code, password reveal, date picker, calendar, time field, color picker and rating.
-- **Both revisions, content:** collapsible, code block, diff and text view.
-- **Both revisions, chat and AI:** messages, prompt input, reasoning, tool calls, sources, tasks and the rest of roadmap phase 8 except confirmation.
-- **Earlier revision only:** number input, input group, shimmer, aspect ratio, group box, description list, item, link, tag, accessible icon, visually hidden, button group, hover card, sheet, toggle, popup, placement, portal, root view, slot, direction, localization and drag and drop.
+- **Both revisions, desktop apps:** table, data table, dock, context menu, command palette and title bar.
+- **Both revisions, input:** one-time code, password reveal, date picker, calendar and time field.
+- **Both revisions, content:** text view.
+- **Both revisions, chat and AI:** prompt input, reasoning, tool calls, sources, tasks and the rest of roadmap phase 8 except confirmation.
+- **Earlier revision only:** tree, resizable panes, sidebar, toolbar, menubar, status bar, code block, diff, messages, breadcrumb, pagination, stepper, collapsible, color picker, rating, scroll area, number input, input group, shimmer, aspect ratio, group box, description list, item, link, tag, accessible icon, visually hidden, button group, hover card, sheet, toggle, popup, placement, portal, root view, slot, direction, localization and drag and drop.
 
 Some of these are short compositions. A context menu can start from `ui.kit.menu_with`, and a collapsible from one accordion section.
 

@@ -1,0 +1,343 @@
+namespace plasma
+
+/// Use positive stable keys. A change of group starts a new heading.
+pub struct SelectMenuItem {
+    key: u64
+    label: str
+    group: str = ""
+    disabled: bool = false
+}
+
+priv struct SelectRow {
+    item: SelectMenuItem
+    folded: str
+    position: str
+    heading: bool
+}
+
+/// Application-owned value and interaction state. Zero clears the choice.
+/// Unmount before replacing the inventory. Blank labels, duplicate keys or
+/// duplicate names within one group reject the entire inventory.
+pub struct SelectMenuState {
+    selected: u64 = 0
+    disabled: bool = false
+    error: str = ""
+    placeholder: str = "Choose an option"
+    empty: str = "No options"
+    priv rows: Vec<SelectRow> = []
+    priv first: u64 = 0
+    priv cursor: u64 = 0
+    priv anchor: ui.Rect = ui.Rect.zero()
+    priv due: bool = false
+    priv gesture: DismissGesture = DismissGesture.new()
+    priv typed: str = ""
+    priv at: u64 = 0
+}
+
+pub fn SelectMenuState.new(items: [SelectMenuItem], selected: u64 = 0, of: str = "of") -> SelectMenuState {
+    let s = SelectMenuState { selected,first: items.len }
+    for i in 0..items.len {
+        if items[i].key == 0 || items[i].label.trim_view().len() == 0 { return SelectMenuState {} }
+        for j in 0..i {
+            if items[j].key == items[i].key ||
+                (items[j].label == items[i].label && items[j].group == items[i].group) { return SelectMenuState {} }
+        }
+        if !items[i].disabled && s.first == items.len { s.first = i }
+        let heading = items[i].group.trim_view().len() > 0 && (i == 0 || items[i-1].group != items[i].group)
+        s.rows.push(SelectRow { item: items[i].clone(),folded: std.text.lower(items[i].label),
+            position: "${i+1} ${of} ${items.len}",heading })
+    }
+    move s
+}
+
+pub fn SelectMenuState.enabled(s: SelectMenuState) -> bool { !s.disabled && s.first < s.rows.len() }
+
+priv fn SelectMenuState.find(s: SelectMenuState, key: u64) -> u64 {
+    for i in 0..s.rows.len() { if s.rows[i].item.key == key { return i } }
+    s.rows.len()
+}
+
+/// Native is a compact equivalent drawn by Plasma, not by the platform.
+/// Closed arrow, Home, End and typeahead input commits immediately in this mode.
+pub struct SelectMenu {
+    priv popup: Popup
+    priv key: str
+    priv label: str
+    priv native: bool
+}
+
+/// key must be unique in both the trigger parent and the root stack.
+pub fn SelectMenu.new(host: ui.Id, parent: ui.Id, move key: str, move label: str, native: bool = false) -> SelectMenu {
+    let popup = Popup.new(host,parent.child(key).child("face").child("trigger"),key)
+    SelectMenu { popup,key: move key,label: move label,native }
+}
+
+pub fn SelectMenu.id(m: SelectMenu) -> ui.Id { m.popup.trigger }
+pub fn SelectMenu.panel(m: SelectMenu) -> ui.Id { m.popup.panel() }
+pub fn SelectMenu.item_id(m: SelectMenu, key: u64) -> ui.Id {
+    m.panel().child("list").child("item").index(key).child("pick")
+}
+
+@derive(Copy)
+pub enum SelectMenuEvent {
+    Show(PopupOpen), Dismiss(DismissRequest), Placed, Pick(u64),
+    Key(ui.KeyIn), Type(u32,u64)
+}
+
+priv fn SelectMenuState.step(s: SelectMenuState, from: u64, forward: bool, wrap: bool) -> u64 {
+    let n = s.rows.len()
+    let i = from
+    for _ in 0..n {
+        if i >= n { i = if forward { 0 } else { n-1 } }
+        else if forward && i+1 < n { i += 1 }
+        else if !forward && i > 0 { i -= 1 }
+        else if !wrap { return from }
+        else { i = if forward { 0 } else { n-1 } }
+        if !s.rows[i].item.disabled { return i }
+    }
+    n
+}
+
+// As in Menu, repeat one letter to cycle, then refine with the next letter.
+priv fn SelectMenuState.search(mut s: SelectMenuState, from: u64, ch: u32, at: u64) -> u64 {
+    let n = s.rows.len()
+    let text = ""
+    text.push_char(std.text.Char.check(ch) ?? return n)
+    let letter = std.text.lower(text)
+    if at < s.at || at-s.at > 700_000_000 { s.typed = "" }
+    s.at = at
+    if s.typed != letter { s.typed.push(letter) }
+    let start = if from >= n { 0u64 } else if s.typed.len > letter.len { from } else { from+1 }
+    for offset in 0..n {
+        let i = (start+offset)%n
+        if !s.rows[i].item.disabled && std.text.starts_with(s.rows[i].folded,s.typed) { return i }
+    }
+    n
+}
+
+priv fn SelectMenuState.reset(mut s: SelectMenuState) {
+    s.anchor = ui.Rect.zero()
+    s.due = false
+    s.typed = ""
+    s.gesture.cancel()
+}
+
+/// Returns a committed key only. Supply the surviving parent focus order.
+pub fn SelectMenu.handle<Msg>(m: SelectMenu, mut s: SelectMenuState, mut root: RootView,
+    mut cmds: ui.Cmds<Msg>, event: SelectMenuEvent, parent: [FocusTarget]) -> Option<u64> {
+    if event is .Dismiss(request) {
+        if m.popup.dismiss(mut root,mut cmds,request,parent) { s.reset() }
+        return .None
+    }
+    if !s.enabled() || m.label.trim_view().len() == 0 { return .None }
+    let n = s.rows.len()
+    let selected = s.find(s.selected)
+    let live = m.popup.layer(root)
+    if event is .Show(open) {
+        if !m.popup.permits(root,open) || live is .Some(_) { return .None }
+        let i = if selected < n && !s.rows[selected].item.disabled { selected } else { s.first }
+        let id = m.item_id(s.rows[i].item.key)
+        let entry = FocusEntry { key: m.panel(),opener: m.id(),initial: id }
+        if root.show_overlay(mut cmds,open.owner,entry,parent,[FocusTarget { id }],
+            OverlayPolicy { focus_outside: true }) is .Some(_) {
+            s.reset()
+            s.cursor = i
+            s.due = true
+        }
+        return .None
+    }
+    if live is .Some(layer) {
+        if event is .Placed { cmds.focus(m.item_id(s.rows[s.cursor].item.key)); return .None }
+        if event is .Pick(key) {
+            let i = s.find(key)
+            if i >= n || s.rows[i].item.disabled || !m.popup.dismiss(mut root,mut cmds,layer.request(.Close),parent) { return .None }
+            s.reset()
+            s.selected = key
+            return .Some(key)
+        }
+        if event is .Key(.Escape | .Tab) {
+            if m.popup.dismiss(mut root,mut cmds,layer.request(.Close),parent) { s.reset() }
+            return .None
+        }
+    } else if !m.native || root.top_layer() is .Some(_) { return .None }
+    let open = live is .Some(_)
+    let from = if open { s.cursor } else { selected }
+    let to = match event {
+        .Type(ch,at) => s.search(from,ch,at)
+        .Key(key) => {
+            s.typed = ""
+            match key {
+                .Up => s.step(from,false,open)
+                .Down => s.step(from,true,open)
+                .Home => s.first
+                .End => s.step(n,false,false)
+                _ => n
+            }
+        }
+        _ => n
+    }
+    if to >= n || s.rows[to].item.disabled { return .None }
+    if open {
+        s.cursor = to
+        s.due = true
+        return .None
+    }
+    s.selected = s.rows[to].item.key
+    .Some(s.selected)
+}
+
+pub fn SelectMenu.host<Msg>(m: SelectMenu, mut s: SelectMenuState, root: RootView,
+    scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> DismissRoute {
+    m.popup.host(mut s.gesture,root,scene,ev,[])
+}
+
+pub fn SelectMenu.unmount<Msg>(m: SelectMenu, mut s: SelectMenuState, mut root: RootView,
+    mut cmds: ui.Cmds<Msg>, scene: ui.Scene<Msg>, parent: [FocusTarget]) {
+    if m.popup.registered(root) is .Some(layer) && m.popup.unmount(mut root,mut cmds,layer,scene,parent) { s.reset() }
+}
+
+/// Call after each step. Scroll before requesting focus on a clipped row.
+pub fn SelectMenu.settle<Msg>(m: SelectMenu, mut s: SelectMenuState, root: RootView,
+    mut scene: ui.Scene<Msg>) -> Option<SelectMenuEvent> {
+    let .Some(layer) = m.popup.layer(root) else { return .None }
+    let .Some(anchor) = scene.rect_of(m.id()) else { return .Some(.Dismiss(layer.request(.Close))) }
+    if !s.enabled() { return .Some(.Dismiss(layer.request(.Close))) }
+    let vp = scene.vp()
+    if (Placement { gap: 4.0 }).place(anchor,ui.Rect.new(0.0,0.0,vp.w,vp.h),ui.Size { w: anchor.w,h: MIN_TARGET }) is .None {
+        return .Some(.Dismiss(layer.request(.Close)))
+    }
+    if anchor != s.anchor {
+        s.anchor = anchor
+        s.due = true
+        scene.invalidate()
+        return .None
+    }
+    if s.due {
+        let id = m.item_id(s.rows[s.cursor].item.key)
+        if scene.rect_of(id) is .None { return .None }
+        let list = m.panel().child("list")
+        if s.cursor == 0 && s.rows[0].heading && scene.rect_of(id) is .Some(row) &&
+            scene.rect_of(list) is .Some(view) && row.h+MIN_TARGET+8.0 <= view.h {
+            if scroll_view(mut scene,list,ui.Id.none(),-10000.0) { return .None }
+        } else if scroll_view(mut scene,list,id,0.0) { return .None }
+        s.due = false
+        return if scene.focused() == id { .None } else { .Some(.Placed) }
+    }
+    if scene.pressed() != m.id() && layer.focus(root,scene,[]) is .Some(request) { return .Some(.Dismiss(request)) }
+    .None
+}
+
+priv fn select_menu_keys<Msg>(mut v: ui.View<Msg>, open: bool, send: |SelectMenuEvent| -> Msg) {
+    v.on_input(|move e| match e.kind {
+        .Key { key,repeat } => match key {
+            .Up | .Down | .Home | .End => if e.mods == (ui.Mods {}) { .Send(send(.Key(key))) } else { .Pass }
+            .Escape | .Tab => if open { .Send(send(.Key(key))) } else { .Pass }
+            .Space | .Enter => if repeat { .Take } else { .Pass }
+            _ => .Pass
+        }
+        .Text { text } => {
+            let c = std.text.decode_char(text,0)
+            if c.len == 0 || c.c < 33 { .Pass } else { .Send(send(.Type(c.c,e.time_ns))) }
+        }
+        _ => .Pass
+    })
+}
+
+pub fn SelectMenu.trigger<Msg>(m: SelectMenu, mut v: ui.View<Msg>, s: SelectMenuState, root: RootView,
+    p: Palette, send: |SelectMenuEvent| -> Msg) {
+    if m.key.len == 0 || m.label.trim_view().len() == 0 { return }
+    let field = v.open_col(m.key,ui.Box { gap: 4.0 })
+    defer v.end(move field)
+    typography(mut v,"label",m.label,.Caption,p)
+    let h = if m.native { MIN_TARGET } else { p.metrics().control }
+    let face = v.open_stack("face",ui.Box { h: .Fixed(h) })
+    let off = !s.enabled() || v.scope_id().child("trigger") != m.id()
+    let layer = m.popup.layer(root)
+    let event = match layer {
+        .Some(l) => SelectMenuEvent.Dismiss(l.request(.Close))
+        .None => SelectMenuEvent.Show(m.popup.request(root))
+    }
+    let i = s.find(s.selected)
+    let fg = if off { p.disabled_ink() } else if i >= s.rows.len() { p.muted } else { p.text }
+    let edge = if s.error.len > 0 { p.error } else { p.field_edge }
+    let style = v.style(ui.Style { color: .Some(ui.Color.clear()),bg: .Some(ink(p.control)),
+        hover_bg: .Some(ink(if off { p.control } else { p.hover })),radius: p.tokens.corners.control,
+        border: .Some(ink(edge)),border_w: p.tokens.interaction.stroke })
+    v.button_box("trigger",m.label,.Fill,.Fill,style,send(event))
+    name_suffix(mut v,", ")
+    if i < s.rows.len() { name_suffix(mut v,s.rows[i].item.label) }
+    else if s.rows.len() == 0 { name_suffix(mut v,s.empty) }
+    else { name_suffix(mut v,s.placeholder) }
+    v.describe(if off { ui.DISABLED } else if layer is .Some(_) { ui.EXPANDED } else { 0u8 },s.error)
+    if !off && layer is .None {
+        if m.native { select_menu_keys(mut v,false,send) }
+        else {
+            v.on_key(.Down,ui.Mods {},send(event))
+            v.on_key(.Up,ui.Mods {},send(event))
+        }
+    }
+    let body = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
+    let row = v.open_row("value",ui.Box { h: .Fill,align: .Center,pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) })
+    v.decorative()
+    if i < s.rows.len() { v.text_box("name",s.rows[i].item.label,.Fill,.Hug,body) }
+    else if s.rows.len() == 0 { v.text_box("name",s.empty,.Fill,.Hug,body) }
+    else { v.text_box("name",s.placeholder,.Fill,.Hug,body) }
+    Icon { glyph: if layer is .Some(_) { .Up } else { .Down },size: 14.0,color: .Some(fg) }.decorative(mut v,"arrow",p)
+    v.end(move row)
+    v.end(move face)
+    if s.error.len > 0 {
+        let error = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.error)
+        v.text_box("error",s.error,.Fill,.Hug,error)
+    }
+}
+
+pub fn SelectMenu.render<Msg>(m: SelectMenu, mut v: ui.View<Msg>, s: SelectMenuState, root: RootView,
+    p: Palette, send: |SelectMenuEvent| -> Msg) -> bool {
+    if m.popup.layer(root) is .None || !s.enabled() { return false }
+    let h = p.metrics().control
+    let pad = 4.0f32
+    let height = 2.0*pad
+    for row in s.rows { height += h; if row.heading { height += MIN_TARGET } }
+    let place = Placement { gap: pad,direction: if v.rtl() { .RightToLeft } else { .LeftToRight } }
+    let offer = place.place(s.anchor,ui.Rect.new(0.0,0.0,v.width(),v.height()),ui.Size { w: s.anchor.w,h: height })
+    let style = v.style(p.tokens.elevation.dialog.apply(ui.Style { bg: .Some(ink(p.surface)),
+        radius: p.tokens.corners.panel,border: .Some(ink(p.outline)),border_w: p.tokens.interaction.stroke }))
+    m.popup.render(mut v,root,m.key,offer,ui.Box { style }) { mut v,move _,move _ =>
+        v.describe(0u8,m.label)
+        let list = v.open_scroll("list",ui.Box { h: .Fill,pad: ui.Insets.all(pad) })
+        let caption = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+        for i in 0..s.rows.len() {
+            let key = s.rows[i].item.key
+            if s.rows[i].heading {
+                let group = v.open_row_at("group",key,ui.Box { h: .Fixed(MIN_TARGET),align: .Center,
+                    pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) })
+                v.text_box("name",s.rows[i].item.group,.Fill,.Hug,caption)
+                v.describe_heading()
+                v.end(move group)
+            }
+            let off = s.rows[i].item.disabled
+            let selected = s.selected == key
+            let fg = if off { p.disabled_ink() } else { p.text }
+            let fill = if i == s.cursor { ink(p.hover) } else { ui.Color.clear() }
+            let button = v.style(ui.Style { bg: .Some(fill),color: .Some(ui.Color.clear()),
+                hover_bg: .Some(if off { fill } else { ink(p.hover) }),radius: p.tokens.corners.control })
+            let item = v.open_stack_at("item",key,ui.Box { h: .Fixed(h) })
+            v.button_box("pick",s.rows[i].item.label,.Fill,.Fill,button,send(.Pick(key)))
+            if s.rows[i].item.group.len > 0 {
+                name_suffix(mut v,", ")
+                name_suffix(mut v,s.rows[i].item.group)
+            }
+            let flags = if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+            v.describe(if off { flags | ui.DISABLED } else { flags },s.rows[i].position)
+            if !off { select_menu_keys(mut v,true,send) }
+            let row = v.open_row("value",ui.Box { h: .Fill,align: .Center,pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) })
+            v.decorative()
+            let name = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
+            v.text_box("name",s.rows[i].item.label,.Fill,.Hug,name)
+            if selected { Icon { glyph: .Check,size: 14.0,color: .Some(fg) }.decorative(mut v,"check",p) }
+            v.end(move row)
+            v.end(move item)
+        }
+        v.end(move list)
+    }
+}

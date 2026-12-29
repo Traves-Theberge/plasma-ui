@@ -1,0 +1,46 @@
+namespace gallery.tests
+
+test "plot scales handle empty, flat, negative and nonfinite samples" {
+    let bad = std.f32.NAN
+    let inf = std.f32.INFINITY
+    let empty = plasma.PlotLinear.fit([bad,inf,-inf],0.0,100.0)
+    assert empty.map(0.5) == 50.0 && empty.map(bad) == 50.0
+    let flat = plasma.PlotLinear.fit([0.0f32],100.0,0.0)
+    assert flat.map(0.0) == 50.0 && flat.ticks().len() == 1
+    let s = plasma.PlotLinear.fit([-9.0f32,-1.0,bad],80.0,0.0)
+    assert s.map(-5.0) == 40.0 && s.map(-10.0) == 80.0
+    let ticks = s.ticks()
+    assert ticks.len() == 6 && ticks[0] == -10.0 && ticks[5] == 0.0
+    let cross = plasma.PlotLinear.fit([-3.0e38f32,3.0e38f32],0.0,10.0)
+    assert cross.map(0.0) == 5.0
+    for t in cross.ticks() { assert std.f32.is_finite(t) }
+    let broken = plasma.PlotLinear { low: inf,high: bad,start: bad,end: inf }
+    assert std.f32.is_finite(broken.map(inf))
+    for t in broken.ticks() { assert std.f32.is_finite(t) }
+}
+
+test "plot band and irregular hits mirror, clamp and skip invalid points" {
+    let band = plasma.PlotBand { count: 4,start: 80.0,end: 0.0 }
+    assert band.center(1) == 50.0 && band.nearest(49.0) == .Some(1)
+    assert band.nearest(-1.0) == .Some(3) && band.nearest(100.0) == .Some(0)
+    assert band.nearest(std.f32.NAN) is .None
+    let empty = plasma.PlotBand { count: 0,end: 40.0 }
+    assert empty.nearest(1.0) is .None && empty.center(0) == 0.0
+    let a = ui.canvas.Pt.new(5.0,5.0)
+    let b = ui.canvas.Pt.new(5.0,15.0)
+    let invalid = ui.canvas.Pt.new(std.f32.INFINITY,1.0)
+    assert plasma.plot_nearest([invalid,a,b],ui.canvas.Pt.new(4.0,13.0)) == .Some(2)
+    assert plasma.plot_nearest([a,b],invalid) is .None
+}
+
+test "plot marks compose across the zero baseline and reject invalid geometry" {
+    let c = ui.canvas.Ctx.new(ui.Rect.new(0.0,0.0,80.0,80.0),0)
+    let a = ui.canvas.Pt.new(10.0,10.0)
+    let b = ui.canvas.Pt.new(50.0,50.0)
+    let color = plasma.ink(0xffffff)
+    for mark in [plasma.PlotMark.Area(30.0),.Line,.Bar(70.0),.Point(true),.Rule] {
+        mark.paint(mut c,a,b,color)
+        mark.paint(mut c,ui.canvas.Pt.new(std.f32.NAN,0.0),b,color)
+    }
+    assert c.tri_len() == 2 && c.len() == 4 && c.dropped() == 0
+}

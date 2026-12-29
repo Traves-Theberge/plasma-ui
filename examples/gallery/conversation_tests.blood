@@ -1,0 +1,227 @@
+namespace gallery.tests
+
+struct Chat {
+    demo: gallery.ConversationDemo = gallery.ConversationDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+    auto_load: bool = true
+}
+
+priv fn feed() -> ui.Id { ui.key("host").child("conversation").child("thread").child("feed") }
+priv fn chat_message(key: u64) -> ui.Id {
+    plasma.message_row_id(feed(),key).child("bubble").child("surface").child("message")
+}
+
+priv fn chat_label(w: ui.Scene<gallery.ConversationEvent>,id: ui.Id,expected: str) -> bool {
+    let .Some(node) = w.a11y.node(id) else { return false }
+    let bytes = w.a11y.curr.name_bytes()
+    if node.label_len.to_u64() != expected.len { return false }
+    for i in 0..expected.len {
+        if bytes[node.label_at.to_u64()+i] != expected.byte(i) { return false }
+    }
+    true
+}
+
+priv fn chat_draw(s: Chat, mut v: ui.View<gallery.ConversationEvent>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { style })
+    gallery.conversation_draw(s.demo,mut v,s.theme.palette(),|e| e,440.0)
+    v.end(move host)
+}
+
+priv fn chat_on(mut s: Chat, move e: gallery.ConversationEvent,move cmds: ui.Cmds<gallery.ConversationEvent>) -> ui.Cmds<gallery.ConversationEvent> {
+    gallery.conversation_update(mut s.demo,e)
+    move cmds
+}
+
+priv fn chat_step(mut w: ui.Scene<gallery.ConversationEvent>,mut s: Chat) {
+    let sh = ui.FakeShell {}
+    for _ in 0..8u64 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},chat_draw)
+        if s.auto_load {
+            if !gallery.conversation_settle(mut s.demo,mut w,ui.key("host")) { return }
+        } else if !s.demo.scroll.settle(mut w,feed()) { return }
+    }
+    assert false
+}
+
+priv fn chat_input(mut w: ui.Scene<gallery.ConversationEvent>,mut s: Chat,e: ui.Input) {
+    w.input_with(mut s,e,chat_draw,chat_on)
+    chat_step(mut w,mut s)
+}
+
+priv fn chat_click(mut w: ui.Scene<gallery.ConversationEvent>,mut s: Chat,id: ui.Id) {
+    let .Some(r) = w.rect_of(id) else { assert false; return }
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    chat_input(mut w,mut s,.Down { x,y })
+    chat_input(mut w,mut s,.Up { x,y })
+}
+
+test "conversation follows, detaches, preserves a prepended anchor and consumes one request" {
+    let s = Chat { auto_load: false }
+    let w = ui.Scene.new<gallery.ConversationEvent>(440.0,400.0)
+    chat_step(mut w,mut s)
+    let bottom = s.demo.scroll.range.limit()
+    assert bottom > 0.0 && s.demo.scroll.range.offset == bottom
+    chat_input(mut w,mut s,.Key { key: .Tab })
+    assert w.focused() == plasma.message_scroller_id(feed())
+    chat_input(mut w,mut s,.Key { key: .Up })
+    assert !s.demo.scroll.following && s.demo.scroll.range.offset == bottom-28.0
+    chat_input(mut w,mut s,.Key { key: .Down })
+    assert s.demo.scroll.following
+    chat_input(mut w,mut s,.Wheel { x: 80.0,y: 90.0,dy: -20.0 })
+    assert !s.demo.scroll.following && s.demo.scroll.range.offset == bottom-20.0
+    chat_input(mut w,mut s,.Key { key: .Home })
+    assert s.demo.scroll.take_earlier() && !s.demo.scroll.take_earlier()
+    let content = feed().child("frame").child("inset").child("viewport").child("content")
+    assert chat_label(w,content.child("loading").child("label"),"Loading earlier messages")
+    assert s.demo.scroll.range.offset == 0.0
+    let anchor = plasma.message_row_id(feed(),30)
+    let before = w.rect_of(anchor) ?? ui.Rect.zero()
+    s.demo.first = 0
+    s.demo.scroll.history = .Complete
+    w.invalidate()
+    chat_step(mut w,mut s)
+    let after = w.rect_of(anchor) ?? ui.Rect.zero()
+    assert after.y == before.y && after.h > 0.0
+    chat_input(mut w,mut s,.Key { key: .PageUp })
+    assert s.demo.scroll.range.offset == 0.0
+    chat_input(mut w,mut s,.Key { key: .PageDown })
+    assert s.demo.scroll.range.offset == std.num.min<f32>(240.0,s.demo.scroll.range.limit())
+    chat_input(mut w,mut s,.Key { key: .End })
+    assert s.demo.scroll.following
+    chat_input(mut w,mut s,.Key { key: .Up })
+    ui.dispatch_with(mut w,mut s,.Receive,chat_draw,chat_on)
+    chat_step(mut w,mut s)
+    assert s.demo.scroll.unread == 1 && !s.demo.scroll.incoming(70,"stream")
+    let footer = feed().child("footer")
+    assert chat_label(w,footer.index(70).child("arrival"),"Rio · New message")
+    let .Some(live) = w.slab.v.decl.find(footer.index(70).child("arrival")) else { assert false; return }
+    let marks = 0u64
+    for mark in w.slab.v.decl.marks.view_of() {
+        if mark.extra == ui.engine.MARK_LIVE_POLITE { assert mark.node == live; marks += 1 }
+    }
+    assert marks == 1
+    let jump = plasma.button_id(footer.child("jump"))
+    assert w.a11y.speak(jump) == "Jump to latest (1), button"
+    chat_click(mut w,mut s,jump)
+    assert s.demo.scroll.following && s.demo.scroll.unread == 0
+    let old = s.demo.scroll.range.offset
+    ui.dispatch_with(mut w,mut s,.Receive,chat_draw,chat_on)
+    chat_step(mut w,mut s)
+    assert s.demo.scroll.range.offset > old && s.demo.scroll.range.offset == s.demo.scroll.range.limit()
+    assert chat_label(w,footer.index(70).child("arrival"),"Rio · New message")
+    let dismiss = plasma.button_id(chat_message(70).child("actions").child("dismiss"))
+    chat_input(mut w,mut s,.Focus(dismiss))
+    chat_input(mut w,mut s,.Key { key: .Enter })
+    assert s.demo.count == 6 && w.focused() == plasma.message_scroller_id(feed())
+    chat_click(mut w,mut s,plasma.button_id(ui.key("host").child("conversation").child("thread").child("tools").child("receive")))
+    assert chat_label(w,footer.index(71).child("arrival"),"Rio · New message")
+    assert w.a11y.node(footer.index(70).child("arrival")) is .None
+}
+
+test "conversation tab order, attachment lifecycle and reactions at 440 points" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let s = Chat { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<gallery.ConversationEvent>(440.0,400.0)
+                chat_step(mut w,mut s)
+                let mine = chat_message(50)
+                let file = mine.child("file")
+                let actions = file.child("actions")
+                let retry = plasma.button_id(actions.child("retry"))
+                let remove = plasma.button_id(actions.child("remove"))
+                let like = plasma.toggle_id(chat_message(60).child("actions").child("like"))
+                let a = w.rect_of(mine) ?? ui.Rect.zero()
+                let b = w.rect_of(chat_message(60)) ?? ui.Rect.zero()
+                assert a.w > 0.0 && b.w > 0.0 && (a.x < b.x) == rtl && a.right() <= 440.0 && b.right() <= 440.0
+                chat_input(mut w,mut s,.Key { key: .Tab })
+                chat_input(mut w,mut s,.Key { key: .Tab })
+                assert w.focused() == retry
+                assert chat_label(w,mine.child("header"),"You · 10:16 · Failed")
+                let name = file.child("meta").child("info").child("title").child("name")
+                assert chat_label(w,name,"Second take · Studio vocals · Café session final master.wav")
+                chat_click(mut w,mut s,retry)
+                assert s.demo.transfer is .Ready
+                chat_click(mut w,mut s,plasma.button_id(actions.child("open")))
+                assert s.demo.opened
+                chat_click(mut w,mut s,plasma.button_id(mine.child("actions").child("retry")))
+                assert s.demo.sent
+                chat_input(mut w,mut s,.Focus(remove))
+                chat_input(mut w,mut s,.Key { key: .Enter })
+                assert !s.demo.attached && w.focused() == plasma.message_scroller_id(feed())
+                chat_click(mut w,mut s,like)
+                let .Some(n) = w.a11y.node(like) else { assert false; return }
+                assert s.demo.reacted && (n.flags & ui.CHECKED) != 0
+                chat_input(mut w,mut s,.Key { key: .Space })
+                assert !s.demo.reacted
+            }
+        }
+    }
+}
+
+test "conversation disabled and unknown transfer states, then empty history" {
+    let s = Chat {}
+    s.demo.disabled = true
+    s.demo.transfer = .Uploading(.None)
+    let w = ui.Scene.new<gallery.ConversationEvent>(440.0,400.0)
+    chat_step(mut w,mut s)
+    let file = chat_message(50).child("file")
+    let remove = plasma.button_id(file.child("actions").child("remove"))
+    let .Some(n) = w.a11y.node(remove) else { assert false; return }
+    assert n.flags & ui.DISABLED != 0
+    chat_click(mut w,mut s,remove)
+    assert s.demo.attached
+    let progress = plasma.progress_id(file.child("transfer"))
+    assert w.a11y.node(progress) is .Some(_)
+    s.demo.transfer = .Uploading(.Some(0.5))
+    w.invalidate()
+    chat_step(mut w,mut s)
+    assert w.a11y.node(progress) is .Some(_)
+    s.demo.scroll.history = .Complete
+    s.demo.count = s.demo.first
+    w.invalidate()
+    chat_step(mut w,mut s)
+    let content = feed().child("frame").child("inset").child("viewport").child("content")
+    assert chat_label(w,content.child("empty").child("label"),"No messages")
+}
+
+test "conversation warm redraws reuse frame storage" {
+    let s = Chat {}
+    let w = ui.Scene.new<gallery.ConversationEvent>(440.0,400.0)
+    for _ in 0..20u64 { w.invalidate(); chat_step(mut w,mut s) }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 { w.invalidate(); chat_step(mut w,mut s) }
+    assert std.perf.heap_allocs() == before
+    assert !w.wants_frame()
+}
+
+priv fn archive_draw(s: plasma.MessageScroller,mut v: ui.View<plasma.MessageScrollEvent>) {
+    let p = plasma.Palette {}
+    let page = s.open(mut v,"archive",440.0,240.0,p,|e| e)
+    let list = s.rows(mut v,5000,p)
+    for i in plasma.MessageScroller.first(5000)..5000u64 {
+        let row = v.open_col_ix(i,ui.Box {})
+        v.spacer("height",.Fill,.Fixed(if i%2 == 0 { 20.0 } else { 40.0 }))
+        v.end(move row)
+    }
+    v.end(move list)
+    s.finish(mut v,move page,440.0,p,.Latest)
+}
+
+test "conversation archive mounts only the last page of five thousand variable rows" {
+    let w = ui.Scene.new<plasma.MessageScrollEvent>(440.0,320.0)
+    let s = plasma.MessageScroller.new()
+    let sh = ui.FakeShell {}
+    let root = ui.key("archive")
+    for _ in 0..3u64 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},archive_draw)
+        let _ = s.settle(mut w,root)
+    }
+    assert w.slab.v.decl.find(plasma.message_row_id(root,4871)) is .None
+    assert w.slab.v.decl.find(plasma.message_row_id(root,4872)) is .Some(_)
+    assert s.range.content == 128.0*30.0+28.0 && s.range.offset == s.range.limit()
+    assert !w.wants_frame()
+}

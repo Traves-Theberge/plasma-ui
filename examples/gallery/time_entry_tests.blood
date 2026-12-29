@@ -1,0 +1,226 @@
+namespace gallery.tests
+
+struct ClockApp {
+    demo: gallery.TimeDemo = gallery.TimeDemo {}
+    rtl: bool = false
+    width: f32 = 460.0
+    theme: plasma.Theme = plasma.Theme {}
+}
+
+enum ClockMsg { Demo(gallery.TimeDemoEvent) }
+
+priv fn clock_send(move e: gallery.TimeDemoEvent) -> ClockMsg { .Demo(move e) }
+priv fn clock_root() -> ui.Id { ui.key("host") }
+priv fn clock_part(part: plasma.TimePart) -> ui.Id { plasma.time_part_id(gallery.time_reminder(clock_root()),part) }
+
+priv fn clock_draw(a: ClockApp, mut v: ui.View<ClockMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    a.demo.draw(mut v,a.width,a.theme.palette(),clock_send)
+    v.end(move host)
+}
+
+priv fn clock_on(mut a: ClockApp, move msg: ClockMsg, move cmds: ui.Cmds<ClockMsg>) -> ui.Cmds<ClockMsg> {
+    match move msg { .Demo(e) => a.demo.handle(move e,clock_root(),mut cmds) }
+    move cmds
+}
+
+priv fn clock_step(mut w: ui.Scene<ClockMsg>, a: ClockApp) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},clock_draw)
+}
+
+priv fn clock_input(mut w: ui.Scene<ClockMsg>, mut a: ClockApp, ev: ui.Input) {
+    w.input_with(mut a,ev,clock_draw,clock_on)
+    clock_step(mut w,a)
+}
+
+priv fn clock_type(mut w: ui.Scene<ClockMsg>, mut a: ClockApp, text: str) {
+    clock_input(mut w,mut a,.Commit { text: text.clone() })
+}
+
+priv fn clock_click(mut w: ui.Scene<ClockMsg>, mut a: ClockApp, id: ui.Id) {
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.h > 0.0
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    clock_input(mut w,mut a,.Move { x,y })
+    clock_input(mut w,mut a,.Down { x,y })
+    clock_input(mut w,mut a,.Up { x,y })
+}
+
+priv fn clock_edit(mut t: plasma.TimeEntry, move e: plasma.TimeEvent) -> bool {
+    let cmds = ui.Cmds.new<ClockMsg>()
+    t.handle(move e,ui.key("t"),mut cmds)
+}
+
+test "twelve-hour time rolls over at noon and midnight" {
+    let t = plasma.TimeEntry.new("Alarm",plasma.TimeSpec { twelve: true,seconds: true })
+    assert t.set(43199) && t.text() == "11:59:59 AM"
+    assert clock_edit(mut t,.Step(.Second,true)) && t.text() == "12:00:00 PM" && t.value() == .Some(43200)
+    assert clock_edit(mut t,.Step(.Second,false)) && t.value() == .Some(43199)
+    assert t.set(86399) && t.text() == "11:59:59 PM"
+    assert clock_edit(mut t,.Step(.Minute,true)) && t.text() == "12:00:59 AM" && t.value() == .Some(59)
+    assert clock_edit(mut t,.Step(.Hour,false)) && t.text() == "11:00:59 PM"
+    assert clock_edit(mut t,.Step(.Period,true)) && t.text() == "11:00:59 AM"
+    assert !clock_edit(mut t,.Period(false)) && clock_edit(mut t,.Period(true)) && t.value() == .Some(82859)
+    assert !t.set(86400) && t.value() == .Some(82859)
+}
+
+test "every minute of the day survives both formats" {
+    let t = plasma.TimeEntry.new("Alarm")
+    for n in 0..1440u64 {
+        assert t.set(n*60) && t.value() == .Some(n*60)
+        t.configure(plasma.TimeSpec { twelve: true })
+        assert t.value() == .Some(n*60)
+        t.configure(plasma.TimeSpec {})
+        assert t.value() == .Some(n*60)
+    }
+}
+
+test "typed digits pad, convert and report what is missing" {
+    let t = plasma.TimeEntry.new("Alarm",plasma.TimeSpec { twelve: true })
+    assert t.state() is .Empty && t.value() is .None && t.problem() == ""
+    assert clock_edit(mut t,.Type(.Hour,"7")) && t.state() is .Incomplete && t.problem() == ""
+    assert clock_edit(mut t,.Type(.Minute,"5")) && clock_edit(mut t,.Type(.Minute,"57"))
+    assert t.text() == "7:57 AM"
+    // Afternoon hours are understood in twelve-hour mode.
+    assert clock_edit(mut t,.Type(.Hour,"071")) && clock_edit(mut t,.Type(.Hour,"15"))
+    assert t.text() == "3:57 PM"
+    assert clock_edit(mut t,.Type(.Hour,"")) && clock_edit(mut t,.Type(.Hour,"0")) && t.state() is .Invalid
+    assert clock_edit(mut t,.Type(.Hour,"00")) && t.text() == "12:57 AM"
+    assert clock_edit(mut t,.Type(.Minute,"5")) && clock_edit(mut t,.Type(.Minute,""))
+    assert t.state() is .Incomplete && t.value() is .None
+    assert !clock_edit(mut t,.Type(.Minute,"x")) && t.state() is .Incomplete
+    assert clock_edit(mut t,.Type(.Minute,"99")) && t.state() is .Invalid && t.problem() == "Enter a valid time."
+}
+
+test "a pasted time fills every segment and bad text changes nothing" {
+    let t = plasma.TimeEntry.new("Alarm",plasma.TimeSpec { twelve: true,seconds: true })
+    for item in [("14:30:05","2:30:05 PM"),("2:30 p.m.","2:30:00 PM"),("12:05 am","12:05:00 AM"),("１４：３０","2:30:00 PM")] {
+        assert clock_edit(mut t,.Type(.Hour,item.0.clone())) && t.text() == item.1
+    }
+    for bad in ["25:00","14:30 pm","1:2:3:4","123456","9:75"] {
+        assert !clock_edit(mut t,.Type(.Hour,bad.clone()))
+        assert t.text() == "2:30:00 PM"
+    }
+}
+
+test "a digit typed inside a full segment replaces it" {
+    for item in [("123","3"),("312","3"),("132","3")] {
+        let t = plasma.TimeEntry.new("Alarm")
+        assert t.set(43200) && clock_edit(mut t,.Type(.Hour,item.0.clone())) && t.text() == "03:00"
+    }
+}
+
+test "a rejected paste leaves the shown digits" {
+    let a = ClockApp {}
+    let w = ui.Scene.new<ClockMsg>(480.0,400.0)
+    clock_step(mut w,a)
+    clock_input(mut w,mut a,.Focus(clock_part(.Hour)))
+    clock_type(mut w,mut a,"25:00")
+    assert a.demo.reminder.text() == "2:30:00 PM"
+    let said = w.a11y.speak(clock_part(.Hour))
+    assert std.text.contains(said,"02") && !std.text.contains(said,"25")
+}
+
+test "limits can cross midnight and explain themselves" {
+    let t = plasma.TimeEntry.new("Quiet",plasma.TimeSpec { earliest: 64800,latest: 21600 })
+    assert t.set(82800) && t.state() is .Valid
+    assert t.set(21600) && t.state() is .Valid
+    assert t.set(43200) && t.state() is .Outside && t.value() is .None && t.text() == ""
+    assert t.problem() == "Choose a time from 18:00 to 06:00."
+    t.configure(plasma.TimeSpec { earliest: 28800,latest: 64800 })
+    assert t.value() == .Some(43200)
+    let de = plasma.TimeEntry.new("Wecker",plasma.TimeSpec { latest: 3600,locale: .DeDE })
+    assert de.set(7200) && de.problem() == "Wähle eine Uhrzeit von 00:00 bis 01:00."
+}
+
+test "blank segments turn alone and a disabled entry ignores events" {
+    let t = plasma.TimeEntry.new("Alarm",plasma.TimeSpec { twelve: true })
+    assert clock_edit(mut t,.Step(.Hour,false)) && clock_edit(mut t,.Step(.Hour,true))
+    assert t.state() is .Incomplete
+    assert clock_edit(mut t,.Step(.Minute,true)) && t.text() == "1:00 AM"
+    assert !clock_edit(mut t,.Step(.Second,true)) && !clock_edit(mut t,.Type(.Second,"4"))
+    t.configure(plasma.TimeSpec { disabled: true })
+    assert !clock_edit(mut t,.Clear) && !clock_edit(mut t,.Step(.Hour,true)) && t.value() == .Some(3600)
+}
+
+test "typing moves through the segments and clearing starts again" {
+    for rtl in [false,true] {
+        let a = ClockApp { rtl }
+        let w = ui.Scene.new<ClockMsg>(480.0,400.0)
+        clock_step(mut w,a)
+        let clear = plasma.time_clear_id(gallery.time_reminder(clock_root()))
+        clock_click(mut w,mut a,clear)
+        assert w.focused() == clock_part(.Hour) && a.demo.reminder.state() is .Empty
+        assert std.text.contains(a.demo.summary,"No reminder.")
+        clock_type(mut w,mut a,"9")
+        assert w.focused() == clock_part(.Minute)
+        clock_type(mut w,mut a,"4")
+        assert w.focused() == clock_part(.Minute)
+        clock_type(mut w,mut a,"5")
+        assert w.focused() == clock_part(.Second)
+        clock_type(mut w,mut a,"3")
+        clock_type(mut w,mut a,"0")
+        assert w.focused() == clock_part(.Period)
+        clock_input(mut w,mut a,.Key { key: .Char { ch: 'p' } })
+        assert a.demo.reminder.text() == "9:45:30 PM"
+        clock_input(mut w,mut a,.Key { key: .Enter })
+        assert a.demo.reminder.text() == "9:45:30 AM"
+        clock_input(mut w,mut a,.Key { key: .Up })
+        assert a.demo.reminder.text() == "9:45:30 PM"
+        // A digit typed beside two others starts the segment again.
+        clock_input(mut w,mut a,.Focus(clock_part(.Minute)))
+        clock_type(mut w,mut a,"1")
+        assert w.focused() == clock_part(.Minute)
+        clock_type(mut w,mut a,"2")
+        assert a.demo.reminder.text() == "9:12:30 PM" && w.focused() == clock_part(.Second)
+        clock_input(mut w,mut a,.Key { key: .Down })
+        assert a.demo.reminder.text() == "9:12:29 PM"
+        let h = w.rect_of(clock_part(.Hour)) ?? ui.Rect.zero()
+        let m = w.rect_of(clock_part(.Minute)) ?? ui.Rect.zero()
+        assert h.x < m.x
+    }
+}
+
+test "time segments name themselves, link errors and lock" {
+    let a = ClockApp {}
+    let w = ui.Scene.new<ClockMsg>(480.0,400.0)
+    clock_step(mut w,a)
+    assert std.text.contains(w.a11y.speak(clock_part(.Hour)),"Reminder, hour")
+    assert std.text.contains(w.a11y.speak(clock_part(.Period)),"PM")
+    assert std.text.contains(w.a11y.speak(clock_part(.Period)),"Reminder, day period")
+    let quiet = gallery.time_quiet(clock_root())
+    clock_input(mut w,mut a,.Focus(plasma.time_part_id(quiet,.Period)))
+    clock_input(mut w,mut a,.Key { key: .Char { ch: 'a' } })
+    assert a.demo.quiet.state() is .Outside
+    assert std.text.contains(w.a11y.speak(quiet.child("note")),"Choose a time from 6:00 PM to 6:00 AM.")
+    clock_click(mut w,mut a,clock_root().child("time").child("tools").child("lock").child("control"))
+    assert a.demo.quiet.spec().disabled
+    for part in [plasma.TimePart.Hour,.Minute,.Period] {
+        let id = plasma.time_part_id(quiet,part)
+        assert w.a11y.node(id) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        clock_input(mut w,mut a,.Focus(id))
+        clock_input(mut w,mut a,.Key { key: .Up })
+    }
+    assert a.demo.quiet.state() is .Outside
+}
+
+test "the time page fits both densities and warm redraws do not allocate" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let a = ClockApp { width: 258.0,theme: plasma.Theme { mode,density } }
+            let w = ui.Scene.new<ClockMsg>(270.0,400.0)
+            clock_step(mut w,a)
+            for id in [clock_part(.Hour),clock_part(.Second),clock_part(.Period),plasma.time_clear_id(gallery.time_reminder(clock_root()))] {
+                let r = w.rect_of(id) ?? ui.Rect.zero()
+                assert r.w >= 24.0 && r.h >= 24.0 && r.x >= 0.0 && r.x+r.w <= 270.0
+            }
+            for _ in 0..4 { w.invalidate(); clock_step(mut w,a) }
+            let before = std.perf.heap_allocs()
+            for _ in 0..100 { w.invalidate(); clock_step(mut w,a) }
+            assert std.perf.heap_allocs() == before
+        }
+    }
+}

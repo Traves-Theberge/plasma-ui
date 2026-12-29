@@ -1,0 +1,34 @@
+namespace gallery
+
+priv fn breadcrumb_draw(s: BreadcrumbDemo, mut v: ui.View<BreadcrumbEvent>) {
+    s.view(mut v,plasma.Palette {},|event| event)
+}
+
+priv fn breadcrumb_on(mut s: BreadcrumbDemo, move event: BreadcrumbEvent, move cmds: ui.Cmds<BreadcrumbEvent>) -> ui.Cmds<BreadcrumbEvent> {
+    s.handle(event)
+    move cmds
+}
+
+test "overflow opens ancestor links, current file stays static and visibly shortened" {
+    let s = BreadcrumbDemo {}
+    let w = ui.Scene.new<BreadcrumbEvent>(440.0,180.0)
+    let sh = ui.FakeShell {}
+    let path = ui.key("files").child("path")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},breadcrumb_draw)
+    let last = path.index(3).child("item")
+    let .Some(node) = w.slab.v.decl.find(last.child("face").child("label")) else { assert false; return }
+    assert w.slab.v.decl.text_len[node.to_u64()] < 31
+    assert w.a11y.node(last.child("current")) is .Some(_)
+    assert std.text.contains(w.a11y.speak(last.child("current")),"River session with guest vocals")
+    assert w.a11y.node(last.child("control")) is .None
+    for key in [ui.KeyIn.Tab,.Tab,.Enter] {
+        w.input_with(mut s,.Key { key },breadcrumb_draw,breadcrumb_on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},breadcrumb_draw)
+    }
+    assert s.open && w.focused() == path.index(1).child("more").child("control")
+    w.input_with(mut s,.Key { key: .Tab },breadcrumb_draw,breadcrumb_on)
+    w.input_with(mut s,.Key { key: .Space },breadcrumb_draw,breadcrumb_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},breadcrumb_draw)
+    assert !s.open && s.depth == 2
+    assert w.a11y.node(path.index(1).child("item").child("current")) is .Some(_)
+}

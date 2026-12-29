@@ -2,9 +2,9 @@
 
 **Definition of done · Plasma 0.2.0 on Blood 0.0.25 · 2026-12-27**
 
-**Measured inventory, assessed against source.** 75 HAVE / 22 PARTIAL / 56 MISSING of 153 distinct capabilities. These counts measure scope. Work per capability varies. Existing usable behavior is recorded even where an entire reference family is incomplete.
+**Measured inventory, assessed against source.** 137 HAVE / 11 PARTIAL / 5 MISSING of 153 distinct capabilities. These counts measure scope. Work per capability varies. Existing usable behavior is recorded even where an entire reference family is incomplete.
 
-**Measured change.** Intake was 0 HAVE / 42 PARTIAL / 111 MISSING. [Focus Trap](focus.md) brought the inventory to 1 HAVE / 41 PARTIAL / 111 MISSING. [Focus management](management.md) brought it to 2 HAVE / 40 PARTIAL / 111 MISSING. [Keyboard navigation](keyboard.md) moved from PARTIAL to HAVE. The [accessibility semantics pass](semantics.md) moved the count from 3 HAVE / 39 PARTIAL / 111 MISSING to 4 HAVE / 38 PARTIAL / 111 MISSING. Native screen-reader delivery remains a separate requirement. The [Git consumer check](consumer.md#verified-git-dependency) moved Packaging to HAVE, bringing the total to 5 HAVE / 37 PARTIAL / 111 MISSING. The [mixer controls](slider.md) moved Slider and Toggle from MISSING to PARTIAL. The read-only meter is tracked with LinX and does not count as Progress. The [in-window gesture trial](gestures.md) moved Drag and drop from MISSING to PARTIAL. The [opt-in Linux bridge](semantics.md#linux-package-verification) moved the count from 5 HAVE / 40 PARTIAL / 108 MISSING to 6 HAVE / 39 PARTIAL / 108 MISSING. [Theme](theme.md) then moved from PARTIAL to HAVE, bringing the count to 7 HAVE / 38 PARTIAL / 108 MISSING. [Theme tokens](tokens.md) advanced from PARTIAL to HAVE, bringing the count to 8 HAVE / 37 PARTIAL / 108 MISSING. [Density](density.md) closed milestone 1.3 at 9 HAVE / 36 PARTIAL / 108 MISSING. [Direction](direction.md) opened 1.4 at 10 HAVE / 36 PARTIAL / 107 MISSING. [Localization](localization.md) moved from MISSING to HAVE, bringing the count to 11 HAVE / 36 PARTIAL / 106 MISSING. [Motion](motion.md) moved from MISSING to HAVE, bringing the count to 12 HAVE / 36 PARTIAL / 105 MISSING. [Layout and resizing](layout.md) moved from PARTIAL to HAVE, bringing the count to 13 HAVE / 35 PARTIAL / 105 MISSING. [Invalidation and scheduling](scheduling.md) moved from PARTIAL to HAVE, bringing the count to 14 HAVE / 34 PARTIAL / 105 MISSING. [Testing and profiling](profiling.md) closed milestone 1.5 at 15 HAVE / 33 PARTIAL / 105 MISSING. [Root View](root.md) moved from MISSING to HAVE, bringing the count to 16 HAVE / 33 PARTIAL / 104 MISSING. [Slot](slot.md) moved from MISSING to HAVE, bringing the count to 17 HAVE / 33 PARTIAL / 103 MISSING. [Portal](portal.md) moved from MISSING to HAVE, bringing the count to 18 HAVE / 33 PARTIAL / 102 MISSING. The [Toggle speech fix](toggle.md) moved Toggle from PARTIAL to HAVE, bringing the count to 19 HAVE / 32 PARTIAL / 102 MISSING. [Dismissable Layer](layer.md) moved from PARTIAL to HAVE, bringing the count to 20 HAVE / 31 PARTIAL / 102 MISSING. [Overlay and dialog stack](stack.md) closed milestone 2.1 at 21 HAVE / 30 PARTIAL / 102 MISSING. [Placement and collision](placement.md) opened milestone 2.2 at 22 HAVE / 30 PARTIAL / 101 MISSING. [Popup](popup.md) moved through 22 HAVE / 31 PARTIAL / 100 MISSING to 23 HAVE / 30 PARTIAL / 100 MISSING. [Popover](popover.md) moved through 23 HAVE / 31 PARTIAL / 99 MISSING to 24 HAVE / 30 PARTIAL / 99 MISSING, closing milestone 2.2. [Dialog](dialog.md) brought the inventory to 25 HAVE / 29 PARTIAL / 99 MISSING. [Tabs](api.md) moved from MISSING to PARTIAL, bringing the count to 25 HAVE / 30 PARTIAL / 98 MISSING. [Alert Dialog](alert-dialog.md) closed milestone 2.3 at 26 HAVE / 29 PARTIAL / 98 MISSING. [Hover surfaces and panels](surfaces.md), [notifications](toast.md) and [action groups](actions.md) brought the working tree to 35 HAVE / 27 PARTIAL / 91 MISSING. [Binary and exclusive choices](choices.md) closed milestone 3.2 at 39 HAVE / 24 PARTIAL / 90 MISSING. [Icons and images](media.md) closed milestone 3.3 at 44 HAVE / 24 PARTIAL / 85 MISSING. [Labels, type and links](labels.md) closed milestone 3.4 at 49 HAVE / 23 PARTIAL / 81 MISSING. [Content layout](content.md) closed milestone 3.5 at 56 HAVE / 21 PARTIAL / 76 MISSING. [Feedback and loading](loading.md) closed milestone 3.6 at 61 HAVE / 20 PARTIAL / 72 MISSING. [Labeled inputs](inputs.md) closed milestone 4.1 at 66 HAVE / 17 PARTIAL / 70 MISSING. [Number Input and Form](number.md) brought milestone 4.2 to two of four and the inventory to 68 HAVE / 16 PARTIAL / 69 MISSING. The merged pull requests brought the count to 68 HAVE / 26 PARTIAL / 59 MISSING. [Input OTP](otp.md) brought milestone 4.2 to three of four at 69 HAVE / 26 PARTIAL / 58 MISSING. [Password Toggle Field](password.md) closed milestone 4.2 at 70 HAVE / 26 PARTIAL / 57 MISSING. [Text Selection](text-selection.md) opened milestone 4.3 at 71 HAVE / 25 PARTIAL / 57 MISSING. [History](history.md) brought it to two of five at 72 HAVE / 24 PARTIAL / 57 MISSING. [IME](ime.md) and [Clipboard integration](clipboard.md) brought it to four of five at 74 HAVE / 22 PARTIAL / 57 MISSING. [Copy button](copy-button.md) closed milestone 4.3 at 75 HAVE / 22 PARTIAL / 56 MISSING.
+**Measured change.** Intake was 0 HAVE / 42 PARTIAL / 111 MISSING. [Focus Trap](focus.md) brought the inventory to 1 HAVE / 41 PARTIAL / 111 MISSING. [Focus management](management.md) brought it to 2 HAVE / 40 PARTIAL / 111 MISSING. [Keyboard navigation](keyboard.md) moved from PARTIAL to HAVE. The [accessibility semantics pass](semantics.md) moved the count from 3 HAVE / 39 PARTIAL / 111 MISSING to 4 HAVE / 38 PARTIAL / 111 MISSING. Native screen-reader delivery remains a separate requirement. The [Git consumer check](consumer.md#verified-git-dependency) moved Packaging to HAVE, bringing the total to 5 HAVE / 37 PARTIAL / 111 MISSING. The [mixer controls](slider.md) moved Slider and Toggle from MISSING to PARTIAL. The read-only meter is tracked with LinX and does not count as Progress. The [in-window gesture trial](gestures.md) moved Drag and drop from MISSING to PARTIAL. The [opt-in Linux bridge](semantics.md#linux-package-verification) moved the count from 5 HAVE / 40 PARTIAL / 108 MISSING to 6 HAVE / 39 PARTIAL / 108 MISSING. [Theme](theme.md) then moved from PARTIAL to HAVE, bringing the count to 7 HAVE / 38 PARTIAL / 108 MISSING. [Theme tokens](tokens.md) advanced from PARTIAL to HAVE, bringing the count to 8 HAVE / 37 PARTIAL / 108 MISSING. [Density](density.md) closed milestone 1.3 at 9 HAVE / 36 PARTIAL / 108 MISSING. [Direction](direction.md) opened 1.4 at 10 HAVE / 36 PARTIAL / 107 MISSING. [Localization](localization.md) moved from MISSING to HAVE, bringing the count to 11 HAVE / 36 PARTIAL / 106 MISSING. [Motion](motion.md) moved from MISSING to HAVE, bringing the count to 12 HAVE / 36 PARTIAL / 105 MISSING. [Layout and resizing](layout.md) moved from PARTIAL to HAVE, bringing the count to 13 HAVE / 35 PARTIAL / 105 MISSING. [Invalidation and scheduling](scheduling.md) moved from PARTIAL to HAVE, bringing the count to 14 HAVE / 34 PARTIAL / 105 MISSING. [Testing and profiling](profiling.md) closed milestone 1.5 at 15 HAVE / 33 PARTIAL / 105 MISSING. [Root View](root.md) moved from MISSING to HAVE, bringing the count to 16 HAVE / 33 PARTIAL / 104 MISSING. [Slot](slot.md) moved from MISSING to HAVE, bringing the count to 17 HAVE / 33 PARTIAL / 103 MISSING. [Portal](portal.md) moved from MISSING to HAVE, bringing the count to 18 HAVE / 33 PARTIAL / 102 MISSING. The [Toggle speech fix](toggle.md) moved Toggle from PARTIAL to HAVE, bringing the count to 19 HAVE / 32 PARTIAL / 102 MISSING. [Dismissable Layer](layer.md) moved from PARTIAL to HAVE, bringing the count to 20 HAVE / 31 PARTIAL / 102 MISSING. [Overlay and dialog stack](stack.md) closed milestone 2.1 at 21 HAVE / 30 PARTIAL / 102 MISSING. [Placement and collision](placement.md) opened milestone 2.2 at 22 HAVE / 30 PARTIAL / 101 MISSING. [Popup](popup.md) moved through 22 HAVE / 31 PARTIAL / 100 MISSING to 23 HAVE / 30 PARTIAL / 100 MISSING. [Popover](popover.md) moved through 23 HAVE / 31 PARTIAL / 99 MISSING to 24 HAVE / 30 PARTIAL / 99 MISSING, closing milestone 2.2. [Dialog](dialog.md) brought the inventory to 25 HAVE / 29 PARTIAL / 99 MISSING. [Tabs](api.md) moved from MISSING to PARTIAL, bringing the count to 25 HAVE / 30 PARTIAL / 98 MISSING. [Alert Dialog](alert-dialog.md) closed milestone 2.3 at 26 HAVE / 29 PARTIAL / 98 MISSING. [Hover surfaces and panels](surfaces.md), [notifications](toast.md) and [action groups](actions.md) brought the working tree to 35 HAVE / 27 PARTIAL / 91 MISSING. [Binary and exclusive choices](choices.md) closed milestone 3.2 at 39 HAVE / 24 PARTIAL / 90 MISSING. [Icons and images](media.md) closed milestone 3.3 at 44 HAVE / 24 PARTIAL / 85 MISSING. [Labels, type and links](labels.md) closed milestone 3.4 at 49 HAVE / 23 PARTIAL / 81 MISSING. [Content layout](content.md) closed milestone 3.5 at 56 HAVE / 21 PARTIAL / 76 MISSING. [Feedback and loading](loading.md) closed milestone 3.6 at 61 HAVE / 20 PARTIAL / 72 MISSING. [Labeled inputs](inputs.md) closed milestone 4.1 at 66 HAVE / 17 PARTIAL / 70 MISSING. [Number Input and Form](number.md) brought milestone 4.2 to two of four and the inventory to 68 HAVE / 16 PARTIAL / 69 MISSING. The merged pull requests brought the count to 68 HAVE / 26 PARTIAL / 59 MISSING. [Input OTP](otp.md) brought milestone 4.2 to three of four at 69 HAVE / 26 PARTIAL / 58 MISSING. [Password Toggle Field](password.md) closed milestone 4.2 at 70 HAVE / 26 PARTIAL / 57 MISSING. [Text Selection](text-selection.md) opened milestone 4.3 at 71 HAVE / 25 PARTIAL / 57 MISSING. [History](history.md) brought it to two of five at 72 HAVE / 24 PARTIAL / 57 MISSING. [IME](ime.md) and [Clipboard integration](clipboard.md) brought it to four of five at 74 HAVE / 22 PARTIAL / 57 MISSING. [Copy button](copy-button.md) closed milestone 4.3 at 75 HAVE / 22 PARTIAL / 56 MISSING. [Ten more example controls](example-checks.md) brought it to 85 HAVE / 22 PARTIAL / 46 MISSING. [Virtualization and 18 workspace, code and conversation capabilities](workspace-checks.md) brought it to 104 HAVE / 21 PARTIAL / 28 MISSING. [Menus and 19 agent, result and prompt capabilities](agent-checks.md) brought it to 125 HAVE / 18 PARTIAL / 10 MISSING. [Chat](chat.md) closed milestone 8.1 at 126 HAVE / 18 PARTIAL / 9 MISSING. [Settings, Questionnaire, Carousel and Grid Layout](settings-checks.md) brought it to 130 HAVE / 17 PARTIAL / 6 MISSING. [Select, Native Select, Combobox, Date Picker, Time Field, Chart and Plot](picker-checks.md) closed milestone 7.1 at 137 HAVE / 11 PARTIAL / 5 MISSING.
 
 See [current work, milestones and holds](PROGRESS.md). This audit owns each capability and its status. Link the tests, captures and measurements before promoting a row. Run `./scripts/check-parity --update` to refresh both inventories, then `./scripts/check-parity` to verify them. Recheck changed upstream catalogs as a separate revision so scope changes stay visible.
 
@@ -225,9 +225,9 @@ Make field behavior reliable with native input and validation before adding more
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys, disabled states and [grip and rail styles](api.md#controlled-slider). The [Linux reader](slider.md#linux-slider-reader) exposes the range and formatted value. A two-thumb interval and assistive value setting remain open. |
-| Rating | G | MISSING | Provide clearable rating, read-only mode and keyboard movement. |
-| Color Picker | G B | MISSING | Offer channel entry, swatches, contrast and alpha handling. |
+| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys, disabled states and [grip and rail styles](api.md#controlled-slider). The [Linux reader](slider.md#linux-slider-reader) exposes the range and formatted value. A [two-thumb interval](range-slider.md) passed its [checks](example-checks.md). Setting the value from assistive technology remains [blocked by Blood](range-slider.md#accessibility-and-limits). |
+| Rating | G | HAVE | [Whole-star score with clearing, read-only mode and keys](rating.md) · [Checks](example-checks.md) |
+| Color Picker | G B | HAVE | [Plane, hue, alpha, hex and channel entry, swatches and contrast](color-picker.md) · [Checks](example-checks.md) |
 
 ### 5. Collections and navigation
 
@@ -237,43 +237,43 @@ Build scrolling, virtualization and keyboard collections before toolbar and menu
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Scroll Area | G S R | MISSING | Expose scrolling beyond the gallery’s raw Blood viewport. |
-| Scrollbar | B | MISSING | Provide thumb sizing, tracks and keyboard control. |
-| Scroll Fade | S | MISSING | Indicate overflow without hiding focus. |
-| Virtualization | F | PARTIAL | Picker windows are bounded manually. Add keyed ranges, overscan, variable heights and focus retention. |
-| Virtual List | G B | MISSING | Build a general virtual list with reveal, selection and accessible counts. |
-| List | G | MISSING | Generalize keyed rows, keyboard selection and empty states. |
+| Scroll Area | G S R | HAVE | [Named viewport on either or both axes, with keys, wheel and focus reveal](scroll-area.md) · [Checks](example-checks.md) |
+| Scrollbar | B | HAVE | [Proportional thumb, track paging, capture and keys](scrollbar.md) · [Checks](example-checks.md) |
+| Scroll Fade | S | HAVE | [Edge hints in the gutter, clear of content and focus rings](scroll-fade.md) · [Checks](example-checks.md) |
+| Virtualization | F | HAVE | [Fixed and measured heights, overscan, keyed anchors and retained focus](virtual-list.md) · [Checks](workspace-checks.md) |
+| Virtual List | G B | HAVE | [Reveal, keyboard cursor and native list positions](virtual-list.md) · [Checks](workspace-checks.md) |
+| List | G | HAVE | [Keyed single and multiple selection, headings, empty and loading states](virtual-list.md) · [Checks](workspace-checks.md) |
 
 #### 5.2 Collection interactions
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
 | Drag and drop | F | PARTIAL | [Captured in-window gestures](gestures.md) cover stable IDs, group and box selection, target feedback and cancellation. [LinX Sound Map](gestures.md#linx-sound-map-trial) verified both layouts and tested list changes in the shared model. Add typed transfers, external files, accessible keyboard alternatives and main gallery coverage. |
-| Collapsible | G B S R | MISSING | Provide controlled disclosure with expanded state. |
-| Accordion | G B S R | MISSING | Compose single and multiple disclosure sections with focus navigation. |
+| Collapsible | G B S R | HAVE | [Controlled section with expanded state](accordion.md#collapsible) · [Checks](example-checks.md) |
+| Accordion | G B S R | HAVE | [Single, optional or multiple open sections with header navigation](accordion.md#accordion) · [Checks](example-checks.md) |
 | Tabs | G B S R | PARTIAL | [`tabs_with`](api.md#tabs) is one Tab stop in both orientations and writing directions, with manual or automatic activation and a named panel. Gaps: Blood 0.0.25 has no tab, tab list or tab panel role; the optional Linux bridge gives `tabs` and `tabs_with` the page tab role but has no tab list role and no link from a tab to its panel; Orca has not heard it. |
-| Toolbar | G R | MISSING | Group actions with roving focus, labels and overflow. |
+| Toolbar | G R | HAVE | [One Tab stop, checks, links, both axes and an overflow menu](toolbar.md) · [Checks](workspace-checks.md) |
 
 #### 5.3 Menus
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Menu | G | PARTIAL | [Shared entries](api.md#menu) cover checks, radios, headings, submenus and typeahead with tests for keys, pointer and right-to-left layouts. Add a menu role, menus inside dialogs and an Orca run. |
-| Dropdown Menu | S R | PARTIAL | [A menu button](api.md#menu) opens by press, Down or Up, stays inside the window and returns focus. Add a desktop screen-reader run. |
-| Dropdown Button | G | PARTIAL | [A named arrow button](api.md#menu) stands beside any button. Add a joined outline for both halves. |
-| Context Menu | S R | PARTIAL | [A right press or Shift+F10](api.md#menu) opens it with submenus. Add the Menu key and long press. |
-| Menubar | S R | MISSING | Move between top-level menus and retain keyboard ownership. |
+| Menu | G | PARTIAL | [Shared entries](api.md#menu) cover checks, radios, headings, submenus and typeahead with tests for keys, pointer and right-to-left layouts, and an [Orca run](agent-checks.md). Add a menu role and menus inside dialogs. |
+| Dropdown Menu | S R | HAVE | [A menu button](api.md#menu) opens by press, Down or Up, stays inside the window and returns focus · [Checks](agent-checks.md) |
+| Dropdown Button | G | HAVE | [A split button](api.md#menu) joins an action and its menu in one outline · [Checks](agent-checks.md) |
+| Context Menu | S R | PARTIAL | [A right press or Shift+F10](api.md#menu) opens it with submenus, and [Orca reads it](agent-checks.md). Add the Menu key and long press. |
+| Menubar | S R | HAVE | [Titles, submenus, hover switching and focus return](toolbar.md#menubar) · [Checks](workspace-checks.md) |
 
 #### 5.4 Navigation and wayfinding
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Navigation Menu | S R | MISSING | Compose links, nested panels and current-item semantics. |
-| Nav Stack | B | MISSING | Handle push, pop, back and view restoration. |
-| Sidebar | G S | MISSING | Extract a reusable collapsible navigation shell with sections and active states. |
-| Breadcrumb | S | MISSING | Expose a path, current item and overflow. |
-| Pagination | G B S | MISSING | Provide range, disabled boundaries and keyboard navigation. |
-| Stepper | G | MISSING | Track steps, completion, error and optional navigation. |
+| Navigation Menu | S R | HAVE | [Links, panels, current item and dismissal](navigation-menu.md) · [Checks](workspace-checks.md) |
+| Nav Stack | B | HAVE | [Push, pop, replace and restored scroll and focus](nav-stack.md) · [Checks](workspace-checks.md) |
+| Sidebar | G S | HAVE | [Sections, badges, icon mode, either side and a sheet for narrow windows](sidebar.md) · [Checks](workspace-checks.md) |
+| Breadcrumb | S | HAVE | [Path links, current item and an overflow button](breadcrumb.md) · [Checks](example-checks.md) |
+| Pagination | G B S | HAVE | [Fixed-size page range with disabled boundaries and keys](pagination.md) · [Checks](example-checks.md) |
+| Stepper | G | HAVE | [Progress, completion, error and optional navigation on both axes](stepper.md) · [Checks](example-checks.md) |
 
 ### 6. Composite workflows and desktop layout
 
@@ -283,9 +283,9 @@ Combine tested layers and collections for select, combobox, command palette and 
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Select | G B S R | PARTIAL | Inline select and picker support full names. Add anchored placement, grouped disabled options and typeahead. |
-| Native Select | S | MISSING | Offer a platform-backed or explicitly documented equivalent select. |
-| Combobox | G B S | PARTIAL | Searchable selection works. Add editable semantics, popup linkage, multi-select and asynchronous results. The [accessible filter label](api.md#localization) is configurable. Expose custom rows with secondary status. Verify stable selection IDs and focus return in the [application picker](PROGRESS.md#linx-handoff). |
+| Select | G B S R | HAVE | [Anchored list with groups, disabled options and typing](components/select.md). [Tests](../examples/gallery/select_menu_tests.blood) cover keys, scrolling, dismissal and focus return. Options are buttons, because Blood has no list box role. [Windows, speech and costs](picker-checks.md) are recorded. |
+| Native Select | S | HAVE | [Compact equivalent](components/select.md#compact-version) drawn by Plasma, because Blood 0.0.25 has no platform select. The value changes from the closed control as platform selects do. [Tests](../examples/gallery/select_menu_tests.blood) cover each key. [Windows, speech and costs](picker-checks.md) are recorded. |
+| Combobox | G B S | HAVE | [Search with several choices, new items and late results](components/combobox.md). [Tests](../examples/gallery/combobox_tests.blood) cover stable IDs, outdated answers, failure, status notes and focus return. The highlighted result is announced, because Blood cannot link it to the field. The LinX [application picker](PROGRESS.md#linx-handoff) has not adopted it. [Windows, speech and costs](picker-checks.md) are recorded. |
 | Command | G S | PARTIAL | [Command palette](api.md#command-palette) covers groups, shortcuts, extra search words, an empty state and focus return with tests for keys and pointer. Add nested pages, asynchronous results and an Orca run. |
 
 #### 6.2 Date entry and settings
@@ -293,10 +293,10 @@ Combine tested layers and collections for select, combobox, command palette and 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
 | Calendar | G B S | PARTIAL | [Day and range grid](api.md#calendar) with [focus and leap-year tests](../examples/gallery/calendar_tests.blood). Native calendar roles and more locales remain open. |
-| Date Picker | G B S | PARTIAL | [Segment entry](api.md#date-picker) and an inline calendar with [validation tests](../examples/gallery/calendar_tests.blood). Anchored popup placement and a paired range editor remain open. |
-| Time Field | G B | PARTIAL | [24-hour segments](api.md#time-field) with [rollover tests](../examples/gallery/calendar_tests.blood). Twelve-hour entry and seconds remain open. |
-| Questionnaire | G S | MISSING | Compose questions, validation, progression and review. |
-| Settings | G | PARTIAL | Individual setting rows exist. Add sections, search, dependencies and reset. |
+| Date Picker | G B S | HAVE | [Typed dates and an anchored calendar for one date or a range](date-picker.md). [Tests](../examples/gallery/date_range_tests.blood) cover limits, blocked weekdays, presets, leap days and tentative picks. [Windows, speech and costs](picker-checks.md) are recorded. |
+| Time Field | G B | HAVE | [12- and 24-hour entry with seconds and limits](time-field.md). [Tests](../examples/gallery/time_entry_tests.blood) cover rollover at noon and midnight, paste, clearing and right-to-left layout. [Windows, speech and costs](picker-checks.md) are recorded. |
+| Questionnaire | G S | HAVE | [Single, multiple and text questions with validation and review](questionnaire.md). [Tests](../examples/gallery/questionnaire_tests.blood) cover editing, composition and focus. [Windows, speech and costs](settings-checks.md) are recorded. |
+| Settings | G | HAVE | [Sections, search, dependent rows, reset and undo](settings-page.md). [Tests](../examples/gallery/settings_tests.blood) cover each, plus right-to-left layout. [Windows, speech and costs](settings-checks.md) are recorded. |
 
 #### 6.3 Tables and trees
 
@@ -304,16 +304,16 @@ Combine tested layers and collections for select, combobox, command palette and 
 |---|---|---|---|
 | Table | G B S | PARTIAL | [Controlled cells](api.md#table) support directional traversal and alignment. [Scene tests](../examples/gallery/table_tests.blood) exercise focus and announcements. Native table roles and virtual rows remain outside this control. |
 | Data Table | G S | PARTIAL | [Controlled sort and row selection](api.md#data-table) include a fixed header, [stable order tests](../examples/gallery/table_tests.blood) and a scrolling body. Native table roles, filtering, horizontal scrolling, column resizing and virtualization remain open. |
-| Tree | G B | MISSING | Provide hierarchy, expansion, navigation and selection. |
+| Tree | G B | HAVE | [Expansion, range selection, type to find and loading branches](tree.md) · [Checks](workspace-checks.md) |
 
 #### 6.4 Desktop workspaces
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Resizable | G B S | MISSING | Support split panes, size constraints, handles and keyboard resizing. |
+| Resizable | G B S | HAVE | [Nested panes, limits, collapse and keyboard dividers](resizable.md) · [Checks](workspace-checks.md) |
 | Dock | G B | MISSING | Compose tabbed panes, splits, drag targets and persistent layouts. |
-| Grid Layout | G B | MISSING | Place, move and size dashboard widgets. |
-| Status Bar | G | MISSING | Expose compact leading and trailing regions with accessible updates. |
+| Grid Layout | G B | HAVE | [Widgets that move and resize by pointer or keyboard](grid-layout.md), with a preview. [Tests](../examples/gallery/grid_layout_tests.blood) cover malformed layouts and lost captures. [Windows, speech and costs](settings-checks.md) are recorded. |
+| Status Bar | G | HAVE | [Leading and trailing readouts, actions and priority when narrow](status-bar.md) · [Checks](workspace-checks.md) |
 | Title Bar | G | MISSING | Provide window controls, draggable areas and native fallback. |
 | Platform integration | F | PARTIAL | One Linux host is proven. Package native menus, window lifecycle, scale changes and platform services. |
 
@@ -325,30 +325,30 @@ Use the common drawing, text and scrolling models for charts, editors and conver
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Chart | G S | PARTIAL | Activity bars exist. Add axes, line, area, pie, candlestick, interaction and accessible summaries. |
-| Plot | G B | PARTIAL | Fixed activity rendering only. Expose composable scales, marks and hit testing. |
-| Carousel | G S | MISSING | Support slide navigation, announcements and controllable autoplay. |
+| Chart | G S | HAVE | [Line, area, bar, pie, donut and candlestick charts](components/chart.md) with axes, missing values and a spoken readout. [Tests](../examples/gallery/chart_tests.blood) cover keys, the pointer and invalid data. Up to three series of 20 samples. [Windows, speech and costs](picker-checks.md) are recorded. |
+| Plot | G B | HAVE | [Scales, ticks, marks and hit testing](components/plot.md) for a Blood canvas. [Tests](../examples/gallery/plot_tests.blood) cover extreme, reversed and missing values. `Chart` is built from them. [Windows, speech and costs](picker-checks.md) are recorded. |
+| Carousel | G S | HAVE | [Slides with markers, announcements and held playback](carousel.md). [Tests](../examples/gallery/carousel_tests.blood) cover timing and reduced motion. [Windows, speech and costs](settings-checks.md) are recorded. |
 
 #### 7.2 Editors and code
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
 | Editor | G B | MISSING | Support code navigation, selection, gutter, folding and highlighting. |
-| Code Block | S | MISSING | Expose highlighted code, language, copy and scrolling. |
-| Diff | G | MISSING | Render unified and split changes with navigation. |
+| Code Block | S | HAVE | [Highlighted spans, line numbers, exact copy and virtual lines](code-block.md) · [Checks](workspace-checks.md) |
+| Diff | G | HAVE | [Unified and split views, folds and change navigation](diff.md) · [Checks](workspace-checks.md) |
 | Text View | G B | MISSING | Provide selectable rich text, Markdown and HTML rendering. |
 
 #### 7.3 Messages and media
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Attachment | G S | MISSING | Expose file previews, progress, removal and open actions. |
-| Message | G S A | MISSING | Compose roles, content, attachments and actions. |
-| Bubble | G S | MISSING | Provide aligned conversation surfaces and reactions. |
-| Marker | G S | MISSING | Mark conversation boundaries and unread state. |
-| Message Scroller | G S | MISSING | Support history loading, tail following and preserved reading position. |
+| Attachment | G S | HAVE | [Preview, progress, open, retry and remove](attachment.md) · [Checks](workspace-checks.md) |
+| Message | G S A | HAVE | [Roles, delivery states, attachments and actions](messages.md) · [Checks](workspace-checks.md) |
+| Bubble | G S | HAVE | [Aligned, grouped surfaces and reactions](messages.md) · [Checks](workspace-checks.md) |
+| Marker | G S | HAVE | [Date and unread boundaries](messages.md) · [Checks](workspace-checks.md) |
+| Message Scroller | G S | HAVE | [Tail following, unread count, history and a held reading position](messages.md#message-scroller) · [Checks](workspace-checks.md) |
 | Speech | G | MISSING | Provide speech state, permissions and cancellation. |
-| Trace | S | MISSING | Present structured events, detail and duration. |
+| Trace | S | HAVE | [Nested spans with detail and duration](results.md) · [Checks](agent-checks.md) |
 
 ### 8. Specialized compositions
 
@@ -358,38 +358,38 @@ Build domain-specific compositions only after their reusable dependencies work. 
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Chain of Thought | A | MISSING | Present application-provided step summaries and disclosure states. |
-| Chat | A | MISSING | Compose a transcript and input with streaming updates. |
-| Checkpoint | A | MISSING | Represent saved states with restore actions. |
-| Confirmation | A | PARTIAL | Generic confirmation exists. Add pending, approved, denied and resolved tool states. |
-| Context | A | MISSING | Display context usage with a readable breakdown. |
+| Chain of Thought | A | HAVE | [Supplied step summaries with their states](agent-steps.md#reasoning-and-chain-of-thought) · [Checks](agent-checks.md) |
+| Chat | A | HAVE | [`Chat`](chat.md) joins a transcript and prompt with streamed replies, stop, retry and paged history. [Tests](../examples/gallery/chat_tests.blood) cover late text, focus and right-to-left layout. [Windows, speech and costs](agent-checks.md) are recorded. |
+| Checkpoint | A | HAVE | [Saved versions with a confirmed restore](prompt.md#checkpoint) · [Checks](agent-checks.md) |
+| Confirmation | A | HAVE | [Approve or deny a tool once, with pending, approved, denied and finished states](agent-steps.md#tool-and-confirmation) · [Checks](agent-checks.md) |
+| Context | A | HAVE | [Usage, breakdown and limit warnings](prompt.md#suggestions-context-and-models) · [Checks](agent-checks.md) |
 
 #### 8.2 Context and prompts
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| File Tree | A | MISSING | Present path hierarchy, expansion and selection. |
-| Inline Citation | A | MISSING | Associate inline references with source previews. |
-| Model Selector | A | MISSING | Group selectable providers and models with search. |
-| Plan | A | MISSING | Present ordered tasks and changing status. |
-| Prompt Input | A | MISSING | Compose multiline input, attachments, submit and stop. |
+| File Tree | A | HAVE | [Paths, folders, numeric order and status text](tree.md#file-tree) · [Checks](workspace-checks.md) |
+| Inline Citation | A | HAVE | [A numbered reference with a source preview](prompt.md#sources-and-citations) · [Checks](agent-checks.md) |
+| Model Selector | A | HAVE | [Provider groups, search and disabled reasons](prompt.md#suggestions-context-and-models) · [Checks](agent-checks.md) |
+| Plan | A | HAVE | [Ordered tasks, a finished count and one Tab stop](agent-steps.md#task-and-plan) · [Checks](agent-checks.md) |
+| Prompt Input | A | HAVE | [Multiline draft, attachments, submit and stop](prompt.md#prompt-input) · [Checks](agent-checks.md) |
 
 #### 8.3 Agent activity and sources
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Queue | A | MISSING | Show pending work and reorder or cancel it. |
-| Reasoning | A | MISSING | Display supplied rationale with expandable detail and duration. |
-| Sources | A | MISSING | Present grouped references and link actions. |
-| Stack Trace | A | MISSING | Navigate errors and linked frames. |
-| Subagent | A | MISSING | Show task status, progress and results. |
+| Queue | A | HAVE | [Reorder and cancel with focus kept](agent-steps.md#queue) · [Checks](agent-checks.md) |
+| Reasoning | A | HAVE | [Supplied text and steps under a duration](agent-steps.md#reasoning-and-chain-of-thought) · [Checks](agent-checks.md) |
+| Sources | A | HAVE | [Grouped references with link actions](prompt.md#sources-and-citations) · [Checks](agent-checks.md) |
+| Stack Trace | A | HAVE | [Frames in call order, with library frames folded](results.md) · [Checks](agent-checks.md) |
+| Subagent | A | HAVE | [State, progress, stop and result](results.md) · [Checks](agent-checks.md) |
 
 #### 8.4 Tasks, tools and results
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Suggestion | A | MISSING | Offer keyboard-selectable suggested actions. |
-| Task | A | MISSING | Represent progress, details, failure and retry. |
-| Terminal | A | MISSING | Provide bounded output, selection and accessible updates. |
-| Test Results | A | MISSING | Summarize suites, failures and individual tests. |
-| Tool | A | MISSING | Represent tool lifecycle and expandable input and output. |
+| Suggestion | A | HAVE | [Actions in one Tab stop](prompt.md#suggestions-context-and-models) · [Checks](agent-checks.md) |
+| Task | A | HAVE | [Progress, details, failure and retry](agent-steps.md#task-and-plan) · [Checks](agent-checks.md) |
+| Terminal | A | HAVE | [Bounded output, line selection and tail following](results.md) · [Checks](agent-checks.md) |
+| Test Results | A | HAVE | [Suites, counts, failures and a failed-only view](results.md) · [Checks](agent-checks.md) |
+| Tool | A | HAVE | [Lifecycle with folding input and output](agent-steps.md#tool-and-confirmation) · [Checks](agent-checks.md) |

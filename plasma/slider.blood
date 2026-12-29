@@ -40,7 +40,7 @@ pub struct SliderSpec {
 /// Stable keyboard and accessibility target under the slider's root ID.
 pub fn slider_id(root: ui.Id) -> ui.Id { root.child("action") }
 
-priv fn SliderSpec.safe(spec: SliderSpec) -> SliderSpec {
+fn SliderSpec.safe(spec: SliderSpec) -> SliderSpec {
     let s = spec
     if !std.f32.is_finite(s.min) || !std.f32.is_finite(s.max) || s.max <= s.min {
         if !std.f32.is_finite(s.min) { s.min = 0.0 }
@@ -52,7 +52,7 @@ priv fn SliderSpec.safe(spec: SliderSpec) -> SliderSpec {
     s
 }
 
-priv fn bounded(n: f32, s: SliderSpec) -> f32 {
+fn bounded(n: f32, s: SliderSpec) -> f32 {
     if n >= s.max { s.max } else if n > s.min { n } else { s.min }
 }
 
@@ -70,7 +70,7 @@ priv fn from_position(x: f64, s: SliderSpec) -> f32 {
     if x-below < above-x { below.to_f32() } else { above.to_f32() }
 }
 
-priv fn advance(value: f32, count: i64, s: SliderSpec) -> f32 {
+fn advance(value: f32, count: i64, s: SliderSpec) -> f32 {
     let lo = s.min.to_f64()
     let step = if s.step > 0.0 { s.step.to_f64() } else { (s.max.to_f64()-lo)/100.0 }
     if step <= 0.0 { return s.min }
@@ -82,7 +82,7 @@ priv fn advance(value: f32, count: i64, s: SliderSpec) -> f32 {
     bounded((lo+(base+count.to_f64())*step).to_f32(),s)
 }
 
-priv fn pointer_value(ev: ui.DragEvent, s: SliderSpec, reverse: bool) -> f32 {
+fn pointer_value(ev: ui.DragEvent, s: SliderSpec, reverse: bool) -> f32 {
     let pos = if s.vertical { ev.y-ev.rect.y } else { ev.x-ev.rect.x }
     let span = if s.vertical { ev.rect.h } else { ev.rect.w }
     // Capture uses the presented rectangle, which may be constrained by layout.
@@ -93,7 +93,7 @@ priv fn pointer_value(ev: ui.DragEvent, s: SliderSpec, reverse: bool) -> f32 {
     from_position(s.min.to_f64()+(s.max.to_f64()-s.min.to_f64())*ratio.to_f64(),s)
 }
 
-priv fn adjust<Msg>(move ev: ui.InputEvent, s: SliderSpec, value: f32, rtl: bool, change: |f32| -> Msg) -> ui.Reply<Msg> {
+fn adjust<Msg>(move ev: ui.InputEvent, s: SliderSpec, value: f32, rtl: bool, change: |f32| -> Msg) -> ui.Reply<Msg> {
     let next = match ev.kind {
         .Wheel { dx, dy, .. } => {
             let delta = if dy != 0.0 || s.vertical { -dy } else if rtl { -dx } else { dx }
@@ -119,11 +119,33 @@ priv fn adjust<Msg>(move ev: ui.InputEvent, s: SliderSpec, value: f32, rtl: bool
     if next == value { .Take } else { .Send(change(next)) }
 }
 
-priv fn stroke(mut c: ui.canvas.Ctx, vertical: bool, a: f32, b: f32, cross: f32, width: f32, color: u32) {
+fn stroke(mut c: ui.canvas.Ctx, vertical: bool, a: f32, b: f32, cross: f32, width: f32, color: u32) {
     if a == b { return }
     let p = if vertical { ui.canvas.Pt.new(cross,a) } else { ui.canvas.Pt.new(a,cross) }
     let q = if vertical { ui.canvas.Pt.new(cross,b) } else { ui.canvas.Pt.new(b,cross) }
     c.line(p,q,ui.canvas.StrokeStyle { ink: ink(color), width, caps: ui.CAP_ROUND })
+}
+
+fn slider_action<Msg>(mut v: ui.View<Msg>, s: SliderSpec, p: Palette) -> ui.StyleId {
+    v.style(ui.Style {
+        font: ui.Font.sized(0.0,0u8), radius: p.tokens.corners.panel, pad: ui.Insets.zero(),
+        color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()),
+        border_w: p.tokens.interaction.stroke, border: .Some(ui.Color.clear()), pressed_border: .Some(ink(p.focus)),
+        hover_bg: .Some(if s.disabled { ui.Color.clear() } else { ink(p.control) })
+    })
+}
+
+fn slider_grip(mut c: ui.canvas.Ctx, s: SliderSpec, p: Palette, center: f32, at: f32) {
+    let thumb = if s.disabled { p.disabled_ink() } else { s.style.thumb ?? p.text }
+    let detail = if s.disabled { p.surface } else { s.style.detail ?? p.surface }
+    if s.style.round {
+        // A short centerline keeps both round caps visible at the stops.
+        stroke(mut c,!s.vertical,center-0.01,center+0.01,at,14.0,detail)
+        stroke(mut c,!s.vertical,center-0.01,center+0.01,at,12.0,thumb)
+    } else {
+        stroke(mut c,!s.vertical,center-4.0,center+4.0,at,10.0,thumb)
+        stroke(mut c,!s.vertical,center-4.0,center+4.0,at,2.0,detail)
+    }
 }
 
 /// The application supplies both the value and its formatted description.
@@ -141,12 +163,7 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, format
     let cross = p.metrics().control
     let w = if s.vertical { cross } else { s.length }
     let h = if s.vertical { s.length } else { cross }
-    let action = v.style(ui.Style {
-        font: ui.Font.sized(0.0,0u8), radius: p.tokens.corners.panel, pad: ui.Insets.zero(),
-        color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()),
-        border_w: p.tokens.interaction.stroke, border: .Some(ui.Color.clear()), pressed_border: .Some(ink(p.focus)),
-        hover_bg: .Some(if s.disabled { ui.Color.clear() } else { ink(p.control) })
-    })
+    let action = slider_action(mut v,s,p)
     v.stack(key,ui.Box { w: .Fixed(w),h: .Fixed(h) }) { mut v =>
         v.button_box("action",label,.Fill,.Fill,action,change(advance(current,1,s)))
         v.describe(if s.disabled { ui.DISABLED } else { 0u8 },formatted)
@@ -166,18 +183,9 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, format
             let center = cross*0.5
             let rail = if s.disabled { p.outline } else { s.style.rail ?? p.track }
             let fill = if s.disabled { p.track } else { s.style.fill ?? p.accent }
-            let thumb = if s.disabled { p.disabled_ink() } else { s.style.thumb ?? p.text }
-            let detail = if s.disabled { p.surface } else { s.style.detail ?? p.surface }
             stroke(mut c,s.vertical,start,end,center,4.0,rail)
             stroke(mut c,s.vertical,start,at,center,4.0,fill)
-            if s.style.round {
-                // A short centerline keeps both round caps visible at the stops.
-                stroke(mut c,!s.vertical,center-0.01,center+0.01,at,14.0,detail)
-                stroke(mut c,!s.vertical,center-0.01,center+0.01,at,12.0,thumb)
-            } else {
-                stroke(mut c,!s.vertical,center-4.0,center+4.0,at,10.0,thumb)
-                stroke(mut c,!s.vertical,center-4.0,center+4.0,at,2.0,detail)
-            }
+            slider_grip(mut c,s,p,center,at)
         }
         v.decorative()
     }

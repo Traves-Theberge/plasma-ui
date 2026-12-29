@@ -1,0 +1,56 @@
+namespace gallery
+
+@derive(Copy)
+pub enum CodeDemoEvent { Block(plasma.CodeEvent), Changes(plasma.DiffEvent) }
+
+priv fn sample_block() -> plasma.CodeBlock {
+    let text = "// Peak meter\nfn peak(level: u64) -> u64 {\n\tlet ceiling = 96\n\tif level > ceiling { return ceiling } // keep the meter inside its range\n\tlevel\n}"
+    let tokens = plasma.code_tokens(text,["fn","let","if","return"])
+    plasma.CodeBlock.new(text,tokens.view_of(),[3])
+}
+
+priv fn sample_changes() -> plasma.Diff {
+    plasma.Diff.new("gain = 4\ninput\nmonitor\nvoice\ngame\nmusic\nstream\noutput\npeak = 90",
+        "gain = 6\ninput\nmonitor\nvoice\ngame\nmusic\nstream\noutput\npeak = 96")
+}
+
+pub struct CodeDemo {
+    block: plasma.CodeBlock = sample_block()
+    changes: plasma.Diff = sample_changes()
+}
+
+fn CodeDemo.handle(mut s: CodeDemo, event: CodeDemoEvent) {
+    match event { .Block(e) => s.block.handle(e), .Changes(e) => s.changes.handle(e) }
+}
+
+fn CodeDemo.view<Msg>(s: CodeDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: |CodeDemoEvent| -> Msg) {
+    let demo = v.open_col("code",ui.Box { w: .Fixed(width),gap: p.metrics().gap })
+    let height = p.metrics().control*3.5
+    s.block.render(mut v,"block","Blood",width,height,p,|e| send(.Block(e)))
+    s.changes.render(mut v,"changes",width,height,p,|e| send(.Changes(e)))
+    v.end(move demo)
+}
+
+// parent is the scope supplied to view. Settle both even when the first moves.
+fn CodeDemo.settle<Msg>(mut s: CodeDemo, mut w: ui.Scene<Msg>, parent: ui.Id, width: f32, p: plasma.Palette) -> bool {
+    let root = parent.child("code")
+    let moved = s.block.area.settle(mut w,root.child("block").child("scroll").child("body"))
+    s.changes.settle(mut w,root.child("changes"),width,p) || moved
+}
+
+/// What to say after a press: the copy result, or the change now shown.
+fn CodeDemo.feedback(s: CodeDemo) -> str {
+    match s.block.copy.result() {
+        .Copied => "Code copied"
+        .Refused => "Could not copy the code"
+        _ => if s.changes.current > 0 { s.changes.status.clone() } else { "" }
+    }
+}
+
+fn CodeDemo.clipboard(mut s: CodeDemo, now: u64, write: |str| -> bool) -> bool {
+    if !s.block.copy.take() { return false }
+    let taken = write(s.block.source)
+    s.block.copy.finish(taken,now)
+    true
+}

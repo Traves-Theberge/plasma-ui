@@ -1,0 +1,92 @@
+namespace plasma
+
+@derive(Eq)
+pub struct QueueItem {
+    key: u64
+    title: str
+    disabled: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum QueueEvent { Up(u64), Down(u64), Cancel(u64) }
+
+/// Supply unique, stable keys. An application can retain the same queue across redraws.
+@derive(Eq)
+pub struct Queue {
+    items: Vec<QueueItem> = []
+    empty: str = "Queue empty"
+}
+
+priv fn Queue.allowed(q: Queue, i: u64, up: bool) -> bool {
+    if q.items[i].disabled { return false }
+    if up { i > 0 && !q.items[i-1].disabled }
+    else { i+1 < q.items.len() && !q.items[i+1].disabled }
+}
+
+/// Focus the stable cancel button after moving. Prefer the successor, then
+/// the predecessor after removal, or the application's fallback when empty.
+pub fn Queue.handle<Msg>(mut q: Queue, event: QueueEvent, root: ui.Id, fallback: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    let key = match event { .Up(k) => k, .Down(k) => k, .Cancel(k) => k }
+    let n = q.items.len()
+    let at = for i in 0..n { if q.items[i].key == key { break i } } else { n }
+    if at == n || q.items[at].disabled { return }
+    let target = root.index(key)
+    if event is .Cancel {
+        for i in at+1..n { std.slice.swap(mut q.items.slice_mut(0,n),i-1,i) }
+        q.items.truncate(n-1)
+        target = ui.Id.none()
+        for i in at..n-1 {
+            if !q.items[i].disabled { target = root.index(q.items[i].key); break }
+        }
+        if target.is_none() {
+            for i in 0..at {
+                if !q.items[at-1-i].disabled { target = root.index(q.items[at-1-i].key); break }
+            }
+        }
+    } else {
+        let up = event is .Up
+        if !q.allowed(at,up) { return }
+        std.slice.swap(mut q.items.slice_mut(0,n),at,if up { at-1 } else { at+1 })
+    }
+    if !target.is_none() { cmds.focus(target.child("cancel").child("control")) }
+    else if !fallback.is_none() { cmds.focus(fallback) }
+}
+
+priv fn queue_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, glyph: Glyph, item: QueueItem,
+    enabled: bool, p: Palette, event: QueueEvent, send: |QueueEvent| -> Msg) {
+    let h = p.metrics().control
+    let root = v.open_stack(key,ui.Box { w: .Fixed(h),h: .Fixed(h) })
+    defer v.end(move root)
+    let style = v.style(ui.Style { bg: .Some(ink(p.control)),radius: p.tokens.corners.control,
+        hover_bg: .Some(ink(if enabled { p.hover } else { p.control })),
+        pressed_border: .Some(ink(p.focus)),border: .Some(ink(p.border)),border_w: p.tokens.interaction.stroke,
+        font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),pad: ui.Insets.zero() })
+    v.button_box("control",label,.Fill,.Fill,style,send(event))
+    name_suffix(mut v," ")
+    name_suffix(mut v,item.title)
+    if enabled {
+        v.on_key(.Up,ui.Mods { opt: true },send(.Up(item.key)))
+        v.on_key(.Down,ui.Mods { opt: true },send(.Down(item.key)))
+    } else { v.describe(ui.DISABLED,"") }
+    let face = v.open_row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,justify: .Center })
+    v.decorative()
+    Icon { glyph,color: .Some(if enabled { p.text } else { p.disabled_ink() }) }.decorative(mut v,"glyph",p)
+    v.end(move face)
+}
+
+pub fn Queue.render<Msg>(q: Queue, mut v: ui.View<Msg>, key: str, p: Palette, send: |QueueEvent| -> Msg) {
+    let root = v.open_col(key,ui.Box { w: .Fill,gap: 6.0 })
+    defer v.end(move root)
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text)
+    if q.items.len() == 0 { v.text_box("empty",q.empty,.Fill,.Hug,text) }
+    for i in 0..q.items.len() {
+        let item = q.items[i]
+        let row = v.open_row_ix(item.key,ui.Box { w: .Fill,gap: 6.0,align: .Center })
+        v.text_box("name",item.title,.Fill,.Hug,text)
+        v.describe(if item.disabled { ui.DISABLED } else { 0u8 },"Pending")
+        queue_button(mut v,"up","Move up",.Up,item,q.allowed(i,true),p,.Up(item.key),send)
+        queue_button(mut v,"down","Move down",.Down,item,q.allowed(i,false),p,.Down(item.key),send)
+        queue_button(mut v,"cancel","Cancel",.Close,item,!item.disabled,p,.Cancel(item.key),send)
+        v.end(move row)
+    }
+}

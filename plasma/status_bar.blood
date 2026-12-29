@@ -1,0 +1,83 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum StatusSide { Leading, Trailing }
+
+/// One readout or action. Include the subject in its text, such as "Latency 6 ms".
+pub struct StatusItem {
+    key: str
+    text: str
+    side: StatusSide = .Leading
+    /// Adds a colored dot. The text must carry the same meaning.
+    tone: Option<Tone> = .None
+    action: bool = false
+    disabled: bool = false
+    /// Hide this readout first when space runs out. Actions always stay.
+    optional: bool = false
+}
+
+/// The native target of an action inside a rendered bar.
+pub fn status_item_id(bar: ui.Id, key: str) -> ui.Id {
+    if bar.is_none() || key.len == 0 { ui.Id.none() } else { button_id(bar.child("items").child(key)) }
+}
+
+priv const STATUS_DOT: f32 = 6.0
+
+priv fn status_width<Msg>(mut v: ui.View<Msg>, item: StatusItem, p: Palette) -> f32 {
+    let text = std.f32.ceil(v.measure_text(item.text,ui.Font.sized(p.tokens.type_scale.body,ui.FACE_MEDIUM)))
+    let dot = if item.tone is .Some(_) { STATUS_DOT+p.tokens.space.icon } else { 0.0f32 }
+    text+dot+if item.action { 2.0*p.metrics().action_pad } else { 0.0f32 }
+}
+
+/// A single row along the bottom of a window. `width` is the space the bar gets.
+/// The last optional readouts leave first, so list them by importance.
+/// It never speaks on its own. Use Announcements for a change worth hearing.
+pub fn status_bar<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [StatusItem], width: f32,
+    p: Palette, act: |u64| -> Msg) {
+    if key.len == 0 || label.trim_view().len() == 0 { return }
+    let m = p.metrics()
+    let gap = p.tokens.space.block
+    let room = width-2.0*m.gap
+    let used = 0.0f32
+    for item in items { if item.action || !item.optional { used += status_width(mut v,item,p)+gap } }
+    let kept = 0u64
+    for item in items {
+        if item.action || !item.optional { continue }
+        used += status_width(mut v,item,p)+gap
+        if used-gap > room { break }
+        kept += 1
+    }
+    let fill = v.style(ui.Style { bg: .Some(ink(p.surface)) })
+    let bar = v.open_col(key,ui.Box { w: .Fill, style: fill })
+    defer v.end(move bar)
+    v.describe(0u8,label)
+    separator(mut v,"edge",SeparatorSpec {},p)
+    v.row("items",ui.Box { w: .Fill, h: .Fixed(m.control), align: .Center, gap, pad: ui.Insets.xy(m.gap,0.0) }) { mut v =>
+        for side in [StatusSide.Leading,.Trailing] {
+            let seen = 0u64
+            for i in 0..items.len {
+                let item = items[i]
+                let spare = item.optional && !item.action
+                if spare { seen += 1 }
+                if item.side != side || (spare && seen > kept) { continue }
+                if item.action {
+                    Button { kind: .Quiet, size: .Small, disabled: item.disabled }.render(mut v,item.key,item.text,p,act(i))
+                } else { status_text(mut v,item,p) }
+            }
+            if side is .Leading { v.spacer("between",.Fill,.Fixed(1.0)) }
+        }
+    }
+}
+
+priv fn status_text<Msg>(mut v: ui.View<Msg>, item: StatusItem, p: Palette) {
+    let color = if item.disabled { p.disabled_ink() } else { p.muted }
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,color)
+    v.row(item.key,ui.Box { w: .Hug, align: .Center, gap: p.tokens.space.icon }) { mut v =>
+        if item.tone is .Some(tone) {
+            let dot = v.style(ui.Style { bg: .Some(ink(if item.disabled { color } else { p.tone(tone) })), corners: .Circle })
+            v.rect("dot",ui.Box { w: .Fixed(STATUS_DOT), h: .Fixed(STATUS_DOT), style: dot })
+            v.decorative()
+        }
+        v.text("text",item.text,text)
+    }
+}

@@ -1,0 +1,308 @@
+namespace plasma
+
+/// Application-owned picker messages. Edit indexes Hex, Red, Green, Blue and Alpha in order.
+pub enum ColorEvent {
+    Plane { saturation: f32, value: f32 }
+    Nudge { horizontal: f32, vertical: f32 }
+    Cycle(bool)
+    Hue(f32)
+    Alpha(f32)
+    Edit(u64,ui.FieldChange)
+    Swatch(u64)
+}
+
+/// Controlled value, remembered HSV coordinates, editor drafts and cached descriptions.
+pub struct ColorPicker {
+    priv color: Rgba
+    priv coords: Hsv
+    priv background: u32
+    priv samples: [u32;8]
+    priv fields: [ui.TextField;5]
+    priv invalid: [bool;5] = [false,false,false,false,false]
+    priv selected: u64 = 8
+    priv selection: str = ""
+    priv plane: str = ""
+    priv hue: str = ""
+    priv alpha: str = ""
+    priv preview: str = ""
+    /// Hide only the slider. Hex and channel input still support alpha.
+    show_alpha: bool = true
+    /// Disable every target and reject incoming proposals.
+    disabled: bool = false
+}
+
+/// Start with eight distinct RGB samples and an opaque RGB background for contrast.
+pub fn ColorPicker.new(color: Rgba, background: u32, samples: [u32;8]) -> ColorPicker {
+    let picker = ColorPicker { color,coords: color.hsv(),background,samples,
+        fields: [ui.TextField {},ui.TextField {},ui.TextField {},ui.TextField {},ui.TextField {}] }
+    picker.refresh(5)
+    move picker
+}
+
+/// Last accepted color, including when a draft is invalid.
+pub fn ColorPicker.value(s: ColorPicker) -> Rgba { s.color }
+
+/// Unquantized coordinates, including hue on the gray axis.
+pub fn ColorPicker.hsv(s: ColorPicker) -> Hsv { s.coords }
+
+/// True when an edit cannot be applied.
+pub fn ColorPicker.invalid_draft(s: ColorPicker) -> bool {
+    for flag in s.invalid { if flag { return true } }
+    false
+}
+
+/// Replace the value and clear drafts, preserving hue for neutral colors.
+pub fn ColorPicker.set(mut s: ColorPicker, color: Rgba) {
+    s.color = color
+    s.coords = color.hsv(s.coords.h)
+    s.refresh(5)
+}
+
+/// Change the contrast reference without disturbing edits.
+pub fn ColorPicker.against(mut s: ColorPicker, background: u32) {
+    if s.background != background { s.background = background; s.readout() }
+}
+
+priv fn ColorPicker.readout(mut s: ColorPicker) {
+    let ratio = (s.color.contrast(s.background)*100.0+0.5).to_i64()
+    let number = NumberSpec { maximum: 2100,places: 2 }
+    s.preview = "${s.color.hex()}   Contrast ${number.format(ratio)}:1"
+}
+
+priv fn ColorPicker.refresh(mut s: ColorPicker, keep: u64) {
+    s.invalid = [false,false,false,false,false]
+    let c = s.color
+    let bytes = [c.r,c.g,c.b,c.a]
+    for i in 0..5u64 {
+        if i == keep { continue }
+        let text = if i == 0 { c.hex() } else { "${bytes[i-1].to_u64()}" }
+        if s.fields[i].value != text { s.fields[i].set(text) }
+    }
+    s.selected = 8
+    s.selection = "Custom ${c.hex()}"
+    for i in 0..8u64 {
+        if s.samples[i] == c.packed() {
+            s.selected = i
+            s.selection = "${i+1} of 8, ${c.hex()}, selected"
+            break
+        }
+    }
+    s.plane = "${(s.coords.s*100.0+0.5).to_u64()}% saturation, ${(s.coords.v*100.0+0.5).to_u64()}% value"
+    s.hue = "${(s.coords.h+0.5).to_u64()} degrees"
+    s.alpha = "${c.a.to_u64()} of 255"
+    s.readout()
+}
+
+priv fn ColorPicker.draft(s: ColorPicker, i: u64) -> Option<Rgba> {
+    if i == 0 { return Rgba.parse(s.fields[0].value) }
+    let channel = NumberSpec { maximum: 255 }
+    let .Valid(n) = channel.parse(s.fields[i].value) else { return .None }
+    let c = s.color
+    match i {
+        1 => c.r = n.to_u8()
+        2 => c.g = n.to_u8()
+        3 => c.b = n.to_u8()
+        _ => c.a = n.to_u8()
+    }
+    .Some(c)
+}
+
+/// Accept a proposal. Invalid text remains editable and never replaces the color.
+pub fn ColorPicker.handle(mut s: ColorPicker, move event: ColorEvent) {
+    if s.disabled { return }
+    match move event {
+        .Edit(i,change) => {
+            if i >= 5 || !(s.fields[i].apply_change(change) is .Changed) { return }
+            let .Some(next) = s.draft(i) else { s.invalid[i] = true; return }
+            if next.packed() != s.color.packed() { s.coords = next.hsv(s.coords.h) }
+            s.color = next
+            s.refresh(i)
+            return
+        }
+        .Cycle(forward) => {
+            let next = if s.selected >= 7 { 0u64 } else { s.selected+1 }
+            let prev = if s.selected == 0 { 7u64 } else { s.selected-1 }
+            let sample = s.samples[if forward { next } else { prev }]
+            s.set(Rgba.rgb(sample,s.color.a))
+            return
+        }
+        .Nudge { horizontal,vertical } => {
+            s.coords.s = ui.clamp01(s.coords.s+horizontal)
+            s.coords.v = ui.clamp01(s.coords.v+vertical)
+        }
+        .Swatch(i) => {
+            if i < 8 { s.set(Rgba.rgb(s.samples[i],s.color.a)) }
+            return
+        }
+        .Plane { saturation,value } => {
+            s.coords.s = ui.clamp01(saturation)
+            s.coords.v = ui.clamp01(value)
+        }
+        .Hue(h) => s.coords.h = picker_degree(h)
+        .Alpha(n) => {
+            if !s.show_alpha { return }
+            s.color.a = picker_byte(n/255.0)
+        }
+    }
+    s.color = s.coords.rgba(s.color.a)
+    s.refresh(5)
+}
+
+// Five fields need this much room.
+const PICKER_MIN: f32 = 280.0
+const PICKER_HEIGHT: f32 = 112.0
+
+priv fn picker_tile(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32,
+    a: ui.Color, b: ui.Color, d: ui.Color, e: ui.Color) {
+    let tl = ui.canvas.Pt.new(x,y)
+    let br = ui.canvas.Pt.new(x+w,y+h)
+    c.tri(tl,ui.canvas.Pt.new(x+w,y),br,a,b,e,0u32)
+    c.tri(tl,br,ui.canvas.Pt.new(x,y+h),a,e,d,0u32)
+}
+
+priv fn picker_block(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, h: f32, color: ui.Color) {
+    picker_tile(mut c,x,y,w,h,color,color,color,color)
+}
+
+priv fn picker_sample(h: f32, x: f32, y: f32, rtl: bool) -> ui.Color {
+    let hsv = Hsv { h,s: if rtl { 1.0-x } else { x },v: 1.0-y }
+    ink(hsv.rgba().packed())
+}
+
+priv fn picker_surface(mut c: ui.canvas.Ctx, hsv: Hsv, width: f32, rtl: bool) {
+    let w = width-16.0
+    let h = PICKER_HEIGHT-16.0
+    // Eight by eight tiles use Blood's full 128-triangle canvas budget.
+    // Reuse shared corners so only 81 color conversions run per paint.
+    let top = [ui.Color.clear();9]
+    for col in 0..9u64 { top[col] = picker_sample(hsv.h,col.to_f32()/8.0,0.0,rtl) }
+    for row in 0..8u64 {
+        let y = row.to_f32()/8.0
+        let left = picker_sample(hsv.h,0.0,y+0.125,rtl)
+        for col in 0..8u64 {
+            let x = col.to_f32()/8.0
+            let right = picker_sample(hsv.h,x+0.125,y+0.125,rtl)
+            picker_tile(mut c,8.0+x*w,8.0+y*h,w/8.0,h/8.0,top[col],top[col+1],left,right)
+            top[col] = left
+            left = right
+        }
+        top[8] = left
+    }
+    let center = ui.canvas.Pt.new(8.0+w*(if rtl { 1.0-hsv.s } else { hsv.s }),8.0+h*(1.0-hsv.v))
+    c.arc(center,5.0,0.0,6.283185,ui.canvas.StrokeStyle { width: 4.0,ink: ink(0) })
+    c.arc(center,5.0,0.0,6.283185,ui.canvas.StrokeStyle { width: 2.0,ink: ink(0xffffff) })
+}
+
+priv fn picker_target<Msg>(mut v: ui.View<Msg>, name: str, value: str, disabled: bool, p: Palette, move msg: Msg) {
+    let style = v.style(ui.Style { font: ui.Font.sized(0.0,0u8),pad: ui.Insets.zero(),
+        bg: .Some(ink(p.control)),color: .Some(ui.Color.clear()),border_w: p.tokens.interaction.stroke,
+        border: .Some(ink(p.outline)),pressed_border: .Some(ink(p.focus)),radius: p.tokens.corners.control })
+    v.button_box("action",name,.Fill,.Fill,style,move msg)
+    v.describe(if disabled { ui.DISABLED } else { 0u8 },value)
+}
+
+priv fn ColorPicker.surface<Msg>(s: ColorPicker, mut v: ui.View<Msg>, p: Palette, width: f32, send: |move ColorEvent| -> Msg) {
+    let rtl = v.rtl()
+    let hsv = s.coords
+    let step = if rtl { -0.01f32 } else { 0.01f32 }
+    let area = v.open_stack("plane",ui.Box { w: .Fixed(width),h: .Fixed(PICKER_HEIGHT) })
+    defer v.end(move area)
+    picker_target(mut v,"Saturation and value",s.plane,s.disabled,p,send(.Nudge { horizontal: 0.0,vertical: 0.01 }))
+    if !s.disabled {
+        v.on_key(.Left,ui.Mods {},send(.Nudge { horizontal: -step,vertical: 0.0 }))
+        v.on_key(.Right,ui.Mods {},send(.Nudge { horizontal: step,vertical: 0.0 }))
+        v.on_key(.Up,ui.Mods {},send(.Nudge { horizontal: 0.0,vertical: 0.01 }))
+        v.on_key(.Down,ui.Mods {},send(.Nudge { horizontal: 0.0,vertical: -0.01 }))
+        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+            if ev.kind is .Cancel { return .None }
+            let x = ui.clamp01((ev.x-ev.rect.x-8.0)/std.num.max<f32>(1.0,ev.rect.w-16.0))
+            let y = ui.clamp01((ev.y-ev.rect.y-8.0)/std.num.max<f32>(1.0,ev.rect.h-16.0))
+            .Some(send(.Plane { saturation: if rtl { 1.0-x } else { x },value: 1.0-y }))
+        })
+    }
+    v.canvas("gradient",ui.Size { w: width,h: PICKER_HEIGHT }) { mut c,_ => picker_surface(mut c,hsv,width,rtl) }
+    v.decorative()
+}
+
+priv fn ColorPicker.swatches<Msg>(s: ColorPicker, mut v: ui.View<Msg>, p: Palette, width: f32, send: |move ColorEvent| -> Msg) {
+    let rtl = v.rtl()
+    let h = p.metrics().control+8.0
+    let row = v.open_stack("swatches",ui.Box { w: .Fixed(width),h: .Fixed(h) })
+    defer v.end(move row)
+    picker_target(mut v,"Color swatches",s.selection,s.disabled,p,send(.Cycle(true)))
+    if !s.disabled {
+        v.on_key(.Left,ui.Mods {},send(.Cycle(rtl)))
+        v.on_key(.Right,ui.Mods {},send(.Cycle(!rtl)))
+        v.on_key(.Home,ui.Mods {},send(.Swatch(0)))
+        v.on_key(.End,ui.Mods {},send(.Swatch(7)))
+        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+            if ev.kind is .Cancel || ev.rect.w <= 0.0 { return .None }
+            let i = std.num.min<u64>(7,(ui.clamp01((ev.x-ev.rect.x)/ev.rect.w)*8.0).to_u64())
+            .Some(send(.Swatch(if rtl { 7-i } else { i })))
+        })
+    }
+    v.canvas("colors",ui.Size { w: width,h }) { mut c,_ =>
+        let pitch = width/8.0
+        for i in 0..8u64 {
+            let x = (if rtl { 7-i } else { i }).to_f32()*pitch
+            picker_block(mut c,x+4.0,4.0,pitch-8.0,h-12.0,ink(s.samples[i]))
+            if i == s.selected { picker_block(mut c,x+10.0,h-6.0,pitch-20.0,3.0,ink(p.text)) }
+        }
+    }
+    v.decorative()
+}
+
+priv fn ColorPicker.summary<Msg>(s: ColorPicker, mut v: ui.View<Msg>, p: Palette, text: ui.StyleId) {
+    let row = v.open_row("preview",ui.Box { align: .Center,gap: p.metrics().gap })
+    defer v.end(move row)
+    let color = s.color
+    v.canvas("checker",ui.Size { w: 72.0,h: 24.0 }) { mut c,_ =>
+        for i in 0..48u64 {
+            let base = if (i+i/12)%2 == 0 { p.surface } else { p.muted }
+            let fill = ui.Color.over_srgb(ink(base),ink(color.packed()),color.a.to_u64().to_f32()/255.0)
+            picker_block(mut c,(i%12).to_f32()*6.0,(i/12).to_f32()*6.0,6.0,6.0,fill)
+        }
+    }
+    v.decorative()
+    v.text_box("contrast",s.preview,.Fill,.Hug,text)
+}
+
+/// Inline picker. Supply a pure message constructor. The application decides
+/// whether to forward each proposal to handle or replace the value with set.
+/// Width is at least 280 points.
+@inline
+pub fn ColorPicker.render<Msg>(s: ColorPicker, mut v: ui.View<Msg>, key: str, p: Palette, send: |move ColorEvent| -> Msg,
+    width: f32 = 352.0) {
+    let span = if width > PICKER_MIN { std.num.min<f32>(640.0,width) } else { PICKER_MIN }
+    let m = p.metrics()
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,if s.disabled { p.disabled_ink() } else { p.text })
+    let root = v.open_col(key,ui.Box { w: .Fixed(span),gap: m.gap })
+    defer v.end(move root)
+    s.surface(mut v,p,span,send)
+    let hue = v.open_row("hue",ui.Box { align: .Center })
+    v.text_box("label","Hue",.Fixed(48.0),.Hug,text)
+    slider(mut v,"slider","Hue",s.coords.h,s.hue,SliderSpec { max: 360.0,step: 1.0,length: span-144.0,disabled: s.disabled },
+        p,{ n => send(.Hue(n)) })
+    v.text_box("value",s.hue,.Fill,.Hug,text)
+    v.end(move hue)
+    if s.show_alpha {
+        let alpha = v.open_row("alpha",ui.Box { align: .Center })
+        v.text_box("label","Alpha",.Fixed(48.0),.Hug,text)
+        slider(mut v,"slider","Alpha",s.color.a.to_u64().to_f32(),s.alpha,
+            SliderSpec { max: 255.0,step: 1.0,length: span-144.0,disabled: s.disabled },p,{ n => send(.Alpha(n)) })
+        v.text_box("value",s.alpha,.Fill,.Hug,text)
+        v.end(move alpha)
+    }
+    let row = v.open_row("entries",ui.Box { gap: m.stack })
+    let names = ["Hex","Red","Green","Blue","Alpha"]
+    for i in 0..5u64 {
+        let col = v.open_col(names[i],ui.Box { w: if i == 0 { .Fixed(96.0) } else { .Fill },gap: m.stack })
+        v.text_box("label",names[i],.Fill,.Hug,text)
+        input(mut v,"input",names[i],s.fields[i],InputSpec { disabled: s.disabled,invalid: s.invalid[i] },
+            p,{ move change => send(.Edit(i,move change)) })
+        v.end(move col)
+    }
+    v.end(move row)
+    s.swatches(mut v,p,span,send)
+    s.summary(mut v,p,text)
+}

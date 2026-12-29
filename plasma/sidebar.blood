@@ -1,0 +1,284 @@
+namespace plasma
+
+/// A section extends to the next heading. Use stable keys across mode changes.
+pub struct SidebarItem {
+    key: str
+    label: str
+    icon: Option<Glyph> = .None
+    badge: str = ""
+    nested: bool = false
+    current: bool = false
+    disabled: bool = false
+    section: bool = false
+    collapsible: bool = false
+    open: bool = true
+}
+
+@derive(Copy)
+pub struct Sidebar {
+    icons: bool = false
+    trailing: bool = false
+    breakpoint: f32 = 0.0
+    width: f32 = 184.0
+}
+
+pub fn Sidebar.extent(s: Sidebar, p: Palette) -> f32 {
+    if s.icons { p.metrics().control+2.0*p.tokens.space.stack } else { s.width }
+}
+
+pub fn Sidebar.overlay(s: Sidebar, offered: f32) -> bool { offered < s.breakpoint }
+
+/// Mount in the existing Sheet body when overlay is true. The application
+/// owns the portal lifetime, outside dismissal and return focus.
+pub fn Sidebar.sheet(s: Sidebar, title: str, direction: ui.Direction, p: Palette) -> Sheet {
+    Sheet { title: title.clone(),edge: if s.trailing { .End } else { .Start },direction,size: s.width+2.0*p.tokens.space.panel }
+}
+
+@derive(Copy)
+pub enum SidebarEvent {
+    Activate(u64), Enter, Exit(bool), Move(u64,ui.KeyIn), Type(u64,u32,u64),
+    Hint(u64,ui.Rect,bool), Hide(u64,bool), Escape
+}
+
+pub struct SidebarFocus {
+    cursor: ui.Id = ui.Id.none()
+    priv typed: str = ""
+    priv at: u64 = 0
+    priv hover: ui.Id = ui.Id.none()
+    priv focus: ui.Id = ui.Id.none()
+    priv anchor: ui.Rect = ui.Rect.zero()
+    priv focused_rect: ui.Rect = ui.Rect.zero()
+}
+
+pub fn sidebar_id(root: ui.Id, key: str) -> ui.Id {
+    root.child("items").child(key).child("action")
+}
+
+priv fn sidebar_live(items: [SidebarItem], i: u64) -> bool {
+    if i >= items.len || items[i].disabled { return false }
+    if items[i].section { return items[i].collapsible }
+    let j = i
+    while j > 0 {
+        j -= 1
+        if items[j].section { return !items[j].collapsible || items[j].open }
+    }
+    true
+}
+
+/// Bind Enter to Tab on the preceding leaf and Shift+Tab on the following
+/// leaf. Return an index only for activation, including section toggles.
+pub fn SidebarFocus.handle<Msg>(mut f: SidebarFocus, mut cmds: ui.Cmds<Msg>, root: ui.Id,
+    items: [SidebarItem], group: KeyGroup, event: SidebarEvent) -> Option<u64> {
+    let from = 0u64
+    let reverse = false
+    if items.len == 0 { return .None }
+    match event {
+        .Hint(i,r,hover) => {
+            if i >= items.len { return .None }
+            let id = sidebar_id(root,items[i].key)
+            if hover { f.hover = id; f.anchor = r }
+            else { f.focus = id; f.cursor = id; f.focused_rect = r }
+            return .None
+        }
+        .Hide(i,hover) => {
+            if i >= items.len { return .None }
+            let id = sidebar_id(root,items[i].key)
+            if hover && f.hover == id { f.hover = ui.Id.none() }
+            if !hover && f.focus == id { f.focus = ui.Id.none() }
+            return .None
+        }
+        .Escape => { f.hover = ui.Id.none(); f.focus = ui.Id.none(); return .None }
+        .Exit(back) => {
+            f.typed = ""
+            cmds.focus(if back { group.before } else { group.after })
+            return .None
+        }
+        .Enter => {
+            for i in 0..items.len {
+                if sidebar_live(items,i) && sidebar_id(root,items[i].key) == f.cursor { from = i; break }
+            }
+        }
+        .Activate(i) => {
+            if !sidebar_live(items,i) { return .None }
+            from = i
+        }
+        .Move(i,key) => {
+            if !sidebar_live(items,i) { return .None }
+            reverse = key is .Up | .End
+            from = match key {
+                .Home => 0u64
+                .End => items.len-1
+                .Up => (i+items.len-1)%items.len
+                .Down => (i+1)%items.len
+                _ => return .None
+            }
+        }
+        .Type(i,ch,now) => {
+            if !sidebar_live(items,i) { return .None }
+            if now < f.at || now-f.at > 700000000 || f.typed.len >= 64 { f.typed = "" }
+            let letter = ""
+            letter.push_char(std.text.Char.check(ch) ?? return .None)
+            let letter = std.text.lower(letter)
+            if f.typed != letter { f.typed.push(letter) }
+            f.at = now
+            from = if f.typed.len > letter.len { i } else { (i+1)%items.len }
+        }
+    }
+    if !(event is .Type) { f.typed = "" }
+    for n in 0..items.len {
+        let i = (from+(if reverse { items.len-n } else { n }))%items.len
+        if !sidebar_live(items,i) { continue }
+        if event is .Type && !std.text.starts_with(std.text.lower(items[i].label),f.typed) { continue }
+        f.cursor = sidebar_id(root,items[i].key)
+        cmds.focus(f.cursor)
+        if event is .Activate { return .Some(i) }
+        break
+    }
+    .None
+}
+
+/// Call at the top-level stack after the shell. Show immediately, with no timer.
+pub fn SidebarFocus.tooltip<Msg>(f: SidebarFocus, mut v: ui.View<Msg>, root: RootView, key: str,
+    shell: ui.Id, items: [SidebarItem], p: Palette) -> bool {
+    let hover = !f.hover.is_none()
+    let origin = if hover { f.hover } else { f.focus }
+    if origin.is_none() { return false }
+    for item in items {
+        if sidebar_id(shell,item.key) != origin { continue }
+        let portal = Portal { host: v.scope_id(),origin,owner: root.current() }
+        let place = Placement { edge: .End,gap: p.metrics().gap }
+        let offer = place.place(if hover { f.anchor } else { f.focused_rect },ui.Rect.new(0.0,0.0,v.width(),v.height()),
+            ui.Size { w: 160.0,h: p.metrics().control+p.tokens.space.inline_gap })
+        return Tooltip.surface(mut v,root,key,portal,offer,item.label,p)
+    }
+    false
+}
+
+pub fn sidebar_toggle<Msg>(mut v: ui.View<Msg>, key: str, label: str, open: bool, p: Palette, move msg: Msg, move enter: Msg) {
+    sidebar_button(mut v,key,label,Icon { glyph: .Menu },if open { ui.EXPANDED } else { 0u8 },false,p,move msg,move enter)
+}
+
+/// A named icon button for the footer. Its focus ID is key/action, and
+/// Shift+Tab returns to the list.
+pub fn sidebar_action<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, p: Palette, move msg: Msg, move enter: Msg) {
+    sidebar_button(mut v,key,label,icon,0u8,true,p,move msg,move enter)
+}
+
+priv fn sidebar_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, flags: u8, back: bool, p: Palette, move msg: Msg, move enter: Msg) {
+    let style = v.style(ui.Style { focus_for: v.scope_id().child(key).child("action"),font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),
+        bg: .Some(ink(p.control)),hover_bg: .Some(ink(p.hover)),radius: p.tokens.corners.control,
+        border_w: p.tokens.interaction.stroke,pressed_border: .Some(ink(p.focus)),pad: ui.Insets.zero() })
+    let h = p.metrics().control
+    v.stack(key,ui.Box { w: .Fixed(h),h: .Fixed(h) }) { mut v =>
+        v.button_box("action",label,.Fill,.Fill,style,move msg)
+        v.describe(flags,"")
+        v.on_key(.Tab,ui.Mods { shift: back },move enter)
+        v.row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,justify: .Center }) { mut v =>
+            v.decorative()
+            icon.decorative(mut v,"glyph",p)
+        }
+    }
+}
+
+priv fn sidebar_row<Msg>(mut v: ui.View<Msg>, item: SidebarItem, i: u64, icons: bool, p: Palette,
+    send: |SidebarEvent| -> Msg) {
+    let h = p.metrics().control
+    let fg = if item.disabled { p.disabled_ink() } else if item.section { p.muted } else { p.text }
+    let text = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,fg)
+    let fill = if item.current { p.selected_fill() } else { ink(p.surface) }
+    let style = v.style(ui.Style { focus_for: v.scope_id().child(item.key).child("action"),font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),
+        bg: .Some(fill),hover_bg: .Some(if item.disabled { fill } else { ink(p.hover) }),
+        border: .Some(if item.current { ink(p.accent) } else { fill }),border_w: p.tokens.interaction.stroke,
+        pressed_border: .Some(ink(p.focus)),radius: p.tokens.corners.control,pad: ui.Insets.zero() })
+    let row = v.open_stack(item.key,ui.Box { w: .Fill,h: .Fixed(h) })
+    defer v.end(move row)
+    v.button_box("action",item.label,.Fill,.Fill,style,send(.Activate(i)))
+    let state = if item.section { if item.open { ui.EXPANDED } else { 0u8 } }
+        else if item.current { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+    v.describe(if item.disabled { state | ui.DISABLED } else { state },item.badge)
+    if !item.disabled {
+        v.on_input(|move e| match e.kind {
+            .Key { key, .. } => {
+                if e.mods.ctrl || e.mods.cmd || e.mods.opt { return .Pass }
+                match key {
+                    .Tab => .Send(send(.Exit(e.mods.shift)))
+                    .Down | .Up | .Home | .End => .Send(send(.Move(i,key)))
+                    .Escape => if icons { .Send(send(.Escape)) } else { .Pass }
+                    .Char { ch } => .Send(send(.Type(i,ch,e.time_ns)))
+                    _ => .Pass
+                }
+            }
+            .Text { text } => {
+                let c = std.text.decode_char(text,0)
+                if c.len == 0 { .Pass } else { .Send(send(.Type(i,c.c,e.time_ns))) }
+            }
+            .Focus => .Send(send(.Hint(i,e.rect,false)))
+            .Blur => .Send(send(.Hide(i,false)))
+            .Move => if icons { .Send(send(.Hint(i,e.rect,true))) } else { .Pass }
+            .Leave => .Send(send(.Hide(i,true)))
+            _ => .Pass
+        })
+    }
+    v.row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,justify: if icons { .Center } else { .Start },
+        gap: p.metrics().gap,pad: ui.Insets.xy(p.tokens.space.stack,0.0) }) { mut v =>
+        v.decorative()
+        if !icons && item.nested { v.spacer("indent",.Fixed(p.tokens.space.panel),.Fill) }
+        v.stack("icon",ui.Box { w: .Fixed(16.0),h: .Fixed(16.0),align: .Center,justify: .Center }) { mut v =>
+            if item.section { v.text_box("mark",if item.open { "−" } else { "+" },.Hug,.Hug,text) }
+            else if item.icon is .Some(glyph) { Icon { glyph,color: .Some(fg) }.decorative(mut v,"glyph",p) }
+        }
+        if !icons {
+            v.text_box("label",item.label,.Fill,.Hug,text)
+            if item.badge.len > 0 { v.text_box("badge",item.badge,.Hug,.Hug,text) }
+        }
+    }
+}
+
+/// Place in a logical row before the main content for leading, after for
+/// trailing. Header and footer supply the two adjacent Tab stops.
+@inline
+pub fn Sidebar.render<Msg>(s: Sidebar, mut v: ui.View<Msg>, key: str, name: str, items: [SidebarItem],
+    p: Palette,send: |SidebarEvent| -> Msg,header: |mut ui.View<Msg>| -> (),footer: |mut ui.View<Msg>| -> ()) {
+    let surface = v.style(ui.Style { bg: .Some(ink(p.surface)),clip_children: true })
+    let gap = p.tokens.space.stack
+    let width = s.extent(p)
+    let shell = v.open_col(key,ui.Box { style: surface,w: .Fixed(width),h: .Fill,pad: ui.Insets.all(gap),gap })
+    defer v.end(move shell)
+    v.describe_pane_title(name)
+    header(mut v)
+    let body = v.open_scroll("items",ui.Box { w: .Fill,h: .Fill,gap: p.tokens.space.mini })
+    let show = true
+    for i in 0..items.len {
+        let item = items[i]
+        if item.section {
+            show = !item.collapsible || item.open
+            if !item.collapsible {
+                if !s.icons {
+                    v.text_box(item.key,item.label,.Fill,.Hug,type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted))
+                    v.describe_heading()
+                } else {
+                    v.rect(item.key,ui.Box { w: .Fill,h: .Fixed(p.tokens.space.seam),style: v.style(ui.Style { bg: .Some(ink(p.outline)) }) })
+                }
+                continue
+            }
+        } else if !show { continue }
+        sidebar_row(mut v,item,i,s.icons,p,send)
+        // A disabled button cannot receive raw input. Its surrounding
+        // stack can describe the icon on hover without enabling activation.
+        if s.icons && item.disabled {
+            disabled_hint(mut v,i,send)
+        }
+    }
+    v.end(move body)
+    footer(mut v)
+}
+
+pub fn SidebarFocus.new() -> SidebarFocus { SidebarFocus {} }
+
+priv fn disabled_hint<Msg>(mut v: ui.View<Msg>, i: u64,send: |SidebarEvent| -> Msg) {
+    v.on_input(|move e| match e.kind {
+        .Move => .Send(send(.Hint(i,e.rect,true)))
+        .Leave => .Send(send(.Hide(i,true)))
+        _ => .Pass
+    })
+}

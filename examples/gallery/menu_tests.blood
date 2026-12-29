@@ -564,3 +564,65 @@ test "entries removed under an open submenu leave a usable menu" {
     let entries = shrinking_entries(s)
     assert if m.is_open(s.menus.state,s.root) { w.focused() == m.item_id(entries.view_of(),0) } else { w.focused() == opener }
 }
+
+test "a split button joins an action and its menu in one outline" {
+    for theme in 0..3u64 {
+        for compact in [true,false] {
+            let s = menus(theme,compact)
+            let w = ui.Scene.new<gallery.Msg>(480.0,420.0)
+            menu_step(mut w,mut s)
+            let split = gallery.sample_id(1).child("bar").child("split")
+            let edit = w.rect_of(gallery.menu_opener(EDIT)) ?? ui.Rect.zero()
+            let whole = w.rect_of(split) ?? ui.Rect.zero()
+            let main = w.rect_of(plasma.split_main_id(split)) ?? ui.Rect.zero()
+            let more = w.rect_of(plasma.split_arrow_id(split)) ?? ui.Rect.zero()
+            assert whole.h == edit.h && main.w >= 24.0 && more.w >= 24.0
+            assert more.x-main.right() == 1.0 && main.x-whole.x == 1.0 && whole.right()-more.right() == 1.0
+            assert main.h == more.h && main.y == more.y
+            // "Save" keeps its full width beside a long note.
+            assert main.w >= 4.0*6.0+s.palette().metrics().action_pad*2.0
+            // Each half does its own job by pointer and by keyboard.
+            press_at(mut w,mut s,main.x+4.0,main.y+4.0)
+            assert s.menus.note == "Saved" && s.menus.state.current() is .None
+            // The shorter note may have moved the row.
+            let arrow = w.rect_of(plasma.split_arrow_id(split)) ?? ui.Rect.zero()
+            press_at(mut w,mut s,arrow.x+4.0,arrow.y+4.0)
+            assert focused_entry(w,s) == "Save as copy"
+            menu_key(mut w,mut s,.Escape)
+            assert w.focused() == plasma.split_arrow_id(split)
+            menu_key(mut w,mut s,.Up)
+            assert focused_entry(w,s) == "Export as text"
+        }
+    }
+}
+
+priv fn split_view(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let id = ui.key("shell").child("page").child("split")
+    let m = plasma.Menu.new(ui.key("shell").child("page"),plasma.split_arrow_id(id),"menu","More")
+    s.root.render(mut v,"shell",s.preferences(),s.system) { mut v,move p,move plane =>
+        if plane is .Content {
+            let style = plasma.direction_style(mut v,.RightToLeft,ui.Style {})
+            v.row("page",ui.Box { style,pad: ui.Insets.all(40.0) }) { mut v =>
+                m.split(mut v,s.menus.state,s.root,"split","Save","More",plasma.ButtonSpec { kind: .Danger,disabled: s.compact },p,
+                    .Menus(.Save),{ ev => .Menus(.Send(0,0,ev)) })
+            }
+        }
+    }
+}
+
+test "a split button mirrors, and disabling it disables both halves" {
+    let split = ui.key("shell").child("page").child("split")
+    for disabled in [false,true] {
+        let s = menus(0,disabled)
+        let w = ui.Scene.new<gallery.Msg>(480.0,420.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},split_view)
+        let main = w.rect_of(plasma.split_main_id(split)) ?? ui.Rect.zero()
+        let more = w.rect_of(plasma.split_arrow_id(split)) ?? ui.Rect.zero()
+        assert more.right() < main.x
+        for id in [plasma.split_main_id(split),plasma.split_arrow_id(split)] {
+            w.input_with(mut s,.Focus(id),split_view,gallery.on)
+            assert (w.focused() == id) == !disabled
+        }
+    }
+}

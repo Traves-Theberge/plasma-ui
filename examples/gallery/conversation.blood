@@ -1,0 +1,121 @@
+namespace gallery
+
+@derive(Copy)
+enum ConversationEvent {
+    Scroll(plasma.MessageScrollEvent), File(plasma.AttachmentEvent), Retry, React, Dismiss, Receive
+}
+
+struct ConversationDemo {
+    scroll: plasma.MessageScroller = plasma.MessageScroller.new()
+    first: u64 = 2
+    count: u64 = 6
+    attached: bool = true
+    transfer: plasma.Transfer = .Failed
+    disabled: bool = false
+    sent: bool = false
+    opened: bool = false
+    reacted: bool = false
+    grown: bool = false
+    tail: u64 = 70
+}
+
+priv const THREAD_KEYS: [u64;7] = [10,20,30,40,50,60,70]
+
+fn conversation_update(mut s: ConversationDemo, event: ConversationEvent) {
+    match event {
+        .Scroll(e) => s.scroll.handle(e)
+        .File(e) => match e {
+            .Open(_) => s.opened = true
+            .Remove(_) => s.attached = false
+            .Retry(_) => s.transfer = .Ready
+        }
+        .React => s.reacted = !s.reacted
+        .Retry => s.sent = true
+        .Dismiss => if s.count == 7 { s.count -= 1; s.tail += 1; s.grown = false }
+        .Receive => {
+            if s.count < 7 {
+                let _ = s.scroll.incoming(s.tail,"Rio · New message")
+                s.count += 1
+                s.grown = false
+            } else { s.grown = true }
+        }
+    }
+}
+
+fn conversation_settle<Msg>(mut s: ConversationDemo, mut w: ui.Scene<Msg>, root: ui.Id) -> bool {
+    let dirty = s.scroll.settle(mut w,root.child("conversation").child("thread").child("feed"))
+    if s.scroll.take_earlier() {
+        s.first = 0
+        s.scroll.history = .Complete
+        w.invalidate()
+        return true
+    }
+    dirty
+}
+
+fn conversation_draw<Msg>(s: ConversationDemo, mut v: ui.View<Msg>, p: plasma.Palette,
+    send: |ConversationEvent| -> Msg,width: f32) {
+    let group = v.open_col("conversation",ui.Box {})
+    let box = v.open_col("thread",ui.Box { gap: p.metrics().stack })
+    let first = s.first
+    let count = s.count
+    let page = s.scroll.open(mut v,"feed",width,244.0,p,|e| send(.Scroll(e)))
+    let list = s.scroll.rows(mut v,count-first,p)
+    for i in first+plasma.MessageScroller.first(count-first)..count {
+        let item = v.open_col_ix(if i == 6 { s.tail } else { THREAD_KEYS[i] },ui.Box {})
+        conversation_row(s,mut v,p,THREAD_KEYS[i],width,send)
+        v.end(move item)
+    }
+    v.end(move list)
+    s.scroll.finish(mut v,move page,width,p,send(.Scroll(.Latest)))
+    let row = v.open_row("tools",ui.Box { gap: p.metrics().gap,align: .Center })
+    plasma.Button { size: .Small,disabled: s.grown }.render(mut v,"receive",
+        if s.count < 7 { "Receive message" } else { "Continue reply" },p,send(.Receive))
+    if s.opened { plasma.typography(mut v,"opened","Preview opened",.Caption,p,.Hug) }
+    v.end(move row)
+    v.end(move box)
+    v.end(move group)
+}
+
+priv fn conversation_row<Msg>(s: ConversationDemo, mut v: ui.View<Msg>, p: plasma.Palette,id: u64,width: f32,send: |ConversationEvent| -> Msg) {
+    if id == 30 { plasma.Marker { label: "Today" }.render(mut v,"date",p) }
+    if id == 60 { plasma.Marker { label: "Unread",unread: true }.render(mut v,"unread",p) }
+    let mine = id == 50
+    let limit = std.num.min<f32>(width-p.metrics().gap,316.0)
+    let bubble = plasma.Bubble { side: if mine { .End } else { .Start },limit,
+        previous: id == 40 || id == 70,next: id == 30 || (id == 60 && s.count == 7) }
+    let state: plasma.Delivery = if mine && !s.sent { .Failed } else if id == 70 { .Streaming }
+        else if id == 20 { .Sending } else { .Sent }
+    let msg = plasma.Message {
+        role: if mine { .User } else if id == 10 { .System } else if id == 20 { .Other } else { .Assistant },
+        sender: if mine { "You" } else if id == 10 { "System" } else if id == 20 { "Sam" } else { "Rio" },
+        time: if mine { "10:16" } else if id >= 60 { "10:17" } else { "10:15" },state,
+        body: match id {
+            10 => "Sam joined the conversation."
+            20 => "The new mix is ready for review."
+            30 => "I checked the levels on the first take."
+            40 => "The vocals sound clear. Can you share the second take?"
+            50 => if s.attached { "" } else { "I'll send it later." }
+            60 => "Thanks, I can compare both takes now."
+            _ => if s.grown { "The second take has more room for the voice. The reference is mix_20261228_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav" } else { "Listening…" }
+        }
+    }
+    let (group,card) = bubble.open(mut v,"bubble",p)
+    let message = msg.open(mut v,"message",p)
+    if mine && s.attached {
+        let file = plasma.Attachment { id: 1,name: "Second take · Studio vocals · Café session final master.wav",
+            detail: "WAV · 4 MB",state: s.transfer,disabled: s.disabled,mark: .Symbol(.Music) }
+        file.render(mut v,"file",limit-2.0*p.metrics().inset,p,|e| send(.File(e)),{ mut _v,_size => () })
+    }
+    let actions = msg.actions(mut v,p,send(.Retry))
+    if id == 60 { plasma.reaction(mut v,"like",if s.reacted { "Like 3" } else { "Like 2" },s.reacted,p,send(.React)) }
+    if id == 70 { plasma.Button { size: .Small }.render(mut v,"dismiss","Dismiss",p,send(.Dismiss)) }
+    v.end(move actions)
+    v.end(move message)
+    v.end(move card)
+    v.end(move group)
+}
+
+fn ConversationDemo.feedback(s: ConversationDemo) -> str {
+    if s.grown { "Reply complete" } else if s.count == 7 { "Rio, new message" } else { "" }
+}

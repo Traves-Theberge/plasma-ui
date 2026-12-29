@@ -1,0 +1,250 @@
+namespace plasma
+
+/// One setting on a settings page. The application owns its value. Keep the
+/// items of one section together and give every item a unique, stable key.
+pub struct SettingItem {
+    key: str
+    section: str
+    label: str
+    detail: str = ""
+    /// Extra search words. They are never shown.
+    words: str = ""
+    /// Key of the setting that has to be on before this one can be used.
+    needs: str = ""
+    /// What a dependent row says while this setting is off, such as
+    /// "Turn on Sounds first".
+    unmet: str = ""
+}
+
+/// What the page has to know about a value. `on` only matters to dependents.
+@derive(Copy)
+pub struct SettingState {
+    on: bool = true
+    changed: bool = false
+}
+
+pub struct SettingsSpec {
+    search: str = "Search settings"
+    clear: str = "Clear search"
+    reset: str = "Reset"
+    reset_all: str = "Reset all"
+    undo: str = "Undo reset"
+    of: str = "of"
+    unit: str = "settings"
+    none: str = "No settings found"
+    row_min: f32 = 320.0
+}
+
+pub enum SettingsEvent { Search(ui.FieldChange), Clear, Reset(u64), ResetSection(u64), ResetAll, Undo }
+
+/// What the application has to put back. A section is named by the index of
+/// any of its items; compare `section` to find the rest.
+@derive(Copy, Eq)
+pub enum SettingsReset { One(u64), Section(u64), All, Undo }
+
+/// Search text and whether the last reset can be undone.
+pub struct SettingsPage {
+    search: ui.TextField = ui.TextField {}
+    undo: bool = false
+    priv shown: Vec<bool> = []
+    priv count: str = ""
+}
+
+pub fn SettingsPage.new() -> SettingsPage { SettingsPage {} }
+
+pub fn settings_search_id(root: ui.Id) -> ui.Id { input_editor_id(root.child("search")) }
+pub fn settings_undo_id(root: ui.Id) -> ui.Id { button_id(root.child("tools").child("undo")) }
+pub fn settings_reset_all_id(root: ui.Id) -> ui.Id { button_id(root.child("tools").child("all")) }
+/// The heading row of the section that starts at `first`.
+pub fn settings_section_id(root: ui.Id, first: u64) -> ui.Id { root.child("section").index(first) }
+pub fn settings_section_reset_id(root: ui.Id, first: u64) -> ui.Id {
+    button_id(settings_section_id(root,first).child("reset"))
+}
+/// The scope the row's own control is drawn in.
+pub fn settings_control_id(root: ui.Id, item: SettingItem) -> ui.Id {
+    root.child(item.key).child("trailing").child("control")
+}
+pub fn settings_reset_id(root: ui.Id, item: SettingItem) -> ui.Id {
+    button_id(root.child(item.key).child("trailing").child("control").child("reset"))
+}
+
+priv fn setting_named(items: [SettingItem], key: str) -> Option<u64> {
+    if key.len == 0 { return .None }
+    for i in 0..items.len { if items[i].key == key { return .Some(i) } }
+    .None
+}
+
+/// The setting to turn on before this one can be used. When several are off,
+/// it is the one that can be changed now. An unknown key or a loop of
+/// requirements never blocks a row.
+pub fn setting_blocker(items: [SettingItem], states: [SettingState], index: u64) -> Option<u64> {
+    if index >= items.len || states.len != items.len { return .None }
+    let found: Option<u64> = .None
+    let at = index
+    for _ in 0..items.len {
+        let .Some(next) = setting_named(items,items[at].needs) else { return found }
+        if !states[next].on { found = .Some(next) }
+        at = next
+    }
+    .None
+}
+
+/// The text under a row's label. A blocked row says what to turn on first.
+pub fn setting_note(items: [SettingItem], states: [SettingState], index: u64) -> view str from { items } {
+    if index >= items.len { return "" }
+    let at = setting_blocker(items,states,index) ?? index
+    if at != index && items[at].unmet.len != 0 { items[at].unmet } else { items[index].detail }
+}
+
+priv fn setting_matches(item: SettingItem, query: str) -> bool {
+    let text = std.text.lower("${item.label} ${item.section} ${item.detail} ${item.words}")
+    for word in std.text.split(query," ") {
+        if word.len != 0 && !std.text.contains(text,word) { return false }
+    }
+    true
+}
+
+/// Whether a search is narrowing the page.
+pub fn SettingsPage.filtered(s: SettingsPage) -> bool { s.shown.len() != 0 }
+
+pub fn SettingsPage.shows(s: SettingsPage, index: u64) -> bool {
+    s.shown.len() == 0 || (index < s.shown.len() && s.shown[index])
+}
+
+/// Search again. Call it after the items change, such as for a new language.
+/// A match brings the settings it depends on, so it can always be turned on.
+pub fn SettingsPage.refresh(mut s: SettingsPage, items: [SettingItem], spec: SettingsSpec) {
+    s.shown.clear()
+    s.count = ""
+    let query = std.text.lower(s.search.value.trim())
+    if query.len == 0 { return }
+    for i in 0..items.len { s.shown.push(setting_matches(items[i],query)) }
+    for i in 0..items.len {
+        if !s.shown[i] { continue }
+        let at = i
+        for _ in 0..items.len {
+            let .Some(next) = setting_named(items,items[at].needs) else { break }
+            s.shown[next] = true
+            at = next
+        }
+    }
+    let n = 0u64
+    for shown in s.shown { if shown { n += 1 } }
+    s.count = if n == 0 { spec.none.clone() } else { "${n} ${spec.of} ${items.len} ${spec.unit}" }
+}
+
+/// Tell the page that a value changed, so an old reset can no longer be undone.
+pub fn SettingsPage.edited(mut s: SettingsPage) { s.undo = false }
+
+/// Returns what to reset, or `.None` when there is nothing to do. Keep the
+/// old values until the next reset or edit so `.Undo` can restore them. After
+/// `.One` the row's Reset button is gone: move focus to the row's control.
+pub fn SettingsPage.handle<Msg>(mut s: SettingsPage, mut cmds: ui.Cmds<Msg>, root: ui.Id, items: [SettingItem],
+    states: [SettingState], spec: SettingsSpec, event: SettingsEvent) -> Option<SettingsReset> {
+    if states.len != items.len { return .None }
+    let reset: SettingsReset = match event {
+        .Search(change) => {
+            let _ = s.search.apply_change(change)
+            s.refresh(items,spec)
+            return .None
+        }
+        .Clear => {
+            let field = InputSpec {}
+            if field.clear(mut s.search,mut cmds,root.child("search")) { s.refresh(items,spec) }
+            return .None
+        }
+        .Undo => {
+            if !s.undo { return .None }
+            s.undo = false
+            cmds.focus(settings_search_id(root))
+            return .Some(.Undo)
+        }
+        .Reset(i) => {
+            if i >= items.len || !states[i].changed || setting_blocker(items,states,i) is .Some(_) { return .None }
+            .One(i)
+        }
+        .ResetSection(i) => {
+            if s.filtered() || i >= items.len || !section_changed(items,states,items[i].section) { return .None }
+            .Section(i)
+        }
+        .ResetAll => {
+            if s.filtered() || !any_changed(states) { return .None }
+            .All
+        }
+    }
+    s.undo = true
+    if !(reset is .One(_)) { cmds.focus(settings_undo_id(root)) }
+    .Some(reset)
+}
+
+priv fn any_changed(states: [SettingState]) -> bool {
+    for state in states { if state.changed { return true } }
+    false
+}
+
+priv fn section_changed(items: [SettingItem], states: [SettingState], section: str) -> bool {
+    for i in 0..items.len { if states[i].changed && items[i].section == section { return true } }
+    false
+}
+
+/// Search, result count, Undo and Reset all. Draw it first, inside the column
+/// whose ID is passed to `handle`. Reset all is left out during a search
+/// because it would also change rows that are hidden.
+pub fn SettingsPage.tools<Msg>(s: SettingsPage, mut v: ui.View<Msg>, states: [SettingState], spec: SettingsSpec,
+    p: Palette, send: |move SettingsEvent| -> Msg) {
+    let field = InputSpec { description: v.scope_id().child("tools").child("count") }
+    input_with_clear(mut v,"search",spec.search,s.search,field,p,{ move change => send(.Search(move change)) },
+        spec.clear,send(.Clear))
+    let row = v.open_row("tools",ui.Box { w: .Fill,min_h: p.metrics().control,gap: p.metrics().gap,align: .Center })
+    let note = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    v.text_box("count",s.count,.Fill,.Hug,note)
+    let action = Button { size: .Small }
+    if s.undo { action.render(mut v,"undo",spec.undo,p,send(.Undo)) }
+    if !s.filtered() {
+        let all = Button { size: .Small,disabled: !any_changed(states) }
+        all.render(mut v,"all",spec.reset_all,p,send(.ResetAll))
+    }
+    v.end(move row)
+}
+
+/// Draw the heading if this row is the first one shown in its section.
+pub fn SettingsPage.heading<Msg>(s: SettingsPage, mut v: ui.View<Msg>, items: [SettingItem], states: [SettingState],
+    index: u64, spec: SettingsSpec, p: Palette, send: |move SettingsEvent| -> Msg) {
+    if index >= items.len || states.len != items.len || !s.shows(index) { return }
+    let first = index
+    while first > 0 && items[first-1].section == items[index].section {
+        first -= 1
+        if s.shows(first) { return }
+    }
+    let m = p.metrics()
+    let row = v.open_row_at("section",first,ui.Box { w: .Fill,min_h: m.control,gap: m.gap,align: .Center })
+    let title = type_style(mut v,p.tokens.type_scale.label,ui.FACE_SEMIBOLD,p.muted)
+    v.text_box("title",items[index].section,.Fill,.Hug,title)
+    v.describe_heading()
+    if !s.filtered() && section_changed(items,states,items[index].section) {
+        let action = Button { kind: .Quiet,size: .Small }
+        action.render_for(mut v,"reset",spec.reset,items[index].section,p,send(.ResetSection(first)))
+    }
+    v.end(move row)
+}
+
+/// Draw one row if the search shows it. `control` receives whether the row is
+/// blocked. Disable a blocked control, and attach `setting_note` to it with
+/// `v.describe`, since a reader does not connect the two.
+@inline
+pub fn SettingsPage.row<Msg>(s: SettingsPage, mut v: ui.View<Msg>, items: [SettingItem], states: [SettingState],
+    index: u64, space: Container, spec: SettingsSpec, p: Palette, send: |move SettingsEvent| -> Msg,
+    control: |mut ui.View<Msg>, bool| -> ()) {
+    if index >= items.len || states.len != items.len || !s.shows(index) { return }
+    let gate = setting_blocker(items,states,index) ?? items.len
+    settings_line(mut v,items[index].key,items[index].label,setting_note(items,states,index),
+        spec.row_min,space,p) { mut v,_axis =>
+        v.row("control",ui.Box { gap: p.metrics().gap,align: .Center }) { mut v =>
+            control(mut v,gate < items.len)
+            if states[index].changed && gate == items.len {
+                let action = Button { kind: .Quiet,size: .Small }
+                action.render_for(mut v,"reset",spec.reset,items[index].label,p,send(.Reset(index)))
+            }
+        }
+    }
+}

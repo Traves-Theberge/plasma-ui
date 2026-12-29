@@ -4,29 +4,30 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **19 of 36 milestones complete** · **75 of 153 capabilities verified** · 22 partial · 56 missing
+**Measured on 2026-12-29** · **26 of 36 milestones complete** · **137 of 153 capabilities verified** · 11 partial · 5 missing
 
-**In progress** · [4.4 Value pickers](PARITY.md#44-value-pickers) · 0 of 4 checks complete for Slider
+**In progress** · [5.2 Collection interactions](PARITY.md#52-collection-interactions) · 0 of 4 checks complete for Drag and drop
 
-**Up next** · Rating → Color Picker → Scroll Area → Scrollbar
+**Up next** · Tabs → Menu → Context Menu → Command
 
-**[On hold](#on-hold)** · Text and font metrics
+**[On hold](#on-hold)** · Slider, Text and font metrics
 
 <!-- /summary -->
 
-## Now · Slider
+## Now · Drag and drop
 
-**Goal** · Close the remaining gaps in the slider.
+**Goal** · Move items between lists by pointer or keyboard, and record what Blood allows for files from other applications.
 
-- [ ] Compare the reference controls with the audit row and agree what is still missing.
-- [ ] Add and test the missing behavior without changing LinX's faders.
+- [ ] Agree how a payload declares its type and how a target accepts it.
+- [ ] Test pointer and keyboard moves, rejection, cancellation and right-to-left layout.
 - [ ] Check it in private windows across themes and densities, with a screen reader.
 - [ ] Measure redraw and idle costs and verify the Input Overlay consumer.
 
-**What follows** · Rating, then Color Picker, which completes milestone 4.4.
+**What follows** · Tabs, Table and Calendar wait for native roles. Menu and Context Menu wait for a menu role, menus inside dialogs, the Menu key and long press.
 
 ## On hold
 
+- **Slider** · The two-thumb interval passed. Blood 0.0.25 has [no way to deliver a value set by assistive technology](range-slider.md#accessibility-and-limits). Resume when the SDK or the local bridge can send a numeric value to the application.
 - **Text and font metrics** · The [static-label checks](text.md#private-gallery-checks) passed. Blood still renders plain fields through [one guessed direction and one fallback](text.md#host-boundary). Resume when the host exposes a shared shaping path or a pinned SDK fixes it. Recheck the [editable rocket](semantics.md#unicode-field-access), mixed text, grapheme movement, selection, composition, reader offsets and scaling before promotion.
 
 The [versioned package](consumer.md#verified-git-dependency) predates the local mixer controls and drag sessions. Input Overlay keeps its existing snapshot until a separate migration.
@@ -60,6 +61,12 @@ Newest first. Each entry records the work verified at that point. Completing or 
 | Date | What changed | Evidence |
 | --- | --- | --- |
 | 2026-12-28 | The `plasma` package also compiles on Blood 0.0.26. It names its `ui.doc` and `ui.authority` dependencies, and the dialogs, Sheet, Popover and `Portal.dismissable` ask for a message type that is `std.Storable`. The workspace stays on 0.0.25. The gallery tests and private windows were not run. | [Compatibility](../CHANGELOG.md#compatibility) |
+| 2026-12-29 | Select, Native Select, Combobox, Date Picker, Time Field, Chart and Plot passed together in the working tree, which completes milestone 7.1. The audit moved from 130 HAVE / 17 PARTIAL / 6 MISSING to 137 / 11 / 5 and from 25 to 26 of 36 milestones. Checks in short windows found that Tab and a screen reader could not reach controls below the fold. The gallery now scrolls to the focused control. All 583 gallery tests, 87 private windows, Orca and Input Overlay passed. | [Checks and costs](picker-checks.md), [captures](screenshots/README.md#pickers-and-charts) |
+| 2026-12-29 | Settings, Questionnaire, Carousel and Grid Layout passed together in the working tree. The audit moved from 126 HAVE / 18 PARTIAL / 9 MISSING to 130 / 17 / 6, still with 25 of 36 milestones complete. The gallery's More list now uses three columns, because 24 examples no longer fit in two. All 541 gallery tests, 72 private windows, Orca and Input Overlay passed. | [Checks and costs](settings-checks.md), [captures](screenshots/README.md#settings-forms-and-layouts) |
+| 2026-12-28 | Chat passed in the working tree, which completes milestone 8.1. The audit moved from 125 HAVE / 18 PARTIAL / 10 MISSING to 126 / 18 / 9 and from 24 to 25 of 36 milestones. Window checks found that a screen reader could not focus a button scrolled out of sight. The transcript now scrolls to it first. All 516 gallery tests, 60 private windows, Orca and Input Overlay passed. | [Guide](chat.md), [checks and costs](agent-checks.md), [captures](screenshots/README.md#chat) |
+| 2026-12-28 | Dropdown Menu, Dropdown Button and 19 agent, result and prompt capabilities passed together in the working tree. The audit moved from 104 HAVE / 21 PARTIAL / 28 MISSING to 125 / 18 / 10 and from 21 to 24 of 36 milestones. All 507 gallery tests, 60 private windows, Orca and Input Overlay passed. | [Checks and costs](agent-checks.md), [captures](screenshots/README.md#agent-examples) |
+| 2026-12-28 | Virtualization and 18 more capabilities passed together in the working tree, covering bars, trees, lists, resizable panes, navigation, code, diffs and conversations. The audit moved from 85 HAVE / 22 PARTIAL / 46 MISSING to 104 / 21 / 28 and from 19 to 21 of 36 milestones. Scroll Area no longer adopts an old scroll position when its state is replaced. All 486 gallery tests, 48 private windows, Orca and Input Overlay passed. | [Checks and costs](workspace-checks.md), [captures](screenshots/README.md#workspace-examples) |
+| 2026-12-28 | Ten capabilities passed together in the working tree: Rating, Color Picker, Scroll Area, Scrollbar, Scroll Fade, Collapsible, Accordion, Breadcrumb, Pagination and Stepper. The audit moved from 75 HAVE / 22 PARTIAL / 56 MISSING to 85 / 22 / 46, still with 19 of 36 milestones complete. Slider gained a two-thumb interval and is on hold for assistive value setting. All 440 gallery tests, 12 private window combinations, Orca and Input Overlay passed. | [Checks and costs](example-checks.md), [captures](screenshots/README.md#examples-behind-more) |
 | 2026-12-28 | Clipboard closed milestone 4.3 in the working tree. The audit moved from 74 HAVE / 22 PARTIAL / 57 MISSING to 75 / 22 / 56 and from 18 to 19 of 36 milestones. All 398 gallery tests, 12 private window combinations, Orca, the bridge and Input Overlay passed. The copy button shows success for two seconds and keeps a refusal until the next result. Button can now show a vector icon. | [Contract, checks and costs](copy-button.md), [captures](screenshots/README.md#copy-button) |
 | 2026-12-28 | Clipboard integration passed in the working tree. The audit moved from 73 HAVE / 23 PARTIAL / 57 MISSING to 74 / 22 / 57. Milestone 4.3 is at 4 of 5, with 18 of 36 milestones complete. All 394 gallery tests, 12 private window combinations with a real clipboard, X11, the bridge and Input Overlay passed. Session notes can copy, cut and paste, and no longer draws blank past its 64th line. | [Behavior, limits, checks and costs](clipboard.md), [captures](screenshots/README.md#clipboard) |
 | 2026-12-28 | IME passed in the working tree on Wayland. The audit moved from 72 HAVE / 24 PARTIAL / 57 MISSING to 73 / 23 / 57. Milestone 4.3 is at 3 of 5, with 18 of 36 milestones complete. All 387 gallery tests, 12 private window combinations with a real input method, the bridge and Input Overlay passed. Session notes now draws its caret and selection and scrolls to the caret. Stock Blood builds and X11 still have no input method. | [Behavior, build step, checks and costs](ime.md), [captures](screenshots/README.md#input-methods) |
@@ -241,11 +248,11 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [1. Focus, theme and host contracts](PARITY.md#1-focus-theme-and-host-contracts) | 5/6 | 15/16 | 1 | 0 |
 | [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 5/5 | 16/16 | 0 | 0 |
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
-| [4. Editing and forms](PARITY.md#4-editing-and-forms) | 3/4 | 14/17 | 1 | 2 |
-| [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 7 | 15 |
-| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 10 | 8 |
-| [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 0/14 | 2 | 12 |
-| [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 0/4 | 0/20 | 1 | 19 |
+| [4. Editing and forms](PARITY.md#4-editing-and-forms) | 3/4 | 16/17 | 1 | 0 |
+| [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 2/4 | 18/22 | 4 | 0 |
+| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 11/18 | 5 | 2 |
+| [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 1/3 | 11/14 | 0 | 3 |
+| [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 4/4 | 20/20 | 0 | 0 |
 
 | Milestone | Status | Verified | Next capability |
 |---|---|---:|---|
@@ -269,22 +276,22 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [4.1 Labeled inputs](PARITY.md#41-labeled-inputs) | Complete | 5/5 | — |
 | [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) | Complete | 4/4 | — |
 | [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) | Complete | 5/5 | — |
-| [4.4 Value pickers](PARITY.md#44-value-pickers) | **In progress** | 0/3 | Slider |
-| [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) | Planned | 0/6 | Scroll Area |
-| [5.2 Collection interactions](PARITY.md#52-collection-interactions) | Planned | 0/5 | Drag and drop |
-| [5.3 Menus](PARITY.md#53-menus) | Planned | 0/5 | Menu |
-| [5.4 Navigation and wayfinding](PARITY.md#54-navigation-and-wayfinding) | Planned | 0/6 | Navigation Menu |
-| [6.1 Search and selection](PARITY.md#61-search-and-selection) | Planned | 0/4 | Select |
-| [6.2 Date entry and settings](PARITY.md#62-date-entry-and-settings) | Planned | 0/5 | Calendar |
-| [6.3 Tables and trees](PARITY.md#63-tables-and-trees) | Planned | 0/3 | Table |
-| [6.4 Desktop workspaces](PARITY.md#64-desktop-workspaces) | Planned | 0/6 | Resizable |
-| [7.1 Charts and galleries](PARITY.md#71-charts-and-galleries) | Planned | 0/3 | Chart |
-| [7.2 Editors and code](PARITY.md#72-editors-and-code) | Planned | 0/4 | Editor |
-| [7.3 Messages and media](PARITY.md#73-messages-and-media) | Planned | 0/7 | Attachment |
-| [8.1 Conversation workflows](PARITY.md#81-conversation-workflows) | Planned | 0/5 | Chain of Thought |
-| [8.2 Context and prompts](PARITY.md#82-context-and-prompts) | Planned | 0/5 | File Tree |
-| [8.3 Agent activity and sources](PARITY.md#83-agent-activity-and-sources) | Planned | 0/5 | Queue |
-| [8.4 Tasks, tools and results](PARITY.md#84-tasks-tools-and-results) | Planned | 0/5 | Suggestion |
+| [4.4 Value pickers](PARITY.md#44-value-pickers) | On hold | 2/3 | — |
+| [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) | Complete | 6/6 | — |
+| [5.2 Collection interactions](PARITY.md#52-collection-interactions) | **In progress** | 3/5 | Drag and drop |
+| [5.3 Menus](PARITY.md#53-menus) | Planned | 3/5 | Menu |
+| [5.4 Navigation and wayfinding](PARITY.md#54-navigation-and-wayfinding) | Complete | 6/6 | — |
+| [6.1 Search and selection](PARITY.md#61-search-and-selection) | Planned | 3/4 | Command |
+| [6.2 Date entry and settings](PARITY.md#62-date-entry-and-settings) | Planned | 4/5 | Calendar |
+| [6.3 Tables and trees](PARITY.md#63-tables-and-trees) | Planned | 1/3 | Table |
+| [6.4 Desktop workspaces](PARITY.md#64-desktop-workspaces) | Planned | 3/6 | Dock |
+| [7.1 Charts and galleries](PARITY.md#71-charts-and-galleries) | Complete | 3/3 | — |
+| [7.2 Editors and code](PARITY.md#72-editors-and-code) | Planned | 2/4 | Editor |
+| [7.3 Messages and media](PARITY.md#73-messages-and-media) | Planned | 6/7 | Speech |
+| [8.1 Conversation workflows](PARITY.md#81-conversation-workflows) | Complete | 5/5 | — |
+| [8.2 Context and prompts](PARITY.md#82-context-and-prompts) | Complete | 5/5 | — |
+| [8.3 Agent activity and sources](PARITY.md#83-agent-activity-and-sources) | Complete | 5/5 | — |
+| [8.4 Tasks, tools and results](PARITY.md#84-tasks-tools-and-results) | Complete | 5/5 | — |
 
 <!-- /map -->
 

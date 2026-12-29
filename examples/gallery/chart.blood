@@ -1,0 +1,64 @@
+namespace gallery
+
+@derive(Copy)
+pub enum ChartDemoEvent { Next, Inspect(plasma.ChartEvent) }
+
+priv fn weekly_chart(kind: plasma.ChartKind) -> plasma.Chart {
+    let labels = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]
+    let input = [30.0f32,42.0,36.0,54.0,46.0,62.0,56.0]
+    let output = [18.0f32,24.0,28.0,32.0,34.0,46.0,40.0]
+    let data: Vec<plasma.ChartSample> = []
+    for i in 0..7u64 {
+        let close = input[i]
+        let open = if i == 0 { 26.0f32 } else { input[i-1] }
+        let low = std.num.min<f32>(close,open)-6.0
+        let high = std.num.max<f32>(close,open)+4.0
+        let row = plasma.ChartSample { label: labels[i].clone() }
+        row.values[0] = .Some(plasma.ChartValue { close,open,low,high })
+        if i != 3 { row.values[1] = .Some(plasma.ChartValue { close: output[i] }) }
+        data.push(move row)
+    }
+    if kind is .Candle { return plasma.Chart.prepare("Daily price",kind,"USD",["Price"],data) }
+    if kind is .Pie || kind is .Donut { return plasma.Chart.prepare("Minutes per day",kind,"min",["Input","Output"],data) }
+    plasma.Chart.prepare("Daily levels",kind,"dB",["Input","Output"],data)
+}
+
+priv fn chart_views() -> Vec<plasma.Chart> {
+    let out: Vec<plasma.Chart> = []
+    for kind in [plasma.ChartKind.Line,.Area,.Bar,.Pie,.Donut,.Candle] { out.push(weekly_chart(kind)) }
+    out
+}
+
+pub struct ChartDemo {
+    views: Vec<plasma.Chart> = chart_views()
+    page: u64 = 0
+    active: u64 = 1
+    disabled: bool = false
+    /// The sample last chosen, announced because Orca does not repeat a changed description.
+    notice: str = ""
+}
+
+pub fn ChartDemo.handle(mut d: ChartDemo, event: ChartDemoEvent) {
+    if d.disabled { return }
+    match event {
+        .Next => { d.page = (d.page+1)%d.views.len(); d.notice = "" }
+        .Inspect(e) => if d.views[d.page].pick(e) is .Some(i) && i != d.active {
+            d.active = i
+            d.notice = d.views[d.page].readout(i)
+        }
+    }
+}
+
+pub fn ChartDemo.draw<Msg>(d: ChartDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(ChartDemoEvent) -> Msg) {
+    let root = v.open_col("charts",ui.Box { w: .Fixed(width),pad: ui.Insets.all(6.0),gap: 10.0 })
+    let header = v.open_row("header",ui.Box { align: .Center })
+    let title = match d.page { 0 => "Line",1 => "Area",2 => "Grouped bars",3 => "Pie",4 => "Donut",_ => "Candlesticks" }
+    plasma.typography(mut v,"kind",title,.Heading,p,.Hug)
+    v.space()
+    plasma.button_with(mut v,"next","Next chart",plasma.ButtonSpec { disabled: d.disabled },p,send(.Next))
+    v.end(move header)
+    d.views[d.page].draw(mut v,"weekly",width-12.0,d.active,d.disabled,p,{ e => send(.Inspect(e)) })
+    plasma.typography(mut v,"help","Hover or use the arrow keys.",.Caption,p)
+    v.end(move root)
+}

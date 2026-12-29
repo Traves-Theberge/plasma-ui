@@ -1,0 +1,72 @@
+namespace plasma
+
+@derive(Copy)
+pub enum ListMode { None, Single, Multiple }
+
+/// Store keys independently of the current ordering. Filtering never clears
+/// hidden keys. A plain selection replaces the set, Ctrl toggles one key,
+/// Shift replaces with the inclusive visible range, Ctrl+Shift adds it.
+pub struct List {
+    view: VirtualList = VirtualList {}
+    mode: ListMode = .Single
+    loading: bool = false
+    selected: Set<u64> = Set.new<u64>()
+    priv origin: Option<u64> = .None
+}
+
+pub fn List.new(mode: ListMode = .Single) -> List { List { mode } }
+
+pub fn List.handle(mut s: List, r: VirtualRows, viewport: f32, event: VirtualEvent,
+    item: |u64| -> VirtualItem, index: |u64| -> u64) {
+    if s.loading || r.len() == 0 { return }
+    let prior = s.view.cursor
+    let .Some(i) = s.view.handle(r,viewport,event,item,index) else { return }
+    if s.mode is .None { return }
+    let mods = match event {
+        .Press(_,m) => m
+        .Key(k,m) => {
+            if m.ctrl && !m.shift && !(k is .Space | .Enter) { return }
+            m
+        }
+        _ => return
+    }
+    let k = item(i).key
+    if s.mode is .Multiple && mods.shift {
+        let start = if s.origin is .Some(a) { index(a) } else { r.len() }
+        if start >= r.len() {
+            if prior is .Some(a) { start = index(a) }
+            if start >= r.len() { start = i }
+            s.origin = .Some(item(start).key)
+        }
+        if !mods.ctrl { s.selected.clear() }
+        let lo = std.num.min<u64>(start,i)
+        let hi = std.num.max<u64>(start,i)
+        for pos in lo..(hi+1) {
+            let row = item(pos)
+            if row.enabled() { let _ = s.selected.insert(row.key) }
+        }
+        return
+    }
+    s.origin = .Some(k)
+    if s.mode is .Multiple && mods.ctrl {
+        if s.selected.remove(k) { return }
+    } else { s.selected.clear() }
+    let _ = s.selected.insert(k)
+}
+
+/// Pass localized status strings. Headings occupy rows but cannot be chosen.
+@inline
+pub fn List.render<Msg>(s: List, mut v: ui.View<Msg>, key: str, label: str,
+    r: VirtualRows, spec: VirtualSpec, p: Palette, send: |VirtualEvent| -> Msg,
+    item: |u64| -> VirtualItem, name: |u64| -> str, body: |mut ui.View<Msg>,u64,move VirtualItem,move str,move Palette| -> (),
+    empty: str = "No items", loading: str = "Loading") {
+    if s.loading || r.len() == 0 {
+        let status = v.open_col(key,ui.Box { h: .Fixed(scroll_length(spec.viewport)),justify: .Center,align: .Center })
+        typography(mut v,"status",if s.loading { loading } else { empty },.Body,p)
+        v.describe_live_polite()
+        v.end(move status)
+        return
+    }
+    s.view.render(mut v,key,label,r,VirtualSpec { selectable: !(s.mode is .None),..spec },p,
+        send,item,name,|k| s.selected.contains(k),body)
+}

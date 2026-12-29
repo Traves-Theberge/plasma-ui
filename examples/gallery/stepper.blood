@@ -1,0 +1,34 @@
+namespace gallery
+
+/// Request a change of setup step or of direction.
+@derive(Copy)
+pub enum StepperEvent { Visit(u64), Vertical }
+
+/// Setup permits review through the failing audio check.
+@derive(Copy)
+pub struct StepperDemo {
+    current: u64 = 1
+    vertical: bool = false
+    navigate: bool = true
+    disabled: bool = false
+}
+
+/// The finish step remains locked until the check succeeds.
+fn StepperDemo.handle(mut s: StepperDemo, event: StepperEvent) {
+    if event is .Vertical { s.vertical = !s.vertical }
+    if event is .Visit(i) && i < 3 && s.navigate && !s.disabled { s.current = i }
+}
+
+/// A narrow pane always stacks the steps.
+fn StepperDemo.view<Msg>(s: StepperDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |StepperEvent| -> Msg, width: f32 = 440.0) {
+    let narrow = width < 400.0
+    let items = [
+        plasma.StepItem { key: "room",label: "Room",state: if s.current == 0 { .Current } else { .Complete },allowed: true },
+        plasma.StepItem { key: "input",label: "Input",state: if s.current == 1 { .Current } else { .Complete },allowed: true },
+        plasma.StepItem { key: "test",label: "Test",state: if s.current == 2 { .Current } else { .Error },allowed: true },
+        plasma.StepItem { key: "finish",label: "Finish" }
+    ]
+    plasma.stepper(mut v,"setup",items,plasma.StepperSpec { vertical: narrow || s.vertical,navigate: s.navigate,disabled: s.disabled },p,|i| send(.Visit(i)))
+    v.spacer("gap",.Fill,.Fixed(p.metrics().gap))
+    plasma.toggle(mut v,"vertical","Vertical",plasma.ToggleSpec { pressed: narrow || s.vertical,disabled: narrow },p,send(.Vertical))
+}

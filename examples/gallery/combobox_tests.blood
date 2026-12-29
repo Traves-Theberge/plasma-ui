@@ -1,0 +1,214 @@
+namespace gallery.tests
+
+enum ComboMsg { Demo(gallery.ComboDemoEvent) }
+priv fn combo_root() -> plasma.RootView { plasma.RootView.new(ui.key("lifetime")) }
+priv fn tracks() -> ui.Id { gallery.combo_id(ui.key("host")) }
+priv fn track_field() -> ui.Id { plasma.combo_field(tracks()) }
+priv fn results() -> ui.Id { plasma.combo_popup(tracks()).panel().child("list") }
+priv fn mode_button() -> ui.Id { ui.key("host").child("combo").child("many").child("control") }
+
+struct ComboApp {
+    demo: gallery.ComboDemo = gallery.ComboDemo.new(false)
+    root: plasma.RootView = combo_root()
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+}
+
+priv fn combo_send(move event: gallery.ComboDemoEvent) -> ComboMsg { .Demo(move event) }
+
+priv fn combo_draw(a: ComboApp, mut v: ui.View<ComboMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { style,h: .Fill })
+    a.demo.draw(mut v,a.root,270.0,a.theme.palette(),combo_send)
+    v.end(move host)
+}
+
+priv fn combo_on(mut a: ComboApp, move msg: ComboMsg, move cmds: ui.Cmds<ComboMsg>) -> ui.Cmds<ComboMsg> {
+    match move msg { .Demo(e) => a.demo.handle(mut a.root,ui.key("host"),mut cmds,move e) }
+    move cmds
+}
+
+priv fn combo_step(mut w: ui.Scene<ComboMsg>, mut a: ComboApp) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a,mut sh,ui.OutlineText {},combo_draw)
+    if a.demo.box.settle(a.root,tracks(),mut w) is .Some(r) {
+        ui.dispatch_with(mut w,mut a,.Demo(.Box(.Dismiss(r))),combo_draw,combo_on)
+        let _ = w.step_with(a,mut sh,ui.OutlineText {},combo_draw)
+    }
+}
+
+priv fn combo_input(mut w: ui.Scene<ComboMsg>, mut a: ComboApp, e: ui.Input) {
+    w.input_with(mut a,e,combo_draw,combo_on)
+    combo_step(mut w,mut a)
+}
+
+priv fn combo_press(mut w: ui.Scene<ComboMsg>, mut a: ComboApp, id: ui.Id, keys: bool) {
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.h > 0.0
+    if keys {
+        combo_input(mut w,mut a,.Focus(id))
+        combo_input(mut w,mut a,.Key { key: .Enter })
+    } else {
+        let x = r.x+r.w/2.0
+        let y = r.y+r.h/2.0
+        combo_input(mut w,mut a,.Move { x,y })
+        combo_input(mut w,mut a,.Down { x,y })
+        combo_input(mut w,mut a,.Up { x,y })
+    }
+}
+
+priv fn combo_load(mut w: ui.Scene<ComboMsg>, mut a: ComboApp, keys: bool) {
+    assert a.demo.box.phase() == .Loading
+    combo_press(mut w,mut a,results().child("load"),keys)
+    assert w.focused() == track_field()
+}
+
+test "combobox keeps the editor focused and skips offline results" {
+    for keys in [false,true] {
+        let a = ComboApp {}
+        let w = ui.Scene.new<ComboMsg>(270.0,400.0)
+        combo_step(mut w,mut a)
+        let field = track_field()
+        let show = tracks().child("head").child("show")
+        assert w.a11y.node(field) is .Some(n) && n.role is .TextField && (n.flags & ui.EXPANDED) == 0
+        assert std.text.contains(w.a11y.speak(field),"Find tracks")
+        combo_press(mut w,mut a,show,keys)
+        combo_load(mut w,mut a,keys)
+        assert a.demo.box.active() == 42
+        assert w.a11y.node(field) is .Some(n) && (n.flags & ui.EXPANDED) != 0
+        assert std.text.contains(w.a11y.speak(field),"Voice, Live, not selected, 1 of 4")
+        let panel = plasma.combo_popup(tracks()).panel()
+        assert w.a11y.node(panel) is .Some(n) && n.role is .Group
+        assert std.text.contains(w.a11y.speak(panel),"Find tracks")
+        let .Some(node) = w.slab.v.decl.find(field) else { assert false; return }
+        let linked = false
+        for mark in w.slab.v.decl.marks.view_of() {
+            if mark.node == node && mark.extra == plasma.MARK_FIELD_STATE {
+                linked = (mark.aux0.to_u64() | (mark.aux1.to_u64() << 32u64)) == panel.bits
+            }
+        }
+        assert linked
+        let off = plasma.combo_option(tracks(),7)
+        assert w.a11y.node(off) is .Some(n) && n.role is .Button && (n.flags & ui.DISABLED) != 0
+        assert std.text.contains(w.a11y.speak(off),"Offline")
+        combo_press(mut w,mut a,off,false)
+        combo_input(mut w,mut a,.Activate { id: off })
+        assert !a.demo.box.selected(7) && a.root.overlay_count() == 1
+        combo_input(mut w,mut a,.Focus(field))
+        combo_input(mut w,mut a,.Key { key: .Up })
+        assert a.demo.box.active() == 61
+        combo_input(mut w,mut a,.Key { key: .Down })
+        combo_input(mut w,mut a,.Key { key: .Down })
+        assert a.demo.box.active() == 18 && w.focused() == field
+        if keys { combo_input(mut w,mut a,.Key { key: .Enter }) }
+        else { combo_press(mut w,mut a,plasma.combo_option(tracks(),18),false) }
+        assert a.demo.box.selected(18) && w.focused() == field && a.root.overlay_count() == 0
+        let remove = plasma.button_id(tracks().child("below").child("tags").index(18).child("remove"))
+        assert std.text.contains(w.a11y.speak(remove),"Remove Drums")
+        combo_input(mut w,mut a,.Key { key: .Down })
+        combo_load(mut w,mut a,keys)
+        assert w.a11y.node(plasma.combo_option(tracks(),18)) is .Some(n) && (n.flags & ui.SELECTED) != 0
+        combo_press(mut w,mut a,show,keys)
+        combo_press(mut w,mut a,remove,keys)
+        assert !a.demo.box.selected(18) && w.focused() == field
+        combo_press(mut w,mut a,mode_button(),keys)
+        assert !a.demo.box.multiple()
+        combo_input(mut w,mut a,.Commit { text: "p" })
+        combo_load(mut w,mut a,keys)
+        combo_press(mut w,mut a,plasma.combo_option(tracks(),61),keys)
+        assert a.demo.box.selected(61) && a.demo.box.query() == "Piano"
+    }
+}
+
+test "combobox late results retry creation and empty Backspace" {
+    for keys in [true,false] {
+        let a = ComboApp {}
+        let w = ui.Scene.new<ComboMsg>(270.0,400.0)
+        combo_step(mut w,mut a)
+        combo_input(mut w,mut a,.Focus(track_field()))
+        combo_input(mut w,mut a,.Commit { text: "fa" })
+        let old = a.demo.box.revision()
+        combo_input(mut w,mut a,.Commit { text: "il" })
+        assert !a.demo.box.resolve(old,[]) && !a.demo.box.fail(old)
+        combo_load(mut w,mut a,keys)
+        assert a.demo.box.phase() == .Failed
+        combo_press(mut w,mut a,results().child("retry"),keys)
+        combo_load(mut w,mut a,keys)
+        assert a.demo.box.phase() == .Empty
+        let create = plasma.button_id(results().child("create"))
+        assert std.text.contains(w.a11y.speak(create),"Create fail")
+        combo_press(mut w,mut a,create,keys)
+        assert a.demo.box.selected(100) && w.focused() == track_field()
+        combo_input(mut w,mut a,.Key { key: .Down })
+        combo_load(mut w,mut a,keys)
+        combo_input(mut w,mut a,.Key { key: .Enter })
+        assert a.demo.box.selected(100) && a.demo.box.selected(42)
+        combo_input(mut w,mut a,.Key { key: .Backspace })
+        assert a.demo.box.selected(100) && !a.demo.box.selected(42)
+        combo_input(mut w,mut a,.Key { key: .Backspace })
+        assert !a.demo.box.selected(100)
+    }
+}
+
+test "combobox host dismissals clear only on second Escape and retire removed trigger" {
+    let a = ComboApp {}
+    let w = ui.Scene.new<ComboMsg>(270.0,400.0)
+    combo_step(mut w,mut a)
+    combo_input(mut w,mut a,.Focus(track_field()))
+    combo_input(mut w,mut a,.Commit { text: "dr" })
+    let esc = ui.engine.HostEvent { kind: ui.engine.EV_KEY,mods: 0,a: 27,b: 0,t_ns: 0 }
+    let down = ui.engine.HostEvent { kind: ui.engine.EV_DOWN,mods: 0,a: 160,b: 160,t_ns: 0 }
+    for ev in [esc,ui.engine.HostEvent { kind: ui.engine.EV_UP,..down }] {
+        if ev.kind == ui.engine.EV_UP { assert a.demo.box.host(a.root,tracks(),w,down) is .Consume }
+        let .Request(r) = a.demo.box.host(a.root,tracks(),w,ev) else { assert false; return }
+        ui.dispatch_with(mut w,mut a,.Demo(.Box(.Dismiss(r))),combo_draw,combo_on)
+        combo_step(mut w,mut a)
+        assert a.root.overlay_count() == 0 && w.focused() == track_field()
+        if ev.kind == ui.engine.EV_KEY {
+            assert a.demo.box.query() == "dr"
+            combo_input(mut w,mut a,.Key { key: .Escape })
+            assert a.demo.box.query() == ""
+        }
+        combo_input(mut w,mut a,.Key { key: .Down })
+    }
+    let cmds = ui.Cmds.new<ComboMsg>()
+    a.demo.box.unmount(mut a.root,tracks(),mut cmds,w,[plasma.FocusTarget { id: mode_button() }])
+    assert a.root.overlay_count() == 0 && cmds.pop() is .Some(.Focus(id)) && id == mode_button()
+}
+
+test "combobox rejects broken IDs and labels" {
+    for bad in [plasma.ComboItem { id: 0,label: "Zero" },plasma.ComboItem { id: 1,label: " " },
+        plasma.ComboItem { id: 3,label: "Duplicate" },plasma.ComboItem { id: 4,label: "One" }] {
+        let a = ComboApp {}
+        let w = ui.Scene.new<ComboMsg>(270.0,400.0)
+        combo_step(mut w,mut a)
+        combo_input(mut w,mut a,.Focus(track_field()))
+        combo_input(mut w,mut a,.Key { key: .Down })
+        let rev = a.demo.box.revision()
+        assert !a.demo.box.resolve(rev,[plasma.ComboItem { id: 3,label: "One" },bad.clone()])
+        assert a.demo.box.phase() == .Failed
+    }
+}
+
+test "combobox fits narrow layouts and allocates nothing on warm redraw" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [true,false] {
+                let a = ComboApp { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<ComboMsg>(270.0,400.0)
+                combo_step(mut w,mut a)
+                combo_input(mut w,mut a,.Focus(track_field()))
+                combo_input(mut w,mut a,.Key { key: .Down })
+                combo_load(mut w,mut a,false)
+                for i in 0..w.slab.v.decl.len() {
+                    let r = w.rect_of(w.slab.v.decl.id[i]) ?? ui.Rect.new(-1.0,-1.0,0.0,0.0)
+                    assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                }
+                for _ in 0..10 { w.invalidate(); combo_step(mut w,mut a) }
+                let before = std.perf.heap_allocs()
+                for _ in 0..100 { w.invalidate(); combo_step(mut w,mut a) }
+                assert std.perf.heap_allocs() == before
+            }
+        }
+    }
+}

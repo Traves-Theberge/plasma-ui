@@ -1,0 +1,245 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum CodeKind { Plain, Keyword, Comment, String, Number }
+
+/// Half-open UTF-8 byte offsets in the original source, including CR and tabs.
+@derive(Copy, Eq)
+pub struct CodeSpan { start: u64, end: u64, kind: CodeKind }
+
+priv fn code_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+priv fn code_word(b: u8) -> bool {
+    b >= 128 || b == 95 || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+/// Small lexer for examples. No raw literals or nested block comments.
+pub fn code_tokens(text: str, keywords: [str]) -> Vec<CodeSpan> {
+    let out: Vec<CodeSpan> = []
+    let i = 0u64
+    while i < text.len {
+        let start = i
+        let b = text.byte(i)
+        i += 1
+        let kind = CodeKind.Plain
+        if b == 47 && i < text.len && text.byte(i) == 47 {
+            while i < text.len && text.byte(i) != 10 { i += 1 }
+            kind = .Comment
+        } else if b == 47 && i < text.len && text.byte(i) == 42 {
+            i += 1
+            while i < text.len {
+                if text.byte(i) == 42 && i+1 < text.len && text.byte(i+1) == 47 { i += 2; break }
+                i += 1
+            }
+            kind = .Comment
+        } else if b == 34 || b == 39 {
+            while i < text.len && text.byte(i) != 10 {
+                let c = text.byte(i)
+                i += 1
+                if c == b { break }
+                if c == 92 && i < text.len { i += 1 }
+            }
+            kind = .String
+        } else if code_digit(b) {
+            while i < text.len && (code_digit(text.byte(i)) || text.byte(i) == 95) { i += 1 }
+            if i+1 < text.len && text.byte(i) == 46 && code_digit(text.byte(i+1)) {
+                i += 1
+                while i < text.len && code_digit(text.byte(i)) { i += 1 }
+            }
+            kind = .Number
+        } else if code_word(b) {
+            while i < text.len && (code_word(text.byte(i)) || code_digit(text.byte(i))) { i += 1 }
+            for word in keywords {
+                if word.len == i-start && text[start..i] == word { kind = .Keyword; break }
+            }
+        }
+        if !(kind is .Plain) { out.push(CodeSpan { start,end: i,kind }) }
+    }
+    move out
+}
+
+struct CodeRun { text: str, kind: CodeKind }
+struct CodeRow { number: str, first: u64, limit: u64, highlight: bool = false }
+
+@derive(Copy)
+pub enum CodeEvent { Copy, Scroll(ScrollEvent) }
+
+/// Keep this index in application state. Copy the original, never the display runs.
+pub struct CodeBlock {
+    source: str
+    numbers: bool = true
+    copy: CopyButton = CopyButton.new()
+    area: ScrollArea = ScrollArea.new()
+    priv rows: Vec<CodeRow> = Vec.new<CodeRow>()
+    priv runs: Vec<CodeRun> = Vec.new<CodeRun>()
+    priv columns: u64 = 0
+}
+
+/// Width of a line in monospace cells. Count two for anything outside ASCII,
+/// so wide characters never run past the scrollable area.
+fn code_cells(columns: u64, text: str) -> u64 {
+    let n = columns
+    for i in 0..text.len { if text.byte(i) >= 192 { n += 1 } }
+    n
+}
+
+fn code_cell<Msg>(mut v: ui.View<Msg>, p: Palette) -> f32 {
+    v.measure_text("0",ui.Font.sized(p.tokens.type_scale.body,ui.FACE_MONO))
+}
+
+/// A line number column that fits the last line, and at least two digits.
+fn code_digits<Msg>(mut v: ui.View<Msg>, p: Palette, lines: u64) -> f32 {
+    let n = 2u64
+    let rest = lines/100
+    while rest > 0 { n += 1; rest = rest/10 }
+    code_cell(mut v,p)*n.to_f32()
+}
+
+fn code_expand(text: str, mut column: u64) -> str {
+    let out = ""
+    let from = 0u64
+    for i in 0..text.len {
+        if text.byte(i) == 9 {
+            out.push(text[from..i])
+            from = i+1
+            let n = 4-column%4
+            for _ in 0..n { out.push(" ") }
+            column += n
+        } else if text.is_char_boundary(i) { column += 1 }
+    }
+    out.push(text[from..text.len])
+    out
+}
+
+/// Ignore invalid ranges and those preceding the last accepted end. Plain
+/// gaps always remain visible. Highlight line numbers are one-based.
+pub fn CodeBlock.new(text: str, spans: [CodeSpan], highlights: [u64]) -> CodeBlock {
+    let block = CodeBlock { source: text.clone() }
+    let tokens: Vec<CodeSpan> = []
+    let last = 0u64
+    for s in spans {
+        if s.start >= last && s.start < s.end && s.end <= text.len &&
+            text.is_char_boundary(s.start) && text.is_char_boundary(s.end) {
+            tokens.push(s)
+            last = s.end
+        }
+    }
+    let at = 0u64
+    let token = 0u64
+    loop {
+        let next = at
+        while next < text.len && text.byte(next) != 10 { next += 1 }
+        let end = if next < text.len && next > at && text.byte(next-1) == 13 { next-1 } else { next }
+        let first = block.runs.len()
+        let columns = 0u64
+        let line = at
+        while at < end {
+            while token < tokens.len() && tokens[token].end <= at { token += 1 }
+            let stop = end
+            let kind = CodeKind.Plain
+            if token < tokens.len() {
+                let span = tokens[token]
+                if span.start > at { stop = std.num.min<u64>(end,span.start) }
+                else { stop = std.num.min<u64>(end,span.end); kind = span.kind }
+            }
+            let part = code_expand(text[at..stop],mut columns)
+            block.runs.push(CodeRun { text: move part,kind })
+            at = stop
+        }
+        block.columns = std.num.max<u64>(block.columns,code_cells(columns,text[line..end]))
+        let n = block.rows.len()+1
+        block.rows.push(CodeRow { number: "${n}",first,limit: block.runs.len() })
+        if next == text.len { break }
+        at = next+1
+    }
+    for n in highlights {
+        if n > 0 && n <= block.rows.len() { block.rows[n-1].highlight = true }
+    }
+    move block
+}
+
+pub fn CodeBlock.len(b: CodeBlock) -> u64 { b.rows.len() }
+
+/// Read the exact displayed line without its gutter (zero-based).
+pub fn CodeBlock.line(b: CodeBlock, i: u64) -> str {
+    let text = ""
+    if i < b.rows.len() {
+        for j in b.rows[i].first..b.rows[i].limit { text.push(b.runs[j].text) }
+    }
+    text
+}
+
+pub fn CodeBlock.handle(mut b: CodeBlock, event: CodeEvent) {
+    match event { .Copy => b.copy.request(), .Scroll(e) => b.area.handle(e) }
+}
+
+fn code_height(p: Palette) -> f32 { p.metrics().control-p.tokens.space.related }
+
+fn code_frame<Msg>(mut v: ui.View<Msg>, key: str, width: f32, p: Palette) -> ui.Group {
+    let style = direction_style(mut v,.LeftToRight,ui.Style { clip_children: true,
+        ..card_surface(p,.Some(ink(p.border))) })
+    v.open_col(key,ui.Box { w: .Fixed(width),style })
+}
+
+fn code_header<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.Group {
+    let m = p.metrics()
+    v.open_row("header",ui.Box { w: .Fill,align: .Center,gap: m.stack,pad: ui.Insets { left: m.gap,right: m.stack,top: m.stack,bottom: m.stack } })
+}
+
+fn code_window<Msg>(mut v: ui.View<Msg>, count: u64, offset: f32, height: f32, h: f32) -> (u64,u64) {
+    let first = std.num.min<u64>(count,(offset/h).to_u64())
+    let end = std.num.min<u64>(count,first+(height/h).to_u64()+2)
+    if first > 0 { v.spacer("before",.Fill,.Fixed(first.to_f32()*h)) }
+    (first,end)
+}
+
+fn code_tail<Msg>(mut v: ui.View<Msg>, count: u64, end: u64, h: f32) {
+    if end < count { v.spacer("after",.Fill,.Fixed((count-end).to_f32()*h)) }
+}
+
+priv fn code_ink(kind: CodeKind, p: Palette) -> u32 {
+    match kind { .Plain => p.text, .Comment => p.muted, .Keyword => p.accent,
+        .String => p.success, .Number => p.warning }
+}
+
+/// height excludes the header. Settle area at root.child("scroll").child("body") after layout.
+pub fn CodeBlock.render<Msg>(b: CodeBlock, mut v: ui.View<Msg>, key: str, language: str,
+    width: f32, height: f32, p: Palette, send: |CodeEvent| -> Msg) {
+    let frame = code_frame(mut v,key,width,p)
+    let head = code_header(mut v,p)
+    let title = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.text)
+    v.text_box("language",language,.Fill,.Hug,title)
+    b.copy.render(mut v,"copy","Copy",Button { size: .Small },p,send(.Copy))
+    v.end(move head)
+    let size = p.tokens.type_scale.body
+    let gutter = if b.numbers { code_digits(mut v,p,b.len())+p.metrics().gap*3.0 } else { p.metrics().gap }
+    let spec = ScrollSpec { width,height,axes: .Both,content_width: gutter+size+code_cell(mut v,p)*b.columns.to_f32(),
+        fades: false,bars: false }
+    v.scope("scroll",|move e: ScrollEvent| -> Msg { send(.Scroll(e)) }) { mut v =>
+        b.body(mut v,language,spec,p)
+    }
+    v.end(move frame)
+}
+
+priv fn CodeBlock.body(b: CodeBlock, mut v: ui.View<ScrollEvent>, language: str, spec: ScrollSpec,
+    p: Palette) {
+    b.area.render(mut v,"body",language,spec,p,|e| e) { mut v =>
+        let h = code_height(p)
+        let size = p.tokens.type_scale.body
+        let gutter = if b.numbers { code_digits(mut v,p,b.len())+p.metrics().gap*3.0 } else { p.metrics().gap }
+        let (first,end) = code_window(mut v,b.len(),b.area.y.offset,spec.height,h)
+        let digits = type_style(mut v,size,ui.FACE_MONO,p.muted)
+        let mark = v.style(ui.Style { bg: .Some(ink(p.control)) })
+        for i in first..end {
+            let row = v.open_row_at("line",i,ui.Box { w: .Fill,h: .Fixed(h),align: .Center,
+                style: if b.rows[i].highlight { mark } else { ui.StyleId.none() } })
+            v.spacer("margin",.Fixed(p.metrics().gap),.Fill)
+            if b.numbers { v.text_box("number",b.rows[i].number,.Fixed(gutter-p.metrics().gap),.Hug,digits) }
+            for j in b.rows[i].first..b.rows[i].limit {
+                let style = type_style(mut v,size,ui.FACE_MONO,code_ink(b.runs[j].kind,p))
+                v.label_styled(b.runs[j].text,style)
+            }
+            v.end(move row)
+        }
+        code_tail(mut v,b.len(),end,h)
+    }
+}

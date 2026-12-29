@@ -1,0 +1,244 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum SourceMsg { Demo(gallery.CodeDemoEvent) }
+
+struct SourceFixture {
+    demo: gallery.CodeDemo = gallery.CodeDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    width: f32 = 440.0
+    rtl: bool = false
+}
+
+priv fn source_draw(s: SourceFixture, mut v: ui.View<SourceMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { style })
+    s.demo.view(mut v,s.width,s.theme.palette(),|e| SourceMsg.Demo(e))
+    v.end(move host)
+}
+
+priv fn source_on(mut s: SourceFixture, move msg: SourceMsg, move cmds: ui.Cmds<SourceMsg>) -> ui.Cmds<SourceMsg> {
+    match move msg { .Demo(e) => s.demo.handle(e) }
+    move cmds
+}
+
+priv fn source_step(mut w: ui.Scene<SourceMsg>, mut s: SourceFixture) {
+    let sh = ui.FakeShell {}
+    for _ in 0..5u64 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},source_draw)
+        if !s.demo.settle(mut w,ui.key("host"),s.width,s.theme.palette()) { return }
+    }
+    assert false
+}
+
+priv fn source_input(mut w: ui.Scene<SourceMsg>, mut s: SourceFixture, ev: ui.Input) {
+    w.input_with(mut s,ev,source_draw,source_on)
+    source_step(mut w,mut s)
+}
+
+priv fn source_click(mut w: ui.Scene<SourceMsg>, mut s: SourceFixture, id: ui.Id) {
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.x >= 0.0 && r.right() <= s.width
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    source_input(mut w,mut s,.Move { x,y })
+    source_input(mut w,mut s,.Down { x,y })
+    source_input(mut w,mut s,.Up { x,y })
+}
+
+priv fn source_header(key: str) -> ui.Id { ui.key("host").child("code").child(key).child("header") }
+priv fn source_root(key: str) -> ui.Id { ui.key("host").child("code").child(key).child("scroll").child("body") }
+
+test "code and diff accept input in a narrow RTL host" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let s = SourceFixture { rtl: true,width: 360.0,theme: plasma.Theme { mode,density } }
+            let w = ui.Scene.new<SourceMsg>(s.width,400.0)
+            source_step(mut w,mut s)
+            let block = source_root("block")
+            let id = plasma.scroll_area_id(block)
+            assert std.text.contains(w.a11y.speak(id),"Blood")
+            let copy = plasma.button_id(source_header("block").child("copy"))
+            source_click(mut w,mut s,copy)
+            assert s.demo.clipboard(0,|text| std.text.contains(text,"peak"))
+            assert !s.demo.block.copy.take()
+            source_input(mut w,mut s,.Focus(copy))
+            source_input(mut w,mut s,.Key { key: .Tab })
+            assert w.focused() == id
+            source_input(mut w,mut s,.Key { key: .Right })
+            let stepped = s.demo.block.area.x.offset
+            assert stepped > 0.0
+            source_input(mut w,mut s,.Wheel { x: 80.0,y: 60.0,dx: 20.0,dy: 16.0 })
+            assert s.demo.block.area.x.offset > stepped
+            source_input(mut w,mut s,.Wheel { x: 80.0,y: 60.0,dy: 16.0 })
+            assert s.demo.block.area.y.offset > 0.0
+            let head = source_header("changes")
+            assert !s.demo.changes.side_by_side(s.width,s.theme.palette())
+            let first = plasma.scroll_viewport(source_root("changes")).child("align").child("content").child("line")
+            assert std.text.contains(w.a11y.speak(first.index(0).child("left").child("sign").child("meaning")),"removed")
+            assert std.text.contains(w.a11y.speak(first.index(1).child("left").child("sign").child("meaning")),"added")
+            source_click(mut w,mut s,plasma.button_id(head.child("context")))
+            assert s.demo.changes.expanded
+            source_click(mut w,mut s,plasma.button_id(head.child("next")))
+            assert s.demo.changes.status == "change 2 of 2"
+            assert s.demo.changes.area.y.offset > 0.0
+            source_input(mut w,mut s,.Focus(plasma.scroll_area_id(source_root("changes"))))
+            source_input(mut w,mut s,.Key { key: .F { n: 7 },mods: ui.Mods { shift: true } })
+            assert s.demo.changes.current == 0
+        }
+    }
+}
+
+test "source token ranges and original bytes survive malformed spans" {
+    let text = "let π = 2.5 // ok\r\n\t\"hi\" /* x */"
+    let tokens = plasma.code_tokens(text,["let"])
+    assert tokens.len() == 5
+    assert tokens[0].kind is .Keyword && tokens[1].kind is .Number
+    assert tokens[2].kind is .Comment && tokens[3].kind is .String && tokens[4].kind is .Comment
+    let b = plasma.CodeBlock.new(text,[plasma.CodeSpan { start: 0,end: 5,kind: .String },
+        plasma.CodeSpan { start: 4,end: 6,kind: .Keyword },plasma.CodeSpan { start: 0,end: 9,kind: .Number },
+        plasma.CodeSpan { start: 7,end: 6,kind: .Keyword },plasma.CodeSpan { start: 9,end: 999,kind: .Plain }],[1])
+    assert b.source == text && b.len() == 2
+    assert b.line(0) == "let π = 2.5 // ok" && b.line(1) == "    \"hi\" /* x */"
+    assert plasma.CodeBlock.new("",[],[]).len() == 1
+}
+
+priv fn source_rebuild(a: str, b: str, fallback: bool) {
+    let d = plasma.Diff.new(a,b)
+    assert d.fallback == fallback
+    let before = ""
+    let after = ""
+    for i in 0..d.lines.len() {
+        if !(d.lines[i].kind is .Added) { before.push(d.lines[i].text) }
+        if !(d.lines[i].kind is .Removed) { after.push(d.lines[i].text) }
+    }
+    assert before == a && after == b
+    assert (d.hunks.len() == 0) == (a == b)
+}
+
+test "line diff preserves endings, repeated lines and bounded replacement" {
+    for a in ["","a\n","a\nπ\nb","a\na\nb\n","\r\n"] {
+        for b in ["","a\n","π\nb","b\na\n","\n"] { source_rebuild(a,b,false) }
+    }
+    let a = ""
+    let b = ""
+    for _ in 0..510u64 { a.push("a\n"); b.push("b\n") }
+    source_rebuild(a,b,true)
+    let lines: Vec<plasma.DiffLine> = []
+    lines.push(plasma.DiffLine { kind: .Removed,text: "a" })
+    lines.push(plasma.DiffLine { kind: .Added,text: "b" })
+    let d = plasma.Diff.from_lines(move lines)
+    assert d.hunks.len() == 1 && d.row_count(false) == 2 && d.row_count(true) == 1
+}
+
+test "virtual source reaches the last line and limits scene size" {
+    let text = ""
+    for _ in 0..99_999u64 { text.push("x\n") }
+    for _ in 0..4096u64 { text.push("π") }
+    let s = SourceFixture {}
+    s.demo.block = plasma.CodeBlock.new(text,[],[])
+    let w = ui.Scene.new<SourceMsg>(440.0,400.0)
+    source_step(mut w,mut s)
+    assert s.demo.block.len() == 100_000
+    source_input(mut w,mut s,.Focus(plasma.scroll_area_id(source_root("block"))))
+    source_input(mut w,mut s,.Key { key: .End })
+    assert s.demo.block.area.y.offset > 2_000_000.0
+    assert s.demo.block.area.x.limit() > 20_000.0
+    assert w.slab.v.node_count() < 220
+    let last = plasma.scroll_viewport(source_root("block")).child("align").child("content").child("line").index(99_999)
+    assert w.rect_of(last) is .Some(_)
+}
+
+test "split layout and warm frame allocations" {
+    let s = SourceFixture { width: 740.0 }
+    let w = ui.Scene.new<SourceMsg>(740.0,400.0)
+    source_step(mut w,mut s)
+    let layout = plasma.button_id(source_header("changes").child("layout"))
+    source_click(mut w,mut s,layout)
+    assert !s.demo.changes.split
+    source_click(mut w,mut s,layout)
+    assert s.demo.changes.split
+    for _ in 0..20u64 { w.invalidate(); source_step(mut w,mut s) }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 { w.invalidate(); source_step(mut w,mut s) }
+    let used = std.perf.heap_allocs()-before
+    // View.scope starts a fresh message vector per ScrollArea.
+    assert used <= 200
+}
+
+test "empty diff, one-sided split and focused shortcuts" {
+    let s = SourceFixture { width: 740.0 }
+    let w = ui.Scene.new<SourceMsg>(740.0,400.0)
+    let head = source_header("changes")
+    s.demo.changes = plasma.Diff.new("a","a")
+    source_step(mut w,mut s)
+    assert std.text.contains(w.a11y.speak(head.child("status")),"No differences")
+    assert w.rect_of(plasma.button_id(head.child("next"))) is .None
+    let line = plasma.scroll_viewport(source_root("changes")).child("align").child("content").child("line").index(0)
+    s.demo.changes = plasma.Diff.new("","new")
+    w.invalidate()
+    source_step(mut w,mut s)
+    assert std.text.contains(w.a11y.speak(line.child("right").child("text")),"new")
+    s.demo.changes = plasma.Diff.new("old","")
+    w.invalidate()
+    source_step(mut w,mut s)
+    assert std.text.contains(w.a11y.speak(line.child("left").child("text")),"old")
+    s.demo.changes = plasma.Diff.new("a\n1\nb","c\n1\nd")
+    w.invalidate()
+    source_step(mut w,mut s)
+    source_input(mut w,mut s,.Focus(plasma.scroll_area_id(source_root("block"))))
+    source_input(mut w,mut s,.Key { key: .F { n: 7 } })
+    assert s.demo.changes.current == 0
+    source_input(mut w,mut s,.Focus(plasma.scroll_area_id(source_root("changes"))))
+    source_input(mut w,mut s,.Key { key: .F { n: 7 } })
+    assert s.demo.changes.current == 1
+    source_click(mut w,mut s,plasma.button_id(head.child("previous")))
+    assert s.demo.changes.current == 0
+}
+
+test "a new diff starts at the top and keeps its line between layouts" {
+    let s = SourceFixture { width: 740.0 }
+    let w = ui.Scene.new<SourceMsg>(740.0,400.0)
+    // Two changed lines are two rows side by side and four in one column.
+    let before = "a\nb\n1\n2\n3\n4\n5\n6\n7\n8\n9\nz"
+    let after = "c\nd\n1\n2\n3\n4\n5\n6\n7\n8\n9\ny"
+    s.demo.changes = plasma.Diff.new(before,after)
+    source_step(mut w,mut s)
+    let line = plasma.scroll_viewport(source_root("changes")).child("align").child("content").child("line")
+    let port = w.rect_of(plasma.scroll_viewport(source_root("changes"))) ?? ui.Rect.zero()
+    let h = (w.rect_of(line.index(0)) ?? ui.Rect.zero()).h
+    source_input(mut w,mut s,.Wheel { x: port.x+20.0,y: port.y+20.0,dy: 2.0*h })
+    assert s.demo.changes.area.y.offset == 2.0*h
+    s.width = 440.0
+    w.invalidate()
+    source_step(mut w,mut s)
+    assert !s.demo.changes.side_by_side(s.width,s.theme.palette())
+    assert s.demo.changes.area.y.offset == 4.0*h
+    s.width = 740.0
+    w.invalidate()
+    source_step(mut w,mut s)
+    assert s.demo.changes.area.y.offset == 2.0*h
+    s.demo.changes = plasma.Diff.new(before,after)
+    w.invalidate()
+    source_step(mut w,mut s)
+    assert s.demo.changes.area.y.offset == 0.0
+    assert (w.rect_of(line.index(0)) ?? ui.Rect.zero()).y == port.y
+}
+
+test "compare warmed source redraws" {
+    for count in [12u64,100_000u64] {
+        let s = SourceFixture {}
+        let text = ""
+        for _ in 1u64..count { text.push("hello\n") }
+        s.demo.block = plasma.CodeBlock.new(text,[],[])
+        let w = ui.Scene.new<SourceMsg>(440.0,400.0)
+        for _ in 0..20u64 { w.invalidate(); source_step(mut w,mut s) }
+        let before = std.perf.heap_allocs()
+        let start = std.perf.now_ns()
+        for _ in 0..200u64 { w.invalidate(); source_step(mut w,mut s) }
+        let elapsed = std.perf.now_ns()-start
+        let used = std.perf.heap_allocs()-before
+        provide { std.sys.SystemStdio } { std.sys.Stdio.eprintln("bench lines=${count} elapsed=${elapsed} used=${used}") }
+        assert used <= 400
+    }
+}

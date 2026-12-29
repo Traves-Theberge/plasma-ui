@@ -1,0 +1,155 @@
+namespace plasma
+
+pub struct CarouselSlide {
+    key: u64
+    label: str
+}
+
+@derive(Copy)
+pub enum CarouselEvent { Previous, Next, Pick(u64), Slot(u64), Toggle }
+
+/// A small deck. Keys are nonzero and unique. A zero period omits playback.
+pub struct Carousel {
+    priv keys: Vec<u64> = []
+    priv names: Vec<str> = []
+    priv at: u64 = 0
+    priv wrap: bool = false
+    priv period: u64 = 0
+    priv timer: Interval = Interval {}
+    priv playing: bool = false
+    priv reduced: bool = false
+    priv manual: bool = false
+}
+
+/// Reject the entire deck on invalid data. Markers occupy 28 points each.
+pub fn Carousel.new(slides: [CarouselSlide], wrap: bool = false, period_ns: u64 = 0) -> Carousel {
+    let c = Carousel { wrap,period: period_ns,playing: period_ns != 0 && slides.len > 1 }
+    for i in 0..slides.len {
+        let s = slides[i]
+        if s.key == 0 || std.text.trim_start_view(s.label).len() == 0 { return Carousel {} }
+        for key in c.keys { if key == s.key { return Carousel {} } }
+        c.keys.push(s.key)
+        c.names.push("${s.label}, slide ${i+1} of ${slides.len}")
+    }
+    move c
+}
+
+/// Zero means there is no slide.
+pub fn Carousel.current(c: Carousel) -> u64 {
+    if c.at < c.keys.len() { c.keys[c.at] } else { 0 }
+}
+
+/// Consume after handling a manual change. Automatic changes stay silent.
+pub fn Carousel.take_announcement(mut c: Carousel) -> str {
+    if !c.manual { return "" }
+    c.manual = false
+    c.names[c.at].clone()
+}
+
+priv fn Carousel.can_step(c: Carousel, forward: bool) -> bool {
+    c.keys.len() > 1 && (c.wrap || if forward { c.at+1 < c.keys.len() } else { c.at > 0 })
+}
+
+priv fn Carousel.stop(mut c: Carousel) {
+    c.playing = false
+    c.timer.cancel()
+}
+
+/// Root is the enclosing column shared by open_slide and controls. Return
+/// focus to the marker when a step disables the button that invoked it.
+pub fn Carousel.handle<Msg>(mut c: Carousel, event: CarouselEvent, root: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    let n = c.keys.len()
+    if n < 2 { return }
+    let target = c.at
+    match event {
+        .Toggle => {
+            if c.playing { c.stop() }
+            else if !c.reduced && c.period != 0 && c.can_step(true) { c.playing = true }
+            return
+        }
+        .Previous => if c.can_step(false) { target = (c.at+n-1)%n }
+        .Next => if c.can_step(true) { target = (c.at+1)%n }
+        .Slot(i) => if i < n { target = i }
+        .Pick(key) => for i in 0..n { if c.keys[i] == key { target = i; break } }
+    }
+    if target == c.at { return }
+    c.at = target
+    c.manual = true
+    c.stop()
+    if event is .Pick || !c.can_step(event is .Next) { cmds.focus(root.child("nav").child("markers")) }
+}
+
+/// Call after layout and input. Pass the application's motion override too.
+/// A hold discards elapsed time so leaving always gives a full reading period.
+pub fn Carousel.settle<Msg>(mut c: Carousel, scene: ui.Scene<Msg>, root: ui.Id, now: u64, reduced: bool) -> bool {
+    let blocked = reduced || !(scene.motion.pref is .Full)
+    let changed = blocked != c.reduced
+    c.reduced = blocked
+    if blocked { c.stop() }
+    if !c.playing { return changed }
+    let inside = if scene.rect_of(root) is .Some(r) { r.contains(scene.eph.pointer_x,scene.eph.pointer_y) } else { true }
+    if inside || (scene.slab.v.decl.find(scene.focused()) is .Some(i) && contains_focus(scene,root,[],i)) {
+        c.timer.cancel()
+    } else if c.timer.wakeup() is .Idle {
+        c.timer.start(now,c.period)
+        if c.timer.wakeup() is .Idle { c.stop(); return true }
+    }
+    changed
+}
+
+pub fn Carousel.wakeup(c: Carousel) -> ui.Wakeup { c.timer.wakeup() }
+
+pub fn Carousel.advance(mut c: Carousel, now: u64) -> bool {
+    if !c.timer.poll(now) { return false }
+    c.at = (c.at+1)%c.keys.len()
+    c.manual = false
+    if !c.can_step(true) || c.timer.wakeup() is .Idle { c.stop() }
+    true
+}
+
+/// Draw only current() inside the returned group. Close with v.end(move group).
+pub fn Carousel.open_slide<Msg>(c: Carousel, mut v: ui.View<Msg>, box: ui.Box) -> Option<ui.Group> {
+    if c.current() == 0 { return .None }
+    let group = v.open_col_ix(c.current(),box)
+    v.describe(0u8,c.names[c.at])
+    .Some(move group)
+}
+
+pub fn Carousel.controls<Msg>(c: Carousel, mut v: ui.View<Msg>, p: Palette, send: fn(CarouselEvent) -> Msg) {
+    let n = c.keys.len()
+    if n == 0 { return }
+    let rtl = v.rtl()
+    let h = p.metrics().control
+    let nav = v.open_row("nav",ui.Box { gap: 8.0,align: .Center,justify: .Center })
+    Button { focus: .Strong,disabled: !c.can_step(false) }.icon(mut v,"previous","Previous slide",if rtl { "›" } else { "‹" },p,send(.Previous))
+    let ring = v.style(ui.Style { focus_for: v.scope_id().child("markers"),radius: p.tokens.corners.control })
+    let markers = v.open_row("markers",ui.Box { w: .Hug,h: .Fixed(h),style: ring })
+    for i in 0..n {
+        let cell = v.open_col_ix(c.keys[i],ui.Box { w: .Fixed(28.0),h: .Fill,align: .Center,justify: .Center })
+        let on = i == c.at
+        let dot = v.style(ui.Style { radius: 4.0,bg: .Some(ink(if on { p.accent } else { p.muted })) })
+        v.rect("dot",ui.Box { w: .Fixed(if on { 20.0 } else { 8.0 }),h: .Fixed(8.0),style: dot })
+        v.end(move cell)
+    }
+    v.end(move markers)
+    v.describe(ui.SELECTABLE | ui.SELECTED,c.names[c.at])
+    v.on_key(.Home,ui.Mods {},send(.Pick(c.keys[0])))
+    v.on_key(.End,ui.Mods {},send(.Pick(c.keys[n-1])))
+    v.on_key(if rtl { .Right } else { .Left },ui.Mods {},send(.Previous))
+    v.on_key(if rtl { .Left } else { .Right },ui.Mods {},send(.Next))
+    v.on_input { move e =>
+        if e.kind is .Down { button: .Left,.. } && e.x >= 0.0 && e.x < e.rect.w {
+            let slot = (e.x/28.0).to_u64()
+            if slot < n { return .Send(send(.Slot(if rtl { n-1-slot } else { slot }))) }
+        }
+        .Pass
+    }
+    Button { focus: .Strong,disabled: !c.can_step(true) }.icon(mut v,"next","Next slide",if rtl { "‹" } else { "›" },p,send(.Next))
+    v.end(move nav)
+    if c.period != 0 {
+        let row = v.open_row("playback",ui.Box { justify: .Center })
+        Button { focus: .Strong,disabled: c.reduced || !c.can_step(true) }.render_for(mut v,"toggle",
+            if c.playing { "Pause" } else { "Play" },"slideshow",p,send(.Toggle))
+        v.end(move row)
+    }
+}

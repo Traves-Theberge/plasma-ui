@@ -1,0 +1,73 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum TestStatus { Passed, Failed, Skipped, Running }
+
+pub struct TestCase {
+    key: u64
+    suite: str
+    name: str
+    status: TestStatus
+    duration: str
+    failure: str = ""
+}
+
+@derive(Copy)
+pub enum TestResultsEvent { Filter, Rerun, Tests(ResultMove) }
+
+pub struct TestResults {
+    cases: Vec<TestCase>
+    failed_only: bool = false
+    summary: str = ""
+    pending: str = ""
+    list: ResultList = ResultList {}
+}
+
+pub fn TestResults.new(cases: [TestCase]) -> TestResults {
+    let s = TestResults { cases: [] }
+    for item in cases { s.cases.push(item.clone()) }
+    s.rebuild()
+    move s
+}
+
+priv fn TestResults.rebuild(mut s: TestResults) {
+    s.list = ResultList {}
+    let passed = 0u64
+    let failed = 0u64
+    let skipped = 0u64
+    let running = 0u64
+    for item in s.cases {
+        let (word,glyph) = match item.status {
+            .Passed => { passed += 1; ("Passed",Glyph.Check) }
+            .Failed => { failed += 1; ("Failed",Glyph.Alert) }
+            .Skipped => { skipped += 1; ("Skipped",Glyph.Close) }
+            .Running => { running += 1; ("Running",Glyph.Arrow) }
+        }
+        if s.failed_only && !(item.status is .Failed) { continue }
+        s.list.rows.push(ResultRow { key: item.key,title: "${item.suite} / ${item.name}",
+            glyph,note: "${word} · ${item.duration}",detail: if item.status is .Failed { item.failure.clone() } else { "" } })
+    }
+    s.summary = "${passed} passed, ${failed} failed"
+    s.pending = "${skipped} skipped, ${running} running"
+    s.list.select(0,false)
+}
+
+pub fn TestResults.handle(mut s: TestResults, e: TestResultsEvent) {
+    match e {
+        .Tests(m) => s.list.handle(m)
+        .Filter => { s.failed_only = !s.failed_only; s.rebuild() }
+        .Rerun => {}
+    }
+}
+
+pub fn TestResults.render<Msg>(s: TestResults, mut v: ui.View<Msg>, key: str, p: Palette, send: |TestResultsEvent| -> Msg) {
+    let root = v.open_col(key,ui.Box { w: .Fill,gap: 7.0 })
+    result_text(mut v,"summary",s.summary,p)
+    result_text(mut v,"pending",s.pending,p,true)
+    let actions = v.open_row("actions",ui.Box { gap: 8.0 })
+    Button { size: .Small }.render(mut v,"filter",if s.failed_only { "All tests" } else { "Failed only" },p,send(.Filter))
+    Button { size: .Small,disabled: s.list.len() == 0 }.render(mut v,"rerun","Rerun",p,send(.Rerun))
+    v.end(move actions)
+    s.list.draw(mut v,p,|m| send(.Tests(m)))
+    v.end(move root)
+}

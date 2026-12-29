@@ -1,0 +1,42 @@
+namespace gallery
+
+/// Path navigation and a way back to the sample file.
+@derive(Copy)
+pub enum BreadcrumbEvent { Path(plasma.BreadcrumbEvent), Reset }
+
+/// The application owns the open ancestor list.
+@derive(Copy)
+pub struct BreadcrumbDemo {
+    depth: u64 = 4
+    open: bool = false
+    disabled: bool = false
+}
+
+/// Only accept a visit to an existing ancestor.
+fn BreadcrumbDemo.handle(mut s: BreadcrumbDemo, event: BreadcrumbEvent) {
+    if s.disabled { return }
+    match event {
+        .Path(.Overflow) => if s.depth > 3 { s.open = !s.open }
+        .Path(.Visit(i)) => if s.depth > 1 && i < s.depth-1 { s.depth = i+1; s.open = false }
+        .Reset => { s.depth = 4; s.open = false }
+    }
+}
+
+/// Show hidden links inline when the overflow control is pressed.
+fn BreadcrumbDemo.view<Msg>(s: BreadcrumbDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |BreadcrumbEvent| -> Msg) {
+    let names = ["Library","Recordings","December","River session with guest vocals"]
+    let depth = std.num.max<u64>(1,std.num.min<u64>(4,s.depth))
+    v.col("files",ui.Box { gap: p.metrics().gap }) { mut v =>
+        plasma.breadcrumb(mut v,"path",names[0..depth],plasma.BreadcrumbSpec { disabled: s.disabled },p,|e| send(.Path(e)))
+        if s.open && depth > 3 {
+            for i in 1u64..depth-1 {
+                v.row_ix(i,ui.Box {}) { mut v =>
+                    plasma.link(mut v,"visit",names[i],plasma.LinkSpec { disabled: s.disabled },p,send(.Path(.Visit(i))))
+                }
+            }
+        }
+        if s.depth < 4 {
+            plasma.Button { disabled: s.disabled }.render(mut v,"reset","Return to recording",p,send(.Reset))
+        }
+    }
+}

@@ -1,0 +1,213 @@
+namespace plasma
+
+/// Logical points, excluding the handle.
+/// Use finite nonnegative sizes, min <= reset <= max, threshold <= min.
+@derive(Copy)
+pub struct Pane {
+    size: f32
+    reset: f32
+    min: f32 = 0.0
+    max: f32 = 1000000.0
+    threshold: f32 = 0.0
+    collapsed: bool = false
+    saved: f32 = 0.0
+}
+
+@derive(Copy)
+pub enum ResizeEvent {
+    Start(f32), Motion(f32), Finish(f32), Cancel, Reset, Toggle, Step(f32), First, Last
+}
+
+pub struct ResizeDrag {
+    active: bool = false
+    index: u64 = 0
+    origin: f32 = 0.0
+    priv pair: [Pane;2] = [Pane { size: 0.0,reset: 0.0 };2]
+}
+
+priv fn pane_min(a: Pane) -> f32 { if a.collapsed { 0.0 } else { a.min } }
+priv fn pane_max(a: Pane) -> f32 { if a.collapsed { 0.0 } else { a.max } }
+
+/// Reserve one MIN_TARGET per divider. At tiny offers shrink the hits first
+/// to fit the available extent, then share any pane deficit in proportion
+/// to open minima. Otherwise preserve earlier panes first. Unavoidable
+/// surplus beyond all maxima goes to the last open pane. Cancel before refit.
+pub fn resize_fit(mut panes: [Pane], length: f32) -> f32 {
+    if panes.len < 2 { return 0.0 }
+    let count = (panes.len-1).to_f32()
+    let hit = std.num.min<f32>(MIN_TARGET,ui.nonneg_f32(length)/count)
+    let left = ui.nonneg_f32(length-hit*count)
+    let low = 0.0f32
+    let high = 0.0f32
+    let last = 0u64
+    let open = false
+    for i in 0..panes.len {
+        low += pane_min(panes[i])
+        high += pane_max(panes[i])
+        if !panes[i].collapsed { last = i; open = true }
+    }
+    // Recover an all-collapsed persisted layout with one visible pane.
+    if !open { panes[0].collapsed = false }
+    for i in 0..panes.len {
+        let a = panes[i]
+        let min = pane_min(a)
+        let max = pane_max(a)
+        let size = if i == last { left }
+            else if left < low { left*(min/low) }
+            else { std.num.max<f32>(min,std.num.min<f32>(max,std.num.max<f32>(left-(high-max),
+                std.num.min<f32>(a.size,left-(low-min))))) }
+        panes[i].size = std.num.min<f32>(left,size)
+        left -= panes[i].size
+        low -= min
+        high -= max
+    }
+    hit
+}
+
+priv fn can_fold(a: Pane, b: Pane) -> bool {
+    a.threshold > 0.0 && a.size+b.size <= b.max && a.size+b.size >= b.min
+}
+
+priv fn lower_stop(a: Pane, b: Pane) -> f32 {
+    if can_fold(a,b) { return 0.0 }
+    std.num.min<f32>(a.size,std.num.max<f32>(a.min,a.size+b.size-b.max))
+}
+
+priv fn shift_pair(mut panes: [Pane], i: u64, a: Pane, b: Pane, event: ResizeEvent) {
+    let total = a.size+b.size
+    let lo = std.num.max<f32>(a.min,total-b.max)
+    let hi = std.num.min<f32>(a.max,total-b.min)
+    let first = lower_stop(a,b)
+    let last = total-lower_stop(b,a)
+    let want = match event {
+        .First => first
+        .Last => last
+        .Reset => if a.threshold == 0.0 && b.threshold > 0.0 { total-b.reset } else { a.reset }
+        .Toggle => if a.collapsed { a.saved } else if b.collapsed { total-b.saved }
+            else if can_fold(a,b) { 0.0 } else if can_fold(b,a) { total } else { return }
+        .Step(delta) => {
+            if delta == 0.0 { return }
+            if delta < 0.0 && a.size <= lo && can_fold(a,b) { 0.0 }
+            else if delta > 0.0 && a.size >= hi && can_fold(b,a) { total }
+            else if a.collapsed && delta > 0.0 { lo }
+            else if b.collapsed && delta < 0.0 { hi }
+            else { a.size+delta }
+        }
+        .Motion(delta) => a.size+delta
+        _ => return
+    }
+    if event is .Motion && want == a.size { return }
+    // Restoring a saved size after a host resize must clamp to today's
+    // expanded interval, never snap the opposite neighbour shut.
+    let restore = (event is .Toggle && (a.collapsed || b.collapsed)) || event is .Reset
+    let fold_a = !restore && can_fold(a,b) && want < a.threshold
+    let fold_b = !restore && !fold_a && can_fold(b,a) && total-want < b.threshold
+    if !fold_a && !fold_b && lo > hi { return }
+    let x = if fold_a { 0.0f32 } else if fold_b { total } else { std.num.max<f32>(lo,std.num.min<f32>(hi,want)) }
+    panes[i] = Pane { size: x,collapsed: fold_a,saved: if fold_a && !a.collapsed { a.size } else { a.saved },..a }
+    panes[i+1] = Pane { size: total-x,collapsed: fold_b,saved: if fold_b && !b.collapsed { b.size } else { b.saved },..b }
+}
+
+/// Motion always uses the press snapshot, even after crossing a snap point.
+pub fn ResizeDrag.handle(mut d: ResizeDrag, mut panes: [Pane], i: u64, event: ResizeEvent) {
+    if i >= panes.len || i+1 >= panes.len || (d.active && i != d.index) { return }
+    let a = panes[i]
+    let b = panes[i+1]
+    match event {
+        .Start(x) => d = ResizeDrag { active: true,index: i,origin: x,pair: [a,b] }
+        .Motion(x) | .Finish(x) => {
+            if !d.active { return }
+            panes[i] = d.pair[0]
+            panes[i+1] = d.pair[1]
+            shift_pair(mut panes,i,d.pair[0],d.pair[1],.Motion(x-d.origin))
+            if event is .Finish { d.active = false }
+        }
+        .Cancel => {
+            if d.active { panes[i] = d.pair[0]; panes[i+1] = d.pair[1]; d.active = false }
+        }
+        _ => if !d.active { shift_pair(mut panes,i,a,b,event) }
+    }
+}
+
+pub fn resize_id(root: ui.Id, i: u64) -> ui.Id { root.child("pane").index(i).child("handle").child("action") }
+
+priv fn resize_input(move e: ui.InputEvent, vertical: bool, rtl: bool) -> Option<ResizeEvent> {
+    let pos = if vertical { e.y+e.rect.y } else if rtl { -(e.x+e.rect.x) } else { e.x+e.rect.x }
+    match e.kind {
+        .Down { button: .Left,clicks } => if clicks == 2 { .Some(.Reset) } else { .Some(.Start(pos)) }
+        .Move => .Some(.Motion(pos))
+        .Up { button: .Left } => .Some(.Finish(pos))
+        .Cancel | .Blur => .Some(.Cancel)
+        .Key { key,repeat } => {
+            if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .None }
+            let step = if e.mods.shift { 32.0f32 } else { 4.0f32 }
+            match key {
+                .Escape => .Some(.Cancel)
+                .Home => .Some(.First)
+                .End => .Some(.Last)
+                .Enter => if repeat { .None } else { .Some(.Toggle) }
+                .Left | .Right => if vertical { .None } else { .Some(.Step(if (key is .Right) != rtl { step } else { -step })) }
+                .Up | .Down => if vertical { .Some(.Step(if key is .Down { step } else { -step })) } else { .None }
+                _ => .None
+            }
+        }
+        _ => .None
+    }
+}
+
+priv fn resize_handle<Msg>(mut v: ui.View<Msg>, a: Pane, b: Pane, i: u64, name: str, hit: f32,
+    vertical: bool, rtl: bool, drag: ResizeDrag, p: Palette, action: ui.Style, send: |u64,ResizeEvent| -> Msg) {
+    let active = drag.active && drag.index == i
+    let stack = v.open_stack("handle",ui.Box { w: if vertical { .Fill } else { .Fixed(hit) },
+        h: if vertical { .Fixed(hit) } else { .Fill },align: .Center,justify: .Center })
+    defer v.end(move stack)
+    let style = v.style(ui.Style { focus_for: v.scope_id().child("action"),..action })
+    v.button_box("action",name,.Fill,.Fill,style,send(i,.Toggle))
+    v.describe_u64(0u8,a.size.to_u64())
+    v.describe_range(a.size,lower_stop(a,b),a.size+b.size-lower_stop(b,a),true,true)
+    v.on_input(|move e| {
+        if resize_input(move e,vertical,rtl) is .Some(event) {
+            if !active && (event is .Motion | .Finish | .Cancel) { return .Pass }
+            return .Send(send(i,event))
+        }
+        .Pass
+    })
+    let line = v.style(ui.Style { bg: .Some(ink(if active { p.focus } else { p.field_edge })) })
+    let thin = p.tokens.space.seam
+    v.rect("line",ui.Box { style: line,w: if vertical { .Fill } else { .Fixed(thin) },
+        h: if vertical { .Fixed(thin) } else { .Fill } })
+    v.decorative()
+}
+
+/// Pass the hit width returned by resize_fit. Each body is a clipped column
+/// and may host another split. Supply a name per divider.
+@inline
+pub fn resizable<Msg>(mut v: ui.View<Msg>, key: str, panes: [Pane], names: [str], hit: f32, axis: Axis,
+    drag: ResizeDrag, p: Palette, send: |u64,ResizeEvent| -> Msg, body: |mut ui.View<Msg>,u64| -> ()) {
+    if names.len+1 < panes.len { return }
+    let vertical = axis is .Vertical
+    let rtl = v.rtl()
+    let fill = ui.Box { w: .Fill,h: .Fill }
+    let root = if vertical { v.open_col(key,fill) } else { v.open_row(key,fill) }
+    defer v.end(move root)
+    let clip = v.style(ui.Style { clip_children: true })
+    let clear = ui.Color.clear()
+    let action = ui.Style { font: ui.Font.sized(0.0,0u8),color: .Some(clear),bg: .Some(clear),
+        border_w: p.tokens.interaction.stroke,border: .Some(clear),hover_bg: .Some(ink(p.hover)),
+        pressed_border: .Some(ink(p.focus)),pad: ui.Insets.zero() }
+    for i in 0..panes.len {
+        let a = panes[i]
+        let wrap = if vertical { v.open_col_at("pane",i,ui.Box { w: .Fill }) } else { v.open_row_at("pane",i,ui.Box { w: .Hug,h: .Fill }) }
+        defer v.end(move wrap)
+        if a.size > 0.0 {
+            let area = v.open_col("body",ui.Box { style: clip,w: if vertical { .Fill } else { .Fixed(a.size) },
+                h: if vertical { .Fixed(a.size) } else { .Fill } })
+            body(mut v,i)
+            v.end(move area)
+        }
+        if i+1 == panes.len { continue }
+        resize_handle(mut v,a,panes[i+1],i,names[i],hit,vertical,rtl,drag,p,action,send)
+    }
+}
+
+pub fn ResizeDrag.new() -> ResizeDrag { ResizeDrag {} }

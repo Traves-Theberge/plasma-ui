@@ -1,0 +1,77 @@
+namespace gallery
+
+priv fn rating_draw(s: RatingDemo, mut v: ui.View<RatingEvent>) {
+    s.view(mut v,plasma.Palette {},|event| event)
+}
+
+priv fn rating_on(mut s: RatingDemo, move event: RatingEvent, move cmds: ui.Cmds<RatingEvent>) -> ui.Cmds<RatingEvent> {
+    s.handle(event)
+    move cmds
+}
+
+test "one review target accepts keys and a repeated pointer selection clears" {
+    let s = RatingDemo {}
+    let w = ui.Scene.new<RatingEvent>(440.0,100.0)
+    let sh = ui.FakeShell {}
+    let id = ui.key("review").child("rating").child("control")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},rating_draw)
+    assert w.a11y.speak(id) == "Sound quality, button, 3 of 5"
+    w.input_with(mut s,.Key { key: .Tab },rating_draw,rating_on)
+    assert w.focused() == id
+    for key in [ui.KeyIn.End,.Home,.Up,.Right,.Left,.Down,.Delete,.End,.Backspace] {
+        let old = s.value
+        w.input_with(mut s,.Key { key },rating_draw,rating_on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},rating_draw)
+        assert s.value != old && w.focused() == id
+    }
+    assert s.value == 0
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    for expected in [3u64,0] {
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },rating_draw,rating_on)
+        w.input_with(mut s,.Up { x,y },rating_draw,rating_on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},rating_draw)
+        assert s.value == expected
+    }
+}
+
+test "passive scores do not enter the Tab order" {
+    for disabled in [false,true] {
+        let s = RatingDemo { disabled,read_only: !disabled }
+        let w = ui.Scene.new<RatingEvent>(440.0,100.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},rating_draw)
+        w.input_with(mut s,.Key { key: .Tab },rating_draw,rating_on)
+        assert w.focused().is_none() && s.value == 3
+    }
+}
+
+priv fn rating_rtl(s: RatingDemo, mut v: ui.View<RatingEvent>) {
+    let style = plasma.direction_style(mut v,.RightToLeft)
+    v.col("rtl",ui.Box { style }) { mut v =>
+        plasma.rating(mut v,"stars","Review",s.value,"Score",plasma.RatingSpec { count: 4,clearable: false },
+            plasma.Palette {},|n| .Set(n))
+    }
+}
+
+test "RTL rating reverses horizontal keys and pointer positions, with clearing disabled" {
+    let s = RatingDemo {}
+    let w = ui.Scene.new<RatingEvent>(440.0,100.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},rating_rtl)
+    let r = w.rect_of(ui.key("rtl").child("stars").child("control")) ?? ui.Rect.zero()
+    for key in [ui.KeyIn.Tab,.Left,.Delete] {
+        w.input_with(mut s,.Key { key },rating_rtl,rating_on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},rating_rtl)
+    }
+    assert s.value == 4
+    for _ in 0..2u64 {
+        let x = r.x+r.w-4.0
+        let y = r.y+5.0
+        w.input_with(mut s,.Down { x,y },rating_rtl,rating_on)
+        w.input_with(mut s,.Up { x,y },rating_rtl,rating_on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},rating_rtl)
+        assert s.value == 1
+    }
+}

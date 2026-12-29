@@ -1,0 +1,436 @@
+namespace plasma
+
+/// Inclusive endpoint bounds. Bit zero is Monday, bit six Sunday.
+/// An interval can span a disabled day, but neither endpoint may land on it.
+@derive(Copy)
+pub struct DateRules {
+    minimum: CalendarDay = CalendarDay { year: 1,month: 1,day: 1 }
+    maximum: CalendarDay = CalendarDay { year: 9999,month: 12,day: 31 }
+    disabled_weekdays: u8 = 0
+}
+
+priv fn stamp(d: CalendarDay) -> u64 { d.year*10000+d.month*100+d.day }
+
+priv fn weekday(d: CalendarDay) -> u64 {
+    let y = d.year-1
+    let n = 365*y+y/4-y/100+y/400+d.day-1
+    for i in 1..d.month { n += month_days(d.year,i) }
+    n%7
+}
+
+pub fn DateRules.allows(r: DateRules, d: CalendarDay) -> bool {
+    d.valid() && r.minimum.valid() && r.maximum.valid() &&
+        stamp(d) >= stamp(r.minimum) && stamp(d) <= stamp(r.maximum) &&
+        (r.disabled_weekdays & (1u8 << weekday(d).to_u8())) == 0
+}
+
+// A weekly rule needs at most seven probes, even for an empty domain.
+priv fn seek(r: DateRules, from: CalendarDay, next: bool) -> Option<CalendarDay> {
+    if !from.valid() || !r.minimum.valid() || !r.maximum.valid() { return .None }
+    let d = from
+    if next && stamp(d) < stamp(r.minimum) { d = r.minimum }
+    if !next && stamp(d) > stamp(r.maximum) { d = r.maximum }
+    for _ in 0..7 {
+        if r.allows(d) { return .Some(d) }
+        d = by_days(d,1,next)
+    }
+    .None
+}
+
+pub struct DatePreset { label: str, start: CalendarDay, end: CalendarDay }
+
+pub enum DateRangeEvent {
+    Text(bool,DatePart,str), Step(bool,DatePart,bool), Clear, Preset(u64),
+    Show(PopupOpen), Dismiss(DismissRequest), Grid(DismissableLayer,CalendarEvent)
+}
+
+pub struct DateRange {
+    start: DateFields
+    end: DateFields
+    priv paired: bool
+    priv today: CalendarDay
+    priv rules: DateRules
+    priv locale: Locale
+    priv grid: Calendar
+    priv picking_end: bool = false
+    priv title: str = ""
+    priv names: Vec<str> = []
+    priv offer: Option<Placed> = .None
+    priv gesture: DismissGesture = DismissGesture.new()
+}
+
+priv fn draft(today: CalendarDay, value: Option<CalendarDay>) -> DateFields {
+    let f = DateFields { year: "",month: "",day: "",hour: "",minute: "",grid: Calendar { cursor: today } }
+    if value is .Some(d) && d.valid() {
+        f.edit(.Toggle)
+        f.edit(.Choose(.Pick(d)))
+    }
+    move f
+}
+
+pub fn DateRange.new(today: CalendarDay, paired: bool, locale: Locale = .EnUS, rules: DateRules = DateRules {},
+    start: Option<CalendarDay> = .None, end: Option<CalendarDay> = .None) -> DateRange {
+    DateRange { today,paired,locale,rules,start: draft(today,start),end: draft(today,if paired { end } else { .None }),
+        grid: Calendar { cursor: today } }
+}
+
+priv fn blank(f: DateFields) -> bool { f.year.len+f.month.len+f.day.len == 0 }
+
+// DateFields.date uses std.bytes.of_str, which copies each segment. Read
+// the same ASCII digits in place on the redraw path.
+priv fn segment_number(text: str, limit: u64) -> u64 {
+    if text.len > limit { return 0 }
+    let n = 0u64
+    for i in 0..text.len {
+        let b = text.byte(i)
+        if b < 48 || b > 57 { return 0 }
+        n = n*10+b.to_u64()-48
+    }
+    n
+}
+
+priv fn read_day(f: DateFields) -> Option<CalendarDay> {
+    let d = CalendarDay { year: segment_number(f.year,4),month: segment_number(f.month,2),day: segment_number(f.day,2) }
+    if d.valid() { .Some(d) } else { .None }
+}
+
+pub fn DateRange.error(s: DateRange) -> str {
+    let en = s.locale == .EnUS
+    let de = s.locale == .DeDE
+    if blank(s.start) && (!s.paired || blank(s.end)) { return "" }
+    let invalid = if en { "Enter a valid date" } else if de { "Datum prüfen" } else { "Sprawdź datę" }
+    let off = if en { "Date unavailable" } else if de { "Datum nicht verfügbar" } else { "Data niedostępna" }
+    let a = read_day(s.start) ?? return move invalid
+    if !s.rules.allows(a) { return move off }
+    if s.paired {
+        let b = read_day(s.end) ?? return move invalid
+        if !s.rules.allows(b) { return move off }
+        if stamp(b) < stamp(a) {
+            return if en { "End date is before start" } else if de { "Ende liegt vor Beginn" } else { "Koniec przed początkiem" }
+        }
+    }
+    ""
+}
+
+priv fn origin(s: DateRange) -> Option<CalendarDay> {
+    if !s.today.valid() { return .None }
+    let d = read_day(s.start) ?? s.start.grid.cursor
+    if seek(s.rules,d,true) is .Some(a) { return .Some(a) }
+    seek(s.rules,d,false)
+}
+
+priv fn usable(s: DateRange, preset: DatePreset) -> bool {
+    preset.label.trim_view().len() > 0 && s.rules.allows(preset.start) &&
+        (!s.paired || (s.rules.allows(preset.end) && stamp(preset.start) <= stamp(preset.end)))
+}
+
+priv fn refresh_month(mut s: DateRange) {
+    let d = s.grid.cursor
+    let months = match s.locale {
+        .EnUS => ["January","February","March","April","May","June","July","August","September","October","November","December"]
+        .DeDE => ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"]
+        .PlPL => ["Styczeń","Luty","Marzec","Kwiecień","Maj","Czerwiec","Lipiec","Sierpień","Wrzesień","Październik","Listopad","Grudzień"]
+    }
+    s.title = "${months[d.month-1]} ${d.year}"
+    s.names.truncate(0)
+    for i in 1..month_days(d.year,d.month)+1 { s.names.push("${i} ${s.title}") }
+}
+
+priv fn offset(d: CalendarDay, locale: Locale) -> u64 {
+    (weekday(CalendarDay { day: 1,..d })+(if locale == .EnUS { 1u64 } else { 0u64 }))%7
+}
+
+pub fn DateRange.day_id(s: DateRange, pop: Popup, d: CalendarDay) -> ui.Id {
+    if !d.valid() { return ui.Id.none() }
+    pop.panel().child("week").index((offset(d,s.locale)+d.day-1)/7).child("day").index(d.day).child("target")
+}
+
+pub fn DateRange.handle<Msg>(mut s: DateRange, pop: Popup, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    parent: [FocusTarget], presets: [DatePreset], move event: DateRangeEvent) {
+    match move event {
+        .Dismiss(request) => if pop.dismiss(mut root,mut cmds,request,parent) {
+            s.gesture.cancel()
+            s.picking_end = false
+        }
+        .Show(token) => {
+            let d = origin(s) ?? return
+            let id = s.day_id(pop,d)
+            if pop.open(mut root,mut cmds,token,s.offer,parent,[FocusTarget { id }],id,
+                OverlayPolicy { focus_outside: true }) is .None { return }
+            s.picking_end = false
+            s.grid = Calendar { cursor: d }
+            if s.error().len == 0 {
+                s.grid.start = read_day(s.start)
+                if s.paired { s.grid.end = read_day(s.end) }
+            }
+            refresh_month(mut s)
+        }
+        .Grid(layer,action) => {
+            if !(pop.layer(root) is .Some(active) && active == layer && root.top_layer() is .Some(top) && top == layer) { return }
+            let d = match action { .Focus(day) => day, .Pick(day) => day }
+            if !s.rules.allows(d) { return }
+            let old = s.grid.cursor
+            if action is .Pick(_) {
+                if old.month != d.month || old.year != d.year { return }
+                if !s.picking_end { s.grid.start = .None; s.grid.end = .None }
+                s.grid.apply(action)
+                if !s.paired || s.picking_end {
+                    if pop.dismiss(mut root,mut cmds,layer.request(.Close),parent) {
+                        s.start = draft(s.today,s.grid.start)
+                        s.end = draft(s.today,s.grid.end)
+                        s.picking_end = false
+                        s.gesture.cancel()
+                    }
+                    return
+                }
+                // Tentative picks stay in Calendar until the second pick commits both fields.
+                s.picking_end = true
+            } else {
+                s.grid.apply(action)
+                if old.month != d.month || old.year != d.year { refresh_month(mut s) }
+            }
+            cmds.focus(s.day_id(pop,d))
+        }
+        .Text(last,part,text) => {
+            if part is .Hour | .Minute { return }
+            if !last { s.start.edit(.Text(part,move text)) }
+            else if s.paired { s.end.edit(.Text(part,move text)) }
+        }
+        .Step(last,part,next) => {
+            if part is .Hour | .Minute { return }
+            if !last { s.start.edit(.Step(part,next)) }
+            else if s.paired { s.end.edit(.Step(part,next)) }
+        }
+        .Clear => {
+            s.start = draft(s.today,.None)
+            s.end = draft(s.today,.None)
+        }
+        .Preset(i) => if i < presets.len && usable(s,presets[i]) {
+            s.start = draft(s.today,.Some(presets[i].start))
+            if s.paired { s.end = draft(s.today,.Some(presets[i].end)) }
+        }
+    }
+}
+
+/// Run after every committed scene step, including the first closed frame.
+pub fn DateRange.settle<Msg>(mut s: DateRange, pop: Popup, root: RootView, mut scene: ui.Scene<Msg>,
+    rtl: bool = false) -> Option<DateRangeEvent> {
+    let spec = Placement { gap: 4.0,inset: ui.Insets.all(4.0),direction: if rtl { .RightToLeft } else { .LeftToRight } }
+    let before = s.offer
+    s.offer = spec.at(scene,pop.trigger,ui.Size { w: 262.0,h: 264.0 })
+    if s.offer is .Some(out) && (out.rect.h < 176.0 || out.rect.w < 224.0) { s.offer = .None }
+    let layer = pop.layer(root) ?? return .None
+    let out = s.offer ?? return .Some(.Dismiss(layer.request(.Close)))
+    if !(before is .Some(old) && old.rect == out.rect) { scene.invalidate() }
+    if scene.pressed() != pop.trigger && layer.focus(root,scene,[]) is .Some(r) { return .Some(.Dismiss(r)) }
+    .None
+}
+
+pub fn DateRange.host<Msg>(mut s: DateRange, pop: Popup, root: RootView, scene: ui.Scene<Msg>,
+    ev: ui.engine.HostEvent) -> DismissRoute {
+    pop.host(mut s.gesture,root,scene,ev,[])
+}
+
+pub fn DateRange.unmount<Msg>(mut s: DateRange, pop: Popup, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    scene: ui.Scene<Msg>, parent: [FocusTarget]) {
+    if pop.registered(root) is .Some(layer) { let _ = pop.unmount(mut root,mut cmds,layer,scene,parent) }
+    s.offer = .None
+    s.picking_end = false
+    s.gesture.cancel()
+}
+
+priv fn date_row<Msg>(mut v: ui.View<Msg>, f: DateFields, last: bool, pair: bool, locale: Locale,
+    p: Palette, send: |move DateRangeEvent| -> Msg) {
+    let en = locale == .EnUS
+    let de = locale == .DeDE
+    let label = if !pair { if en { "Date" } else if de { "Datum" } else { "Data" } }
+        else if last { if en { "End" } else if de { "Ende" } else { "Do" } }
+        else { if en { "Start" } else if de { "Beginn" } else { "Od" } }
+    let names = match locale {
+        .EnUS => if !pair { ["Day","Month","Year"] } else if last { ["End day","End month","End year"] } else { ["Start day","Start month","Start year"] }
+        .DeDE => if !pair { ["Tag","Monat","Jahr"] } else if last { ["Endtag","Endmonat","Endjahr"] } else { ["Starttag","Startmonat","Startjahr"] }
+        .PlPL => if !pair { ["Dzień","Miesiąc","Rok"] } else if last { ["Dzień końca","Miesiąc końca","Rok końca"] } else { ["Dzień początku","Miesiąc początku","Rok początku"] }
+    }
+    let style = field_style(mut v,p)
+    let row = v.open_row(if last { "end" } else { "start" },ui.Box { gap: 7.0,align: .Center })
+    typography(mut v,"label",label,.Caption,p,.Fixed(55.0))
+    for i in 0..3u64 {
+        let j = if en && i < 2 { 1-i } else { i }
+        let part: DatePart = match j { 0 => DatePart.Day, 1 => .Month, _ => .Year }
+        let spec = ui.FieldSpec { w: .Fixed(if j == 2 { 70.0 } else { 48.0 }),h: .Fixed(p.metrics().control),style }
+        v.field(if j == 0 { "d" } else if j == 1 { "m" } else { "y" },names[j],
+            if j == 0 { f.day } else if j == 1 { f.month } else { f.year },spec,
+            { move t => send(.Text(last,part,move t)) })
+        v.on_key(.Up,ui.Mods {},send(.Step(last,part,true)))
+        v.on_key(.Down,ui.Mods {},send(.Step(last,part,false)))
+    }
+    v.end(move row)
+}
+
+pub fn date_range_trigger(id: ui.Id) -> ui.Id { id.child("actions").child("calendar") }
+
+pub fn DateRange.render<Msg>(s: DateRange, mut v: ui.View<Msg>, key: str, pop: Popup, root: RootView,
+    presets: [DatePreset], p: Palette, send: |move DateRangeEvent| -> Msg) {
+    let group = v.open_col(key,ui.Box { gap: 8.0 })
+    date_row(mut v,s.start,false,s.paired,s.locale,p,send)
+    if s.paired { date_row(mut v,s.end,true,true,s.locale,p,send) }
+    let issue = s.error()
+    if issue.len > 0 {
+        let warn = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.error)
+        v.text("invalid",issue,warn)
+    }
+    for i in 0..presets.len {
+        if presets[i].label.trim_view().len() == 0 { continue }
+        let row = v.open_row_at("preset",i,ui.Box {})
+        button_with(mut v,"apply",presets[i].label,ButtonSpec { disabled: !usable(s,presets[i]) },p,send(.Preset(i)))
+        v.end(move row)
+    }
+    let actions = v.open_row("actions",ui.Box { gap: 8.0 })
+    let title = match s.locale {
+        .EnUS => if s.paired { "Pick range" } else { "Pick date" }
+        .DeDE => if s.paired { "Zeitraum" } else { "Datum wählen" }
+        .PlPL => if s.paired { "Wybierz okres" } else { "Wybierz datę" }
+    }
+    let clear = match s.locale {
+        .EnUS => if s.paired { "Clear range" } else { "Clear date" }
+        .DeDE => if s.paired { "Zeitraum löschen" } else { "Datum löschen" }
+        .PlPL => if s.paired { "Wyczyść okres" } else { "Wyczyść datę" }
+    }
+    let event = match pop.layer(root) {
+        .Some(layer) => DateRangeEvent.Dismiss(layer.request(.Close))
+        .None => DateRangeEvent.Show(pop.request(root))
+    }
+    button_with(mut v,"calendar",title,ButtonSpec { disabled: origin(s) is .None ||
+        v.scope_id().child("calendar") != pop.trigger },p,send(move event))
+    v.describe(if pop.layer(root) is .Some(_) { ui.EXPANDED } else { 0u8 },issue)
+    button(mut v,"clear",clear,.Quiet,p,send(.Clear))
+    v.end(move actions)
+    v.end(move group)
+}
+
+priv fn adjacent(r: DateRules, d: CalendarDay, next: bool) -> CalendarDay {
+    let target = d.month_step(next)
+    if target == d { return d }
+    let a = seek(r,target,next) ?? d
+    if a.month == target.month && a.year == target.year { return a }
+    let b = seek(r,target,!next) ?? d
+    if b.month == target.month && b.year == target.year { b } else { d }
+}
+
+priv fn month_arrow<Msg>(mut v: ui.View<Msg>, next: bool, s: DateRange, layer: DismissableLayer,
+    p: Palette, send: |move DateRangeEvent| -> Msg) {
+    let target = adjacent(s.rules,s.grid.cursor,next)
+    let off = target == s.grid.cursor
+    let title = match s.locale {
+        .EnUS => if next { "Next month" } else { "Previous month" }
+        .DeDE => if next { "Nächster Monat" } else { "Voriger Monat" }
+        .PlPL => if next { "Następny miesiąc" } else { "Poprzedni miesiąc" }
+    }
+    let key = if next { "next" } else { "prev" }
+    let style = v.style(ui.Style { focus_for: v.scope_id().child(key).child("target"),bg: .Some(ink(p.control)),
+        radius: p.tokens.corners.row,color: .Some(ui.Color.clear()),font: ui.Font.sized(0.0,0u8) })
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,if off { p.disabled_ink() } else { p.text })
+    v.stack(key,ui.Box { w: .Fixed(32.0),h: .Fill }) { mut v =>
+        v.button_box("target",title,.Fill,.Fill,style,send(.Grid(layer,.Focus(target))))
+        if off { v.describe(ui.DISABLED,"") }
+        v.row("face",ui.Box { h: .Fill,align: .Center,justify: .Center }) { mut v =>
+            v.decorative()
+            v.text("arrow",if next != v.rtl() { "›" } else { "‹" },text)
+        }
+    }
+}
+
+priv const NUMERALS: [str;31] = ["1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16",
+    "17","18","19","20","21","22","23","24","25","26","27","28","29","30","31"]
+
+priv fn grid_body<Msg>(s: DateRange, mut v: ui.View<Msg>, pop: Popup, layer: DismissableLayer,
+    p: Palette, send: |move DateRangeEvent| -> Msg) {
+    let d = s.grid.cursor
+    let skip = offset(d,s.locale)
+    let last = month_days(d.year,d.month)
+    let rtl = v.rtl()
+    let labels = match s.locale {
+        .EnUS => ["Su","Mo","Tu","We","Th","Fr","Sa"]
+        .DeDE => ["Mo","Di","Mi","Do","Fr","Sa","So"]
+        .PlPL => ["Pn","Wt","Śr","Cz","Pt","So","Nd"]
+    }
+    let head = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.text)
+    let small = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let muted = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,p.disabled_ink())
+    v.key(.Escape,ui.Mods {},send(.Dismiss(layer.request(.Escape))))
+    v.row("month",ui.Box { align: .Center,h: .Fill }) { mut v =>
+        month_arrow(mut v,false,s,layer,p,send)
+        v.space()
+        v.text("title",s.title,head)
+        v.describe_heading()
+        v.space()
+        month_arrow(mut v,true,s,layer,p,send)
+    }
+    v.row("names",ui.Box { h: .Fixed(18.0),gap: 4.0 }) { mut v =>
+        for j in 0..7u64 {
+            v.row_at("column",j,ui.Box { w: .Fill,justify: .Center,align: .Center }) { mut v =>
+                v.text("name",labels[j],small)
+            }
+        }
+    }
+    let preview = Calendar { cursor: d,start: s.grid.start,end: s.grid.end }
+    if s.picking_end {
+        let hover = v.hovered()
+        let until = d
+        for n in 1..last+1 {
+            let day = CalendarDay { day: n,..d }
+            if s.day_id(pop,day) == hover && s.rules.allows(day) { until = day; break }
+        }
+        preview.apply(.Pick(until))
+    }
+    for week in 0..((skip+last+6)/7) {
+        let row = v.open_row_at("week",week,ui.Box { h: .Fill,gap: 4.0 })
+        for col in 0..7u64 {
+            let slot = week*7+col
+            let cell = v.open_stack_at("day",if slot < skip || slot >= skip+last { 32+col } else { slot-skip+1 },
+                ui.Box { w: .Fill,h: .Fill })
+            if slot >= skip && slot < skip+last {
+                let day = CalendarDay { day: slot-skip+1,..d }
+                let off = !s.rules.allows(day)
+                let active = preview.selected(day)
+                let style = v.style(ui.Style { focus_for: v.scope_id().child("target"),
+                    bg: .Some(if active { p.selected_fill() } else { ink(p.surface) }),
+                    hover_bg: .Some(ink(if off { p.surface } else { p.hover })),
+                    border_w: p.tokens.interaction.stroke,border: .Some(if day == s.today { ink(p.accent) } else { ui.Color.clear() }),
+                    radius: p.tokens.corners.row,font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()) })
+                v.button_box("target",s.names[day.day-1],.Fill,.Fill,style,send(.Grid(layer,.Pick(day))))
+                let flags = (if off { ui.DISABLED } else { ui.SELECTABLE }) | (if active { ui.SELECTED } else { 0u8 })
+                let hint = match s.locale { .EnUS => "Choose end", .DeDE => "Ende wählen", .PlPL => "Wybierz koniec" }
+                v.describe(flags,if s.picking_end && !off { hint } else { "" })
+                if !off {
+                    for key in [ui.KeyIn.Left,.Right,.Up,.Down,.Home,.End,.PageUp,.PageDown] {
+                        let next = match key { .Left => rtl, .Right => !rtl, .Down | .Home | .PageDown => true, _ => false }
+                        let target = match key {
+                            .PageUp | .PageDown => adjacent(s.rules,day,next)
+                            .Home => seek(s.rules,by_days(day,col,false),true) ?? day
+                            .End => seek(s.rules,by_days(day,6-col,true),false) ?? day
+                            _ => seek(s.rules,by_days(day,if key is .Up | .Down { 7 } else { 1 },next),next) ?? day
+                        }
+                        v.on_key(key,ui.Mods {},send(.Grid(layer,.Focus(target))))
+                    }
+                }
+                v.row("face",ui.Box { h: .Fill,align: .Center,justify: .Center }) { mut v =>
+                    v.decorative()
+                    v.text("number",NUMERALS[day.day-1],if off { muted } else if active { head } else { small })
+                }
+            }
+            v.end(move cell)
+        }
+        v.end(move row)
+    }
+}
+
+pub fn DateRange.panel<Msg>(s: DateRange, mut v: ui.View<Msg>, key: str, pop: Popup, root: RootView,
+    p: Palette, send: |move DateRangeEvent| -> Msg) {
+    if s.names.len() == 0 || pop.layer(root) is .None { return }
+    let style = v.style(p.tokens.elevation.dialog.apply(ui.Style { bg: .Some(ink(p.surface)),
+        radius: p.tokens.corners.panel,border_w: p.tokens.interaction.stroke,border: .Some(ink(p.outline)) }))
+    let _ = pop.render(mut v,root,key,s.offer,ui.Box { style,pad: ui.Insets.all(6.0),gap: 4.0 }) {
+        mut v,move layer,move _ => grid_body(s,mut v,pop,layer,p,send)
+    }
+}

@@ -1,0 +1,108 @@
+namespace plasma
+
+fn file_icon<Msg>(mut v: ui.View<Msg>, folder: bool, color: u32) {
+    v.canvas_static("icon",ui.Size { w: 16.0,h: 16.0 }) { mut c =>
+        let pen = FilePen { style: ui.canvas.StrokeStyle {
+            width: 1.3,ink: ink(color),caps: ui.CAP_ROUND } }
+        if folder {
+            pen.frame(mut c,1.5,5.5,14.5,13.0)
+            pen.line(mut c,1.5,5.5,1.5,3.0)
+            pen.line(mut c,1.5,3.0,6.0,3.0)
+            pen.line(mut c,6.0,3.0,8.5,5.5)
+        } else {
+            pen.frame(mut c,3.0,1.5,13.0,14.5)
+            pen.line(mut c,6.0,6.0,10.0,6.0)
+            pen.line(mut c,6.0,9.0,9.0,9.0)
+        }
+    }
+    v.decorative()
+}
+
+priv struct FilePen { style: ui.canvas.StrokeStyle }
+
+priv fn FilePen.line(p: FilePen, mut c: ui.canvas.Ctx, x: f32, y: f32, u: f32, w: f32) {
+    c.line(ui.canvas.Pt.new(x,y),ui.canvas.Pt.new(u,w),p.style)
+}
+
+priv fn FilePen.frame(p: FilePen, mut c: ui.canvas.Ctx, x: f32, y: f32, u: f32, w: f32) {
+    p.line(mut c,x,y,u,y)
+    p.line(mut c,u,y,u,w)
+    p.line(mut c,u,w,x,w)
+    p.line(mut c,x,w,x,y)
+}
+
+priv fn file_digit(s: str, i: u64) -> bool {
+    i < s.len && std.text.byte(s,i) >= 48u8 && std.text.byte(s,i) <= 57u8
+}
+
+priv fn file_byte(s: str, i: u64) -> u8 {
+    let b = std.text.byte(s,i)
+    if b >= 65u8 && b <= 90u8 { b+32u8 } else { b }
+}
+
+// Compare digit runs by significant length then digits. No integer overflow.
+priv fn file_order(a: str, b: str) -> std.Ordering {
+    let i = 0u64
+    let j = 0u64
+    while i < a.len && j < b.len {
+        if file_digit(a,i) && file_digit(b,j) {
+            while i < a.len && std.text.byte(a,i) == 48u8 { i += 1 }
+            while j < b.len && std.text.byte(b,j) == 48u8 { j += 1 }
+            let x = i
+            let y = j
+            while file_digit(a,i) { i += 1 }
+            while file_digit(b,j) { j += 1 }
+            if i-x != j-y { return (i-x).cmp(j-y) }
+            for k in 0..(i-x) {
+                let d = std.text.byte(a,x+k)
+                let e = std.text.byte(b,y+k)
+                if d != e { return d.cmp(e) }
+            }
+        } else {
+            let d = file_byte(a,i)
+            let e = file_byte(b,j)
+            if d != e { return d.cmp(e) }
+            i += 1
+            j += 1
+        }
+    }
+    if i < a.len { return .Greater }
+    if j < b.len { return .Less }
+    std.text.cmp(a,b)
+}
+
+/// Logical slash-separated paths only. Ignore empty segments, merge duplicate
+/// keys (last explicit status wins), promote prefixes and trailing slashes to
+/// folders. Dot segments are literal names. No filesystem or resolver access.
+pub fn file_tree(paths: [str], status: [str] = []) -> Vec<TreeNode> {
+    let out: Vec<TreeNode> = []
+    let ids = Map.new<str,u64>()
+    for i in 0..paths.len {
+        let path = ""
+        let last = 0u64
+        for part in std.text.split(paths[i],"/") {
+            if part.len == 0 { continue }
+            if path.len > 0 {
+                out[last].has_children = true
+                out[last].icon = .Folder
+            }
+            let parent = path.clone()
+            path = if path.len == 0 { part.clone() } else { "${path}/${part}" }
+            if ids.lookup_str(path) is .Some(j) { last = j }
+            else {
+                last = out.len()
+                ids.insert(path.clone(),last)
+                out.push(TreeNode { key: path.clone(),label: part.clone(),parent: move parent,
+                    icon: .File,description: path.clone() })
+            }
+        }
+        if path.len == 0 { continue }
+        if std.text.ends_with(paths[i],"/") { out[last].has_children = true; out[last].icon = .Folder }
+        if i < status.len { out[last].trailing = status[i].clone() }
+    }
+    out.sort_by { a,b =>
+        if a.has_children != b.has_children { if a.has_children { .Less } else { .Greater } }
+        else { file_order(a.label,b.label) }
+    }
+    move out
+}

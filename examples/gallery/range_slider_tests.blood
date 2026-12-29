@@ -1,0 +1,214 @@
+namespace gallery
+
+@derive(Copy)
+priv enum LoopMsg { Edit(RangeEvent) }
+
+priv struct LoopCase {
+    demo: RangeDemo = RangeDemo {}
+    rtl: bool = false
+    reject: bool = false
+    count: u64 = 0
+    theme: plasma.Theme = plasma.Theme {}
+}
+
+priv fn loop_draw(s: LoopCase, mut v: ui.View<LoopMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    v.col("host",ui.Box { style }) { mut v =>
+        s.demo.view(mut v,s.theme.palette(),{ e => LoopMsg.Edit(e) })
+    }
+}
+
+priv fn loop_on(mut s: LoopCase, move msg: LoopMsg, move cmds: ui.Cmds<LoopMsg>) -> ui.Cmds<LoopMsg> {
+    s.count += 1
+    if !s.reject {
+        match msg { .Edit(event) => s.demo.handle(event) }
+    }
+    move cmds
+}
+
+priv fn loop_input(mut s: LoopCase, mut w: ui.Scene<LoopMsg>, mut sh: ui.FakeShell, ev: ui.Input) {
+    w.input_with(mut s,ev,loop_draw,loop_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+}
+
+priv fn loop_root() -> ui.Id { ui.key("host").child("loop").child("time-range") }
+
+priv fn loop_mark(w: ui.Scene<LoopMsg>, id: ui.Id, value: f32, min: f32, max: f32) -> bool {
+    let .Some(index) = w.slab.v.decl.find(id) else { return false }
+    for m in w.slab.v.decl.marks.view_of() {
+        if m.node == index && m.extra == ui.engine.MARK_SLIDER {
+            return m.aux0 == std.f32.to_bits(value) && m.aux1 == std.f32.to_bits(min) && m.aux2 == std.f32.to_bits(max)
+        }
+    }
+    false
+}
+
+test "interval exposes separate names, focus and live gap limits in every palette and density" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let s = LoopCase { theme: plasma.Theme { mode,density } }
+            let w = ui.Scene.new<LoopMsg>(320.0,240.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+            let lo = plasma.range_thumb_id(loop_root(),false)
+            let hi = plasma.range_thumb_id(loop_root(),true)
+            assert w.a11y.speak(lo) == "Loop start, button, 25 s"
+            assert w.a11y.speak(hi) == "Loop end, button, 75 s"
+            assert loop_mark(w,lo,25.0,0.0,100.0) && loop_mark(w,hi,75.0,0.0,100.0)
+            loop_input(mut s,mut w,mut sh,.Key { key: .Tab })
+            assert w.focused() == lo && w.focus_visible()
+            loop_input(mut s,mut w,mut sh,.Key { key: .PageUp })
+            assert s.demo.start == 35.0 && loop_mark(w,hi,75.0,0.0,100.0)
+            loop_input(mut s,mut w,mut sh,.Key { key: .Tab })
+            assert w.focused() == hi && w.focus_visible()
+            loop_input(mut s,mut w,mut sh,.Key { key: .Home })
+            assert s.demo.end == 40.0 && loop_mark(w,lo,35.0,0.0,100.0)
+            loop_input(mut s,mut w,mut sh,.Key { key: .Down })
+            assert s.count == 2
+            loop_input(mut s,mut w,mut sh,.Key { key: .End })
+            loop_input(mut s,mut w,mut sh,.Key { key: .PageDown })
+            assert s.demo.end == 90.0
+        }
+    }
+}
+
+test "interval midpoint picks the right or bottom zone and capture survives redraws beyond both stops" {
+    for vertical in [false,true] {
+        for rtl in [false,true] {
+            let s = LoopCase { rtl }
+            s.demo.spec.vertical = vertical
+            s.demo.spec.style.round = true
+            let w = ui.Scene.new<LoopMsg>(320.0,240.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+            let r = w.rect_of(loop_root()) ?? ui.Rect.zero()
+            let x = r.x+r.w*0.5
+            let y = r.y+r.h*0.5
+            let upper = !vertical && !rtl
+            loop_input(mut s,mut w,mut sh,.Down { x,y })
+            assert w.is_dragging() && w.focused() == plasma.range_thumb_id(loop_root(),upper)
+            assert s.demo.start == (if upper { 25.0f32 } else { 50.0f32 })
+            assert s.demo.end == (if upper { 50.0f32 } else { 75.0f32 })
+            loop_input(mut s,mut w,mut sh,.Move { x: x-200.0,y: y-200.0 })
+            assert s.demo.start == (if upper { 25.0f32 } else { 70.0f32 })
+            assert s.demo.end == (if upper { 30.0f32 } else { 75.0f32 })
+            loop_input(mut s,mut w,mut sh,.Up { x: x+200.0,y: y+200.0 })
+            assert !w.is_dragging()
+            assert s.demo.start == (if upper { 25.0f32 } else { 0.0f32 })
+            assert s.demo.end == (if upper { 100.0f32 } else { 75.0f32 })
+            loop_input(mut s,mut w,mut sh,.Key { key: .Left })
+            if vertical { assert s.demo.start == 0.0 }
+            else if rtl { assert s.demo.start == 1.0 }
+            else { assert s.demo.end == 99.0 }
+            loop_input(mut s,mut w,mut sh,.Wheel { x: r.x+3.0,y: r.y+3.0,dy: -1.0 })
+            if vertical || rtl { assert s.demo.end == 76.0 }
+            else { assert s.demo.start == 26.0 }
+        }
+    }
+}
+
+test "coincident interval centers at either end drag apart on both axes" {
+    for vertical in [false,true] {
+        for rtl in [false,true] {
+            for value in [0.0f32,100.0f32] {
+                let s = LoopCase { rtl,demo: RangeDemo { start: value,end: value,gap: 0.0 } }
+                s.demo.spec.vertical = vertical
+                let w = ui.Scene.new<LoopMsg>(320.0,240.0)
+                let sh = ui.FakeShell {}
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+                let r = w.rect_of(loop_root()) ?? ui.Rect.zero()
+                let offset = if (value == 0.0) == (vertical || rtl) { 152.0f32 } else { 8.0f32 }
+                let x = if vertical { r.x+10.0 } else { r.x+offset }
+                let y = if vertical { r.y+offset } else { r.y+10.0 }
+                loop_input(mut s,mut w,mut sh,.Down { x,y })
+                loop_input(mut s,mut w,mut sh,.Up { x: r.x+r.w*0.5,y: r.y+r.h*0.5 })
+                if value == 0.0 { assert s.demo.start == 0.0 && s.demo.end == 50.0 }
+                else { assert s.demo.start == 50.0 && s.demo.end == 100.0 }
+            }
+        }
+    }
+}
+
+test "interval disabled and malformed specifications expose no live controls" {
+    for spec in [plasma.SliderSpec { disabled: true,max: 100.0 },plasma.SliderSpec { min: std.f32.NAN },
+        plasma.SliderSpec { max: std.f32.NAN },plasma.SliderSpec { min: 2.0,max: 1.0 },
+        plasma.SliderSpec { min: 1.0,max: 1.0 }] {
+        let s = LoopCase { demo: RangeDemo { spec } }
+        let w = ui.Scene.new<LoopMsg>(320.0,240.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+        for upper in [false,true] {
+            let id = plasma.range_thumb_id(loop_root(),upper)
+            assert w.a11y.node(id) is .Some && w.control(id) is .None
+            loop_input(mut s,mut w,mut sh,.Activate { id })
+            let r = w.rect_of(id) ?? ui.Rect.zero()
+            loop_input(mut s,mut w,mut sh,.Down { x: r.x+2.0,y: r.y+2.0 })
+            assert !w.is_dragging() && s.count == 0
+            loop_input(mut s,mut w,mut sh,.Up { x: r.x+2.0,y: r.y+2.0 })
+        }
+        assert s.count == 0
+    }
+}
+
+test "interval proposals can be rejected and the last partial tick is reversible" {
+    let s = LoopCase { reject: true,demo: RangeDemo { start: 0.0,end: 99.0 } }
+    s.demo.spec.step = 3.0
+    let w = ui.Scene.new<LoopMsg>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+    loop_input(mut s,mut w,mut sh,.Focus(plasma.range_thumb_id(loop_root(),true)))
+    loop_input(mut s,mut w,mut sh,.Key { key: .Up })
+    assert s.count == 1 && s.demo.end == 99.0
+    s.reject = false
+    loop_input(mut s,mut w,mut sh,.Key { key: .Up })
+    assert s.demo.end == 100.0
+    loop_input(mut s,mut w,mut sh,.Key { key: .Down })
+    assert s.demo.end == 99.0
+}
+
+test "interval chooses by distance to the thumbs even on the same side of the rail" {
+    let s = LoopCase { demo: RangeDemo { start: 10.0,end: 30.0 } }
+    let w = ui.Scene.new<LoopMsg>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+    let r = w.rect_of(loop_root()) ?? ui.Rect.zero()
+    let x = r.x+44.0
+    let y = r.y+10.0
+    loop_input(mut s,mut w,mut sh,.Down { x,y })
+    assert s.demo.start == 10.0 && s.demo.end == 25.0
+    loop_input(mut s,mut w,mut sh,.Move { x: r.x,y })
+    assert s.demo.start == 10.0 && s.demo.end == 15.0
+    loop_input(mut s,mut w,mut sh,.Up { x: r.x+80.0,y })
+    assert s.demo.start == 10.0 && s.demo.end == 50.0
+}
+
+test "interval warm redraws use no Blood heap" {
+    let s = LoopCase {}
+    let w = ui.Scene.new<LoopMsg>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..20u64 {
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+    }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 {
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+    }
+    assert std.perf.heap_allocs() == before
+}
+
+test "fractional gap stays at least the requested distance after rounding on either side of zero" {
+    for upper in [false,true] {
+        let s = LoopCase { demo: RangeDemo { start: -1.0,end: 1.0,gap: 0.1,
+            spec: plasma.SliderSpec { min: -1.0,max: 1.0 } } }
+        let w = ui.Scene.new<LoopMsg>(320.0,240.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},loop_draw)
+        loop_input(mut s,mut w,mut sh,.Focus(plasma.range_thumb_id(loop_root(),upper)))
+        loop_input(mut s,mut w,mut sh,.Key { key: if upper { .Home } else { .End } })
+        let gap = s.demo.end.to_f64()-s.demo.start.to_f64()
+        assert gap >= s.demo.gap.to_f64() && gap < 0.100001
+        assert s.count == 1
+    }
+}

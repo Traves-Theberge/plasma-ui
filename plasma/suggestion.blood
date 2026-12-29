@@ -1,0 +1,45 @@
+namespace plasma
+
+pub struct Suggestion { key: str, label: str, id: u64 }
+
+@derive(Copy)
+pub enum SuggestionEvent { Pick(u64), Focus(ui.Id) }
+
+priv fn suggestion_target(root: ui.Id, items: [Suggestion], columns: u64, i: u64) -> ui.Id {
+    root.child(items[i-i%columns].key).child(items[i].key)
+}
+
+/// Give each short action a unique key. Native Tab enters at the nearest
+/// end. Both Tab directions exit to the supplied adjacent controls.
+pub fn suggestions<Msg>(mut v: ui.View<Msg>, key: str, width: f32, items: [Suggestion],
+    before: ui.Id, after: ui.Id, p: Palette, send: |SuggestionEvent| -> Msg) {
+    if items.len == 0 { return }
+    let gap = p.metrics().gap
+    let cell = MIN_TARGET
+    let font = ui.Font.sized(p.tokens.type_scale.body,ui.FACE_MEDIUM)
+    for item in items {
+        cell = std.num.max<f32>(cell,v.measure_text(item.label,font)+2.0*p.metrics().action_pad+2.0)
+    }
+    let columns = std.num.max<u64>(1,((width+gap)/(cell+gap)).to_u64())
+    let group = v.open_col(key,ui.Box { gap })
+    let root = v.scope_id()
+    let rtl = v.rtl()
+    let i = 0u64
+    while i < items.len {
+        let row = v.open_row(items[i].key,ui.Box { gap })
+        let end = std.num.min<u64>(items.len,i+columns)
+        while i < end {
+            let prev = if i == 0 { items.len-1 } else { i-1 }
+            let next = (i+1)%items.len
+            button_with(mut v,items[i].key,items[i].label,ButtonSpec {
+                width: .Fixed(std.num.min<f32>(cell,width)) },p,send(.Pick(items[i].id)))
+            v.on_key(.Tab,ui.Mods {},send(.Focus(after)))
+            v.on_key(.Tab,ui.Mods { shift: true },send(.Focus(before)))
+            v.on_key(.Left,ui.Mods {},send(.Focus(suggestion_target(root,items,columns,if rtl { next } else { prev }))))
+            v.on_key(.Right,ui.Mods {},send(.Focus(suggestion_target(root,items,columns,if rtl { prev } else { next }))))
+            i += 1
+        }
+        v.end(move row)
+    }
+    v.end(move group)
+}

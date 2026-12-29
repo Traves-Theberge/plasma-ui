@@ -1,0 +1,57 @@
+namespace plasma
+
+/// Keys are unique. Times are milliseconds relative to the trace origin.
+pub struct TraceSpan {
+    key: u64
+    parent: Option<u64> = .None
+    name: str
+    start: u64
+    duration: u64
+    status: RunStatus
+    detail: str
+}
+
+pub struct Trace {
+    spans: Vec<TraceSpan>
+    list: ResultList = ResultList {}
+}
+
+pub fn Trace.new(spans: [TraceSpan]) -> Trace {
+    let s = Trace { spans: [] }
+    let total = 1u64
+    for r in spans { total = std.num.max<u64>(total,r.start.saturating_add(r.duration)) }
+    for r in spans {
+        s.spans.push(r.clone())
+        let title = r.name.clone()
+        if r.parent is .Some(parent) {
+            for item in spans {
+                if item.key == parent { title = "${item.name} / ${r.name}"; break }
+            }
+        }
+        s.list.rows.push(ResultRow { key: r.key,title: move title,glyph: r.status.glyph(),
+            note: "${r.status.word()} · ${r.start} + ${r.duration} ms",detail: r.detail.clone(),
+            start: r.start.to_f32()/total.to_f32(),end: r.start.saturating_add(r.duration).to_f32()/total.to_f32() })
+    }
+    s.list.select(0,false)
+    move s
+}
+
+fn span_bar<Msg>(mut v: ui.View<Msg>, start: f32, end: f32, p: Palette) {
+    let rtl = v.rtl()
+    let a = if rtl { 1.0-end } else { start }
+    let b = if rtl { 1.0-start } else { end }
+    v.canvas_static("timing",ui.Size { w: 48.0,h: 8.0 }) { mut c =>
+        c.line(ui.canvas.Pt.new(0.0,4.0),ui.canvas.Pt.new(48.0,4.0),ui.canvas.StrokeStyle { width: 2.0,ink: ink(p.track) })
+        c.line(ui.canvas.Pt.new(48.0*a,4.0),ui.canvas.Pt.new(48.0*b,4.0),ui.canvas.StrokeStyle { width: 6.0,ink: ink(p.accent) })
+    }
+    v.decorative()
+}
+
+pub fn Trace.handle(mut s: Trace, e: ResultMove) { s.list.handle(e) }
+
+pub fn Trace.render<Msg>(s: Trace, mut v: ui.View<Msg>, key: str, p: Palette, send: |ResultMove| -> Msg) {
+    let root = v.open_col(key,ui.Box { w: .Fill,gap: 8.0 })
+    result_text(mut v,"legend","Start + duration",p,true)
+    s.list.draw(mut v,p,send)
+    v.end(move root)
+}

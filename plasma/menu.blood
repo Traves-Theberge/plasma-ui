@@ -445,20 +445,59 @@ pub fn Menu.trigger<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootV
 /// the label is spoken. Its button is `menu_arrow_id(id)`.
 pub fn Menu.arrow<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootView, key: str, label: str,
     spec: ButtonSpec, p: Palette, send: |MenuEvent| -> Msg) {
-    let plain = spec.disabled || spec.kind is .Normal || spec.kind is .Quiet
-    let fill = if spec.disabled { p.control } else { match spec.kind {
-        .Primary => p.accent, .Danger => p.danger_fill, .Warning => p.warning, .Normal => p.control, .Quiet => p.surface
-    } }
-    let fg = if spec.disabled { p.disabled_ink() } else { match spec.kind {
-        .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, _ => p.text
-    } }
-    let style = v.style(ui.Style { bg: .Some(ink(fill)),color: .Some(ui.Color.clear()),radius: p.tokens.corners.control,
-        border: .Some(ink(if spec.kind is .Normal && !spec.disabled { p.border } else { fill })),border_w: p.tokens.interaction.stroke,
+    arrow_face(m,mut v,s,root,key,label,spec,false,p,send)
+}
+
+/// An action and its menu in one outline. `label` runs `msg`, and `more` names
+/// the arrow, whose button is `split_arrow_id(id)`.
+pub fn Menu.split<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootView, key: str, label: str, more: str,
+    spec: ButtonSpec, p: Palette, move msg: Msg, send: |MenuEvent| -> Msg) {
+    let seam = p.tokens.space.seam
+    let (fill,fg,plain) = split_ink(spec,p)
+    let rail = ink(if spec.disabled || !(spec.kind is .Normal) { fill } else { p.outline })
+    let line = v.style(ui.Style { bg: .Some(ink(if plain { p.outline } else { fg })) })
+    let h = p.metrics().height(spec.height)
+    let face = v.style(ui.Style { bg: .Some(ink(fill)),color: .Some(ink(fg)),radius: p.tokens.corners.mark,
+        border: .Some(ink(fill)),border_w: p.tokens.interaction.stroke,pressed_border: .Some(ink(if plain { p.focus } else { fg })),
+        hover_bg: .Some(if spec.disabled { ink(fill) } else if plain { ink(p.hover) } else { p.filled_hover(fill,fg) }),
+        font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+        pad: ui.Insets.xy(p.metrics().action_pad,p.tokens.type_scale.button_inset(h-seam*2.0)) })
+    let outline = v.style(ui.Style { bg: .Some(rail),radius: p.tokens.corners.control,pad: ui.Insets.all(seam) })
+    let strip = v.open_row(key,ui.Box { style: outline,w: .Hug,h: .Fixed(h) })
+    defer v.end(move strip)
+    v.button_box("main",label,.Hug,.Fill,face,move msg)
+    v.decl.min_w[v.decl.len()-1] = MIN_TARGET
+    if spec.disabled { v.describe(ui.DISABLED,"") }
+    v.end(v.open_row("seam",ui.Box { style: line,w: .Fixed(seam),h: .Fill }))
+    arrow_face(m,mut v,s,root,"more",more,spec,true,p,send)
+}
+
+pub fn split_main_id(id: ui.Id) -> ui.Id { id.child("main") }
+pub fn split_arrow_id(id: ui.Id) -> ui.Id { menu_arrow_id(id.child("more")) }
+
+// Fill, ink and whether the fill is a neutral surface.
+priv fn split_ink(spec: ButtonSpec, p: Palette) -> (u32,u32,bool) {
+    if spec.disabled { return (p.control,p.disabled_ink(),true) }
+    match spec.kind {
+        .Primary => (p.accent,p.active_thumb,false)
+        .Danger => (p.danger_fill,p.danger_text,false)
+        .Warning => (p.warning,p.warning_text,false)
+        .Normal => (p.control,p.text,true)
+        .Quiet => (p.surface,p.text,true)
+    }
+}
+
+priv fn arrow_face<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootView, key: str, label: str,
+    spec: ButtonSpec, joined: bool, p: Palette, send: |MenuEvent| -> Msg) {
+    let (fill,fg,plain) = split_ink(spec,p)
+    let style = v.style(ui.Style { bg: .Some(ink(fill)),color: .Some(ui.Color.clear()),
+        radius: if joined { p.tokens.corners.mark } else { p.tokens.corners.control },
+        border: .Some(ink(if spec.kind is .Normal && !spec.disabled && !joined { p.border } else { fill })),border_w: p.tokens.interaction.stroke,
         pressed_border: .Some(ink(if plain { p.focus } else { fg })),
         hover_bg: .Some(if spec.disabled { ink(fill) } else if plain { ink(p.hover) } else { p.filled_hover(fill,fg) }) })
     let open = m.live(s,root)
-    let h = p.metrics().height(spec.height)
-    v.stack(key,ui.Box { w: .Fixed(MIN_TARGET),h: .Fixed(h) }) { mut v =>
+    let h: ui.Sizing = if joined { .Fill } else { .Fixed(p.metrics().height(spec.height)) }
+    v.stack(key,ui.Box { w: .Fixed(MIN_TARGET),h }) { mut v =>
         let disabled = spec.disabled || v.scope_id().child("target") != m.popup.trigger
         v.button_box("target",label,.Fill,.Fill,style,send(m.toggle(open,root)))
         m.opens(mut v,open,root,disabled,send)
@@ -504,9 +543,9 @@ pub fn Menu.context<Msg>(m: Menu, mut v: ui.View<Msg>, root: RootView, send: |Me
 }
 
 @derive(Copy)
-priv enum Way { Down, Up, Start, End }
+enum Way { Down, Up, Start, End }
 
-priv fn chevron<Msg>(mut v: ui.View<Msg>, way: Way, color: u32) {
+fn chevron<Msg>(mut v: ui.View<Msg>, way: Way, color: u32) {
     v.canvas("chevron",ui.Size { w: 12.0,h: 12.0 }) { mut c,_ =>
         let pen = ui.canvas.StrokeStyle { width: 1.4, ink: ink(color), caps: ui.CAP_ROUND }
         let (a,b,d) = match way {

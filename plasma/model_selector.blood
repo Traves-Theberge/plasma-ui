@@ -1,0 +1,98 @@
+namespace plasma
+
+/// In provider order. Use a persistent, unique key for each button and
+/// a stable application id for selection. A reason disables the entry.
+pub struct ModelEntry {
+    id: u64
+    key: str
+    provider: str
+    name: str
+    reason: str = ""
+}
+
+pub enum ModelEvent { Show, Close, Search(ui.FieldChange), Select(u64) }
+
+pub struct ModelSelector {
+    open: bool = false
+    selected: u64
+    search: ui.TextField = ui.TextField {}
+}
+
+pub fn ModelSelector.handle<Msg>(mut s: ModelSelector, mut cmds: ui.Cmds<Msg>, root: ui.Id,
+    models: [ModelEntry], event: ModelEvent) {
+    if !s.open {
+        if event is .Show { s.open = true; cmds.focus(root.child("search")) }
+        return
+    }
+    match event {
+        .Show => return
+        .Search(change) => { let _ = s.search.apply_change(change); return }
+        .Select(id) => {
+            let valid = for model in models {
+                if model.id == id && model.reason.len == 0 && s.matches(model) { break true }
+            } else { false }
+            if !valid { return }
+            s.selected = id
+        }
+        .Close => ()
+    }
+    s.open = false
+    s.search = ui.TextField {}
+    cmds.focus(root.child("trigger"))
+}
+
+priv fn model_fold(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b+32u8 } else { b }
+}
+
+priv fn model_contains(text: str, query: str) -> bool {
+    if query.len > text.len { return false }
+    for i in 0..text.len-query.len+1 {
+        let j = 0u64
+        while j < query.len && model_fold(text.byte(i+j)) == model_fold(query.byte(j)) { j += 1 }
+        if j == query.len { return true }
+    }
+    false
+}
+
+priv fn ModelSelector.matches(s: ModelSelector, model: ModelEntry) -> bool {
+    model_contains(model.name,s.search.value) || model_contains(model.provider,s.search.value)
+}
+
+pub fn ModelSelector.render<Msg>(s: ModelSelector, mut v: ui.View<Msg>, key: str, models: [ModelEntry],
+    p: Palette, send: |move ModelEvent| -> Msg) {
+    let box = v.open_col(key,ui.Box { gap: p.metrics().gap })
+    if !s.open {
+        button(mut v,"trigger","Model",.Normal,p,send(.Show))
+        for model in models {
+            if model.id == s.selected { name_suffix(mut v," · "); name_suffix(mut v,model.name); break }
+        }
+    } else {
+        input(mut v,"search","Find model",s.search,InputSpec {},p,{ move change => send(.Search(move change)) })
+        v.on_key(.Escape,ui.Mods {},send(.Close))
+        let previous = models.len
+        for i in 0..models.len {
+            if !s.matches(models[i]) { continue }
+            let row = v.open_col(models[i].key,ui.Box { gap: p.metrics().stack })
+            if previous == models.len || models[previous].provider != models[i].provider {
+                typography(mut v,"provider",models[i].provider,.Caption,p)
+            }
+            previous = i
+            let disabled = models[i].reason.len > 0
+            let selected = s.selected == models[i].id
+            button_with(mut v,"pick",models[i].name,ButtonSpec { width: .Fill,disabled },p,send(.Select(models[i].id)))
+            name_suffix(mut v," · ")
+            name_suffix(mut v,models[i].provider)
+            if selected { name_suffix(mut v," · Selected") }
+            let flags = if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+            v.describe(if disabled { flags | ui.DISABLED } else { flags },models[i].reason)
+            if disabled { typography(mut v,"reason",models[i].reason,.Caption,p) }
+            else { v.on_key(.Escape,ui.Mods {},send(.Close)) }
+            v.end(move row)
+        }
+        if previous == models.len { typography(mut v,"empty","No matching models",.Body,p) }
+        button(mut v,"close","Close models",.Quiet,p,send(.Close))
+        v.on_key(.Escape,ui.Mods {},send(.Close))
+    }
+    v.end(move box)
+}

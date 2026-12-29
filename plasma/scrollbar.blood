@@ -1,0 +1,156 @@
+namespace plasma
+
+/// Logical points from the reading start. Invalid dimensions disable the range.
+@derive(Copy, Eq)
+pub struct ScrollRange {
+    viewport: f32 = 0.0
+    content: f32 = 0.0
+    offset: f32 = 0.0
+}
+
+/// Positive finite extent, or zero for invalid or collapsed geometry.
+fn scroll_length(n: f32) -> f32 {
+    if std.f32.is_finite(n) && n > 0.0 { n } else { 0.0 }
+}
+
+/// Last reachable offset, or zero for an empty viewport.
+pub fn ScrollRange.limit(r: ScrollRange) -> f32 {
+    if scroll_length(r.viewport) == 0.0 { return 0.0 }
+    scroll_length(r.content-r.viewport)
+}
+
+/// Clamp a proposed logical offset to this range.
+fn ScrollRange.bound(r: ScrollRange, n: f32) -> f32 {
+    if n >= r.limit() { r.limit() } else { scroll_length(n) }
+}
+
+/// Physical start and length along a track, plus total possible thumb travel.
+@derive(Copy)
+pub struct ScrollThumb {
+    start: f32 = 0.0
+    length: f32 = 0.0
+    travel: f32 = 0.0
+}
+
+/// A zero length means no bar. Reverse only horizontal tracks in RTL.
+pub fn ScrollRange.thumb(r: ScrollRange, track: f32, minimum: f32, reverse: bool = false) -> ScrollThumb {
+    let span = scroll_length(track)
+    if span == 0.0 || r.limit() == 0.0 { return ScrollThumb {} }
+    let natural = (span.to_f64()*r.viewport.to_f64()/r.content.to_f64()).to_f32()
+    let length = std.num.min<f32>(span,std.num.max<f32>(scroll_length(minimum),natural))
+    let travel = span-length
+    let at = travel*(r.bound(r.offset)/r.limit())
+    ScrollThumb { start: if reverse { travel-at } else { at },length,travel }
+}
+
+/// Keep one per track in application state for the duration of a gesture.
+@derive(Copy)
+pub struct Scrollbar {
+    priv grab: Option<f32> = .None
+}
+
+/// Start without a captured pointer.
+pub fn Scrollbar.new() -> Scrollbar { Scrollbar {} }
+
+/// The controlled value and capture state proposed by a scrollbar.
+@derive(Copy)
+pub struct ScrollChange {
+    offset: f32
+    bar: Scrollbar = Scrollbar {}
+}
+
+priv fn Scrollbar.drag(bar: Scrollbar, ev: ui.DragEvent, r: ScrollRange, minimum: f32,
+    vertical: bool, reverse: bool) -> Option<ScrollChange> {
+    let pos = if vertical { ev.y-ev.rect.y } else { ev.x-ev.rect.x }
+    let thumb = r.thumb(if vertical { ev.rect.h } else { ev.rect.w },minimum,reverse)
+    if ev.kind is .Cancel || !std.f32.is_finite(pos) { return .Some(ScrollChange { offset: r.offset }) }
+    if ev.kind is .Start {
+        if pos < thumb.start || pos > thumb.start+thumb.length {
+            let back = (pos < thumb.start) != reverse
+            return .Some(ScrollChange { offset: r.bound(r.offset+(if back { -r.viewport } else { r.viewport })) })
+        }
+        return .Some(ScrollChange { offset: r.offset,bar: Scrollbar { grab: .Some(pos-thumb.start) } })
+    }
+    let .Some(grab) = bar.grab else { return .None }
+    if thumb.travel <= 0.0 { return .Some(ScrollChange { offset: r.offset }) }
+    let t = ui.clamp01((pos-grab)/thumb.travel)
+    let offset = (if reverse { 1.0-t } else { t })*r.limit()
+    .Some(ScrollChange { offset,bar: if ev.kind is .End { Scrollbar {} } else { bar } })
+}
+
+/// Interpret unmodified scrolling keys and reverse paging with Shift+Space.
+fn scroll_key(key: ui.KeyIn, mods: ui.Mods, r: ScrollRange, axis: Axis, rtl: bool, line: f32) -> Option<f32> {
+    let vertical = axis is .Vertical
+    if mods.cmd || mods.opt || mods.ctrl || (mods.shift && !(key is .Space)) { return .None }
+    let next = match key {
+        .Home => 0.0
+        .End => r.limit()
+        .PageUp => r.offset-r.viewport
+        .PageDown => r.offset+r.viewport
+        .Space => if mods.shift { r.offset-r.viewport } else { r.offset+r.viewport }
+        .Up | .Down => {
+            if !vertical { return .None }
+            if key is .Up { r.offset-line } else { r.offset+line }
+        }
+        .Left | .Right => {
+            if vertical { return .None }
+            if (key is .Left) != rtl { r.offset-line } else { r.offset+line }
+        }
+        _ => return .None
+    }
+    .Some(r.bound(next))
+}
+
+/// Transparent keyboard target shared by the viewport and tracks.
+fn scroll_action<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(0.0,0u8),pad: ui.Insets.zero(),radius: p.tokens.corners.control,
+        color: .Some(ui.Color.clear()),bg: .Some(ui.Color.clear()),border_w: p.tokens.interaction.stroke,
+        border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus)) })
+}
+
+/// Render a named range. Apply both fields of each accepted change before the next input.
+pub fn Scrollbar.render<Msg>(bar: Scrollbar, mut v: ui.View<Msg>, key: str, label: str, range: ScrollRange,
+    axis: Axis, track: f32, disabled: bool, p: Palette, send: |ScrollChange| -> Msg) {
+    let vertical = axis is .Vertical
+    let reverse = !vertical && v.rtl()
+    let r = ScrollRange { offset: range.bound(range.offset),..range }
+    let cross = p.metrics().control
+    let thumb = r.thumb(track,cross,reverse)
+    if thumb.length == 0.0 { return }
+    let w = if vertical { cross } else { track }
+    let h = if vertical { track } else { cross }
+    let style = scroll_action(mut v,p)
+    v.stack(key,ui.Box.fixed(w,h)) { mut v =>
+        v.button_box("action",label,.Fill,.Fill,style,send(ScrollChange { offset: r.bound(r.offset+r.viewport) }))
+        v.describe(if disabled { ui.DISABLED } else { 0u8 },"")
+        v.describe_range(r.offset,0.0,r.limit(),!disabled,true)
+        if !disabled {
+            v.on_drag(|ev| {
+                if bar.drag(ev,r,cross,vertical,reverse) is .Some(change) { .Some(send(change)) } else { .None }
+            })
+            v.on_input(|move ev| {
+                if ev.kind is .Key { key: k,.. } {
+                    if scroll_key(k,ev.mods,r,axis,reverse,cross) is .Some(offset) {
+                        return .Send(send(ScrollChange { offset }))
+                    }
+                }
+                .Pass
+            })
+        }
+        v.canvas_static("thumb",ui.Size { w,h }) { mut c =>
+            let mid = cross*0.5
+            let rail = ui.canvas.StrokeStyle { ink: ink(p.track),width: p.tokens.space.mini }
+            if vertical { c.line(ui.canvas.Pt.new(mid,0.0),ui.canvas.Pt.new(mid,h),rail) }
+            else { c.line(ui.canvas.Pt.new(0.0,mid),ui.canvas.Pt.new(w,mid),rail) }
+            let a = thumb.start+4.0
+            let b = thumb.start+thumb.length-4.0
+            if b > a {
+                let from = if vertical { ui.canvas.Pt.new(mid,a) } else { ui.canvas.Pt.new(a,mid) }
+                let to = if vertical { ui.canvas.Pt.new(mid,b) } else { ui.canvas.Pt.new(b,mid) }
+                c.line(from,to,ui.canvas.StrokeStyle { ink: ink(if disabled { p.disabled_ink() } else { p.muted }),
+                    width: 8.0,caps: ui.CAP_ROUND })
+            }
+        }
+        v.decorative()
+    }
+}

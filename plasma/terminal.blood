@@ -1,0 +1,158 @@
+namespace plasma
+
+@derive(Copy)
+pub enum TerminalEvent { Lines(ResultMove), Copy, Clear, Tail }
+
+@derive(Copy)
+enum EscapeState { Text, Escape, Csi, Osc, OscEscape }
+
+/// Plain output viewer, no process or terminal emulation. The ring counts a
+/// partial last line. LF ends a line. Text after a lone CR
+/// replaces the line, as progress output expects. Other C0 controls are ignored.
+/// Strip ESC-prefixed CSI and OSC sequences, including across chunk boundaries.
+pub struct Terminal {
+    priv limit: u64
+    priv lines: Vec<str> = Vec.new<str>()
+    priv head: u64 = 0
+    priv first: u64 = 0
+    priv fresh: bool = true
+    priv rewind: bool = false
+    priv escape: EscapeState = .Text
+    priv caption: str
+    priv speech: str = ""
+    priv status: RunStatus = .Running
+    priv exit: str = "Running"
+    selected: u64 = 0
+    following: bool = true
+}
+
+pub fn Terminal.new(limit: u64) -> Terminal {
+    let n = std.num.max<u64>(limit,1)
+    Terminal { limit: n,caption: "Last ${n} lines" }
+}
+
+pub fn Terminal.len(t: Terminal) -> u64 { t.lines.len() }
+
+pub fn Terminal.line(t: Terminal, i: u64) -> str {
+    if i >= t.len() { return "" }
+    t.lines[(t.head+i)%t.limit].clone()
+}
+
+priv fn Terminal.describe(mut t: Terminal) {
+    if t.len() == 0 { t.speech = ""; t.first = 0; return }
+    if t.selected < t.first { t.first = t.selected }
+    if t.selected >= t.first+6 { t.first = t.selected-5 }
+    t.speech = "${t.exit}, ${t.line(t.selected)}, ${t.selected+1} of ${t.len()}"
+}
+
+pub fn Terminal.finish(mut t: Terminal, code: i32) {
+    t.status = if code == 0 { .Done } else { .Failed }
+    t.exit = if code == 0 { "Exited successfully" } else { "Failed with exit code ${code}" }
+    t.describe()
+}
+
+priv fn Terminal.write(mut t: Terminal, text: str) {
+    if t.fresh {
+        if t.len() == t.limit {
+            t.lines[t.head] = ""
+            t.head = (t.head+1)%t.limit
+            if t.first > 0 { t.first -= 1 }
+            if t.selected > 0 { t.selected -= 1 }
+        } else { t.lines.push("") }
+        t.fresh = false
+    }
+    let i = (t.head+t.len()-1)%t.limit
+    if t.rewind { t.lines[i] = ""; t.rewind = false }
+    t.lines[i].push(text)
+}
+
+pub fn Terminal.append(mut t: Terminal, chunk: str) {
+    let i = 0u64
+    while i < chunk.len {
+        let b = chunk.byte(i)
+        i += 1
+        match t.escape {
+            .Text => {
+                if b == 27 { t.escape = .Escape }
+                else if b == 10 { t.rewind = false; if t.fresh { t.write("") }; t.fresh = true }
+                else if b == 13 { t.rewind = !t.fresh }
+                else if b == 9 { t.write("    ") }
+                else if b >= 32 && b != 127 {
+                    let start = i-1
+                    while i < chunk.len && chunk.byte(i) >= 32 && chunk.byte(i) != 127 { i += 1 }
+                    t.write(chunk[start..i])
+                }
+            }
+            .Escape => {
+                t.escape = if b == 91 { .Csi } else if b == 93 { .Osc }
+                    else if b >= 32 && b <= 47 { .Escape } else { .Text }
+                // A non-ASCII scalar cannot be an escape command.
+                if b >= 128 { i -= 1 }
+            }
+            .Csi => { if b >= 64 && b <= 126 { t.escape = .Text } }
+            .Osc => { if b == 7 { t.escape = .Text } else if b == 27 { t.escape = .OscEscape } }
+            .OscEscape => { t.escape = if b == 92 { .Text } else { .Osc } }
+        }
+    }
+    if t.following && t.len() > 0 { t.selected = t.len()-1 }
+    t.describe()
+}
+
+/// Copy requests line(selected) from the application. Clear preserves exit status.
+pub fn Terminal.handle(mut t: Terminal, e: TerminalEvent) {
+    match e {
+        .Copy => { return }
+        .Clear => {
+            t.lines.truncate(0)
+            t.head = 0
+            t.selected = 0
+            t.following = true
+            t.fresh = true
+            t.rewind = false
+            t.escape = .Text
+        }
+        .Tail => { t.following = true; if t.len() > 0 { t.selected = t.len()-1 } }
+        .Lines(m) => {
+            let at = match m { .Select(i) => i, .Activate(i) => i }
+            if at >= t.len() { return }
+            t.selected = at
+            t.following = at+1 == t.len()
+        }
+    }
+    t.describe()
+}
+
+pub fn Terminal.render<Msg>(t: Terminal, mut v: ui.View<Msg>, key: str, p: Palette, send: |TerminalEvent| -> Msg) {
+    let root = v.open_col(key,ui.Box { w: .Fill,gap: 8.0 })
+    result_text(mut v,"limit",t.caption,p,true)
+    let row = v.open_row("status",ui.Box { w: .Fill,gap: 6.0,align: .Center })
+    Icon { glyph: t.status.glyph() }.decorative(mut v,"icon",p)
+    result_text(mut v,"exit",t.exit,p)
+    v.describe_live_polite()
+    v.end(move row)
+    let actions = v.open_row("actions",ui.Box { gap: 7.0 })
+    let b = Button { size: .Small,disabled: t.len() == 0 }
+    b.render_for(mut v,"copy","Copy","line",p,send(.Copy))
+    b.render_for(mut v,"clear","Clear","output",p,send(.Clear))
+    Button { size: .Small,disabled: t.following }.render(mut v,"tail",if t.following { "Following" } else { "Follow" },p,send(.Tail))
+    v.end(move actions)
+    if t.len() > 0 {
+        let first = t.first
+        let h = p.metrics().control
+        let font = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.text)
+        let focus_for = v.scope_id().child("rows")
+        let active = v.style(ui.Style { bg: .Some(p.selected_fill()),focus_for,pressed_border: .Some(ink(p.focus)) })
+        let list = v.open_col("rows",ui.Box { w: .Fill })
+        for i in first..std.num.min<u64>(first+6,t.len()) {
+            let line = v.open_row_ix(i,ui.Box { w: .Fill,h: .Fixed(h),align: .Center,
+                style: if i == t.selected { active } else { ui.StyleId.none() } })
+            v.text_box("text",t.lines[(t.head+i)%t.limit],.Fill,.Hug,font)
+            v.end(move line)
+        }
+        v.end(move list)
+        v.describe(ui.SELECTABLE | ui.SELECTED,t.speech)
+        v.describe_live_polite()
+        result_input(mut v,first,t.len(),t.selected,h,|m| send(.Lines(m)))
+    }
+    v.end(move root)
+}

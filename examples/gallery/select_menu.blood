@@ -1,0 +1,91 @@
+namespace gallery
+
+priv fn destinations() -> plasma.SelectMenuState {
+    let state = plasma.SelectMenuState.new([
+        plasma.SelectMenuItem { key: 1,label: "Speakers",group: "Desk" },
+        plasma.SelectMenuItem { key: 2,label: "Monitor",group: "Desk",disabled: true },
+        plasma.SelectMenuItem { key: 3,label: "Headphones",group: "Desk" },
+        plasma.SelectMenuItem { key: 4,label: "Headset",group: "Studio" },
+        plasma.SelectMenuItem { key: 5,label: "Mixer",group: "Studio" },
+        plasma.SelectMenuItem { key: 6,label: "Soundbar",group: "Studio" }
+    ])
+    move state
+}
+
+priv fn call_outputs() -> plasma.SelectMenuState {
+    let state = destinations()
+    state.error = "Choose a call device."
+    move state
+}
+
+priv fn empty_outputs() -> plasma.SelectMenuState { plasma.SelectMenuState.new([]) }
+
+pub struct SelectMenuDemo {
+    output: plasma.SelectMenuState = destinations()
+    compact: plasma.SelectMenuState = call_outputs()
+    locked: plasma.SelectMenuState = empty_outputs()
+    native: bool = false
+}
+
+@derive(Copy)
+pub enum SelectMenuDemoEvent { Output(plasma.SelectMenuEvent), Compact(plasma.SelectMenuEvent) }
+
+pub fn output_menu(parent: ui.Id, native: bool) -> plasma.SelectMenu {
+    let scope = parent.child("outputs")
+    if native { plasma.SelectMenu.new(ui.key("shell"),scope,"compact-output","Call audio",true) }
+    else { plasma.SelectMenu.new(ui.key("shell"),scope,"output","Music audio") }
+}
+
+pub fn SelectMenuDemo.handle<Msg>(mut d: SelectMenuDemo, parent: ui.Id, mut root: plasma.RootView,
+    mut cmds: ui.Cmds<Msg>, event: SelectMenuDemoEvent) {
+    let normal = output_menu(parent,false)
+    let compact = output_menu(parent,true)
+    let order = [plasma.FocusTarget { id: normal.id(),disabled: !d.output.enabled() },
+        plasma.FocusTarget { id: compact.id(),disabled: !d.compact.enabled() }]
+    match event {
+        .Output(e) => {
+            let _ = normal.handle(mut d.output,mut root,mut cmds,e,order)
+            if e is .Show(_) { d.native = false }
+        }
+        .Compact(e) => {
+            if compact.handle(mut d.compact,mut root,mut cmds,e,order) is .Some(_) { d.compact.error = "" }
+            if e is .Show(_) { d.native = true }
+        }
+    }
+}
+
+pub fn SelectMenuDemo.draw<Msg>(d: SelectMenuDemo, mut v: ui.View<Msg>, width: f32, root: plasma.RootView,
+    p: plasma.Palette, send: fn(SelectMenuDemoEvent) -> Msg) {
+    let parent = v.scope_id()
+    let box = v.open_col("outputs",ui.Box { w: .Fixed(width),gap: 10.0,pad: ui.Insets.all(6.0) })
+    output_menu(parent,false).trigger(mut v,d.output,root,p,{ e => send(.Output(e)) })
+    plasma.typography(mut v,"hint","Type a name in the list.",.Caption,p)
+    plasma.rule(mut v,"divider",p)
+    output_menu(parent,true).trigger(mut v,d.compact,root,p,{ e => send(.Compact(e)) })
+    plasma.typography(mut v,"keys","Use arrows to change call audio.",.Caption,p)
+    plasma.SelectMenu.new(ui.key("shell"),v.scope_id(),"remote","Remote audio").trigger(mut v,d.locked,root,p,
+        { e => send(.Output(e)) })
+    v.end(move box)
+}
+
+pub fn SelectMenuDemo.layer<Msg>(d: SelectMenuDemo, mut v: ui.View<Msg>, parent: ui.Id, root: plasma.RootView,
+    p: plasma.Palette, send: fn(SelectMenuDemoEvent) -> Msg) {
+    let menu = output_menu(parent,d.native)
+    if d.native { let _ = menu.render(mut v,d.compact,root,p,{ e => send(.Compact(e)) }) }
+    else { let _ = menu.render(mut v,d.output,root,p,{ e => send(.Output(e)) }) }
+}
+
+pub fn SelectMenuDemo.settle<Msg>(mut d: SelectMenuDemo, parent: ui.Id, root: plasma.RootView,
+    mut scene: ui.Scene<Msg>) -> Option<SelectMenuDemoEvent> {
+    let menu = output_menu(parent,d.native)
+    if d.native {
+        if menu.settle(mut d.compact,root,mut scene) is .Some(e) { return .Some(.Compact(e)) }
+    } else if menu.settle(mut d.output,root,mut scene) is .Some(e) { return .Some(.Output(e)) }
+    .None
+}
+
+pub fn SelectMenuDemo.host<Msg>(mut d: SelectMenuDemo, parent: ui.Id, root: plasma.RootView,
+    scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> plasma.DismissRoute {
+    let menu = output_menu(parent,d.native)
+    if d.native { menu.host(mut d.compact,root,scene,ev) } else { menu.host(mut d.output,root,scene,ev) }
+}

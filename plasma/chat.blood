@@ -1,0 +1,257 @@
+namespace plasma
+
+/// Keys rise in reading order and are never reused, including for history.
+pub struct ChatMessage {
+    key: u64
+    message: Message
+    files: Vec<Attachment> = []
+}
+
+@derive(Copy)
+pub enum ChatEvent { Scroll(MessageScrollEvent), Compose(PromptAction), Retry(u64), OpenFile(u64,u64) }
+
+/// Work for the application. Send carries the accepted text. Push it as a
+/// message with a new key, then start the request. OpenFile carries the
+/// message key and the file id.
+pub enum ChatRequest { Send(str), Stop, Retry(u64), Attach, Draft(AttachmentEvent), OpenFile(u64,u64) }
+
+pub struct Chat {
+    messages: Vec<ChatMessage> = []
+    scroll: MessageScroller = MessageScroller.new()
+    draft: Textarea
+    priv document: ui.Id
+    priv running: bool = false
+    priv asked: Option<u64> = .None
+    priv reply: Option<u64> = .None
+    priv first: u64 = 0
+    priv complete: bool = false
+    priv stopping: bool = false
+}
+
+/// None when the editor cannot be made. Use one id per open conversation.
+pub fn Chat.new(document: ui.Id) -> Option<Chat> {
+    let draft = Textarea.new(document,"")?
+    .Some(Chat { draft: move draft,document })
+}
+
+pub fn chat_field(root: ui.Id) -> ui.Id { prompt_field(root.child("compose")) }
+pub fn chat_feed(root: ui.Id) -> ui.Id { root.child("feed") }
+pub fn chat_message(root: ui.Id, key: u64) -> ui.Id {
+    message_row_id(chat_feed(root),key).child("bubble").child("surface").child("message")
+}
+
+/// True from an accepted send or retry until the reply ends.
+pub fn Chat.busy(c: Chat) -> bool { c.running }
+
+priv fn Chat.find(c: Chat, key: u64) -> Option<u64> {
+    let low = 0u64
+    let high = c.messages.len()
+    while low < high {
+        let mid = low+(high-low)/2
+        if c.messages[mid].key < key { low = mid+1 } else { high = mid }
+    }
+    if low < c.messages.len() && c.messages[low].key == key { .Some(low) } else { .None }
+}
+
+/// Add a message at the end. False when its key does not follow the last one
+/// or it claims to be streaming, which only begin may start.
+pub fn Chat.push(mut c: Chat, item: ChatMessage) -> bool {
+    let n = c.messages.len()
+    if item.message.state is .Streaming || (n > 0 && c.messages[n-1].key >= item.key) { return false }
+    if item.message.role is .User {
+        if c.running && c.reply is .None { c.asked = .Some(item.key) }
+        c.scroll.handle(.Latest)
+    } else { let _ = c.scroll.incoming(item.key,item.message.sender) }
+    c.messages.push(item.clone())
+    true
+}
+
+/// Start a streamed reply. False when nothing is waiting, such as after Stop.
+pub fn Chat.begin(mut c: Chat, key: u64, sender: str, time: str) -> bool {
+    if !c.running || c.reply is .Some(_) { return false }
+    let item = ChatMessage { key,message: Message { role: .Assistant,sender: sender.clone(),time: time.clone() } }
+    if !c.push(item) { return false }
+    c.mark(c.asked,.Sent)
+    c.reply = .Some(key)
+    c.mark(c.reply,.Streaming)
+    true
+}
+
+/// Add text to the current reply. Text for any other key is refused, so a
+/// late chunk cannot reach a stopped or newer reply.
+pub fn Chat.append(mut c: Chat, key: u64, text: str) -> bool {
+    if c.reply != .Some(key) { return false }
+    let .Some(i) = c.find(key) else { return false }
+    c.messages[i].message.body.push(text)
+    true
+}
+
+/// The current reply is complete.
+pub fn Chat.finish(mut c: Chat, key: u64) -> bool {
+    if c.reply != .Some(key) { return false }
+    c.end(.Sent)
+    true
+}
+
+/// Mark the current reply failed, or the sent message before a reply starts.
+pub fn Chat.fail(mut c: Chat) -> bool {
+    if !c.running { return false }
+    c.end(.Failed)
+    true
+}
+
+priv fn Chat.mark(mut c: Chat, key: Option<u64>, state: Delivery) {
+    if key is .Some(k) && c.find(k) is .Some(i) { c.messages[i].message.state = state }
+}
+
+priv fn Chat.end(mut c: Chat, state: Delivery) {
+    c.mark(if c.reply is .Some(_) { c.reply } else { c.asked },state)
+    c.running = false
+    c.reply = .None
+    c.asked = .None
+}
+
+/// Take once when the reader reaches the top, then call earlier.
+pub fn Chat.take_earlier(mut c: Chat) -> bool { !c.complete && c.first == 0 && c.scroll.take_earlier() }
+
+/// Put older messages first, in reading order. Set complete at the start of
+/// the conversation. False leaves the transcript as it was.
+pub fn Chat.earlier(mut c: Chat, items: [ChatMessage], complete: bool) -> bool {
+    for i in 0..items.len {
+        let next = if i+1 < items.len { items[i+1].key }
+            else if c.messages.len() > 0 { c.messages[0].key } else { std.u64.MAX }
+        if items[i].key >= next || items[i].message.state is .Streaming { return false }
+    }
+    let all: Vec<ChatMessage> = []
+    for item in items { all.push(item.clone()) }
+    for item in c.messages { all.push(item.clone()) }
+    c.messages = move all
+    c.complete = complete
+    c.scroll.history = if complete { .Complete } else { .Available }
+    true
+}
+
+/// Returns work for the application, or nothing when the event was handled
+/// here or no longer applies.
+pub fn Chat.handle<Msg>(mut c: Chat, event: ChatEvent, root: ui.Id, mut cmds: ui.Cmds<Msg>) -> Option<ChatRequest> {
+    match event {
+        .Scroll(e) => { c.scroll.handle(e); .None }
+        .OpenFile(key,file) => .Some(.OpenFile(key,file))
+        .Retry(key) => {
+            if c.running { return .None }
+            let .Some(i) = c.find(key) else { return .None }
+            if !(c.messages[i].message.state is .Failed) { return .None }
+            c.running = true
+            if c.messages[i].message.role is .User {
+                c.asked = .Some(key)
+                c.messages[i].message.state = .Sending
+            } else {
+                c.reply = .Some(key)
+                c.messages[i].message.body = ""
+                c.messages[i].message.state = .Streaming
+            }
+            cmds.focus(chat_field(root))
+            .Some(.Retry(key))
+        }
+        .Compose(e) => match e {
+            .Attach => .Some(.Attach)
+            .File(action) => .Some(.Draft(action))
+            .Stop => {
+                if !c.running { return .None }
+                c.end(.Stopped)
+                cmds.focus(chat_field(root))
+                .Some(.Stop)
+            }
+            .Submit => {
+                if !(PromptInput { running: c.running }).ready(c.draft) { return .None }
+                let text = c.draft.value().to_owned()
+                let .Some(blank) = Textarea.new(c.document,"") else { return .None }
+                c.draft = move blank
+                c.running = true
+                cmds.focus(chat_field(root))
+                .Some(.Send(move text))
+            }
+        }
+    }
+}
+
+/// Before scene input routing. Stop when this returns true.
+pub fn Chat.input<Msg>(mut c: Chat, mut scene: ui.Scene<Msg>, root: ui.Id, event: ui.Input) -> bool {
+    if event is .Focus { id } && c.scroll.reveal(mut scene,chat_feed(root),id) { return true }
+    prompt_input(mut c.draft,mut scene,root.child("compose"),event)
+}
+
+/// After layout and input. Step the scene again when true. Settle the draft
+/// at chat_field as well.
+pub fn Chat.settle<Msg>(mut c: Chat, mut scene: ui.Scene<Msg>, root: ui.Id) -> bool {
+    let stop = root.child("compose").child("actions").child("stop")
+    // A reply can end while Stop has focus. Keep the reader in the prompt.
+    if c.stopping && !c.running && scene.focused().is_none() {
+        c.stopping = false
+        if scene.eph.focus_to(chat_field(root)) { scene.invalidate(); return true }
+    }
+    c.stopping = scene.focused() == stop
+    let dirty = c.scroll.settle(mut scene,chat_feed(root))
+    let tail = MessageScroller.first(c.messages.len())
+    if c.scroll.following {
+        if c.first != tail { c.first = tail; dirty = true }
+    } else if c.first > 0 && c.scroll.take_earlier() {
+        // Mount the previous page of messages already held here.
+        c.first = c.first.saturating_sub(MESSAGE_PAGE/2)
+        c.scroll.history = .Available
+        dirty = true
+    }
+    if c.complete {
+        if c.first == 0 { c.scroll.history = .Complete }
+        else if c.scroll.history is .Complete { c.scroll.history = .Available }
+    }
+    if dirty { scene.invalidate() }
+    dirty
+}
+
+/// height is the transcript's. The prompt adds its own below it.
+pub fn Chat.render<Msg>(c: Chat, mut v: ui.View<Msg>, key: str, width: f32, height: f32,
+    files: [Attachment], p: Palette, send: |ChatEvent| -> Msg) {
+    let root = v.open_col(key,ui.Box { w: .Fixed(width),gap: p.metrics().stack })
+    let page = c.scroll.open(mut v,"feed",width,height,p,|e| send(.Scroll(e)))
+    let count = c.messages.len()
+    let first = std.num.min<u64>(c.first,count)
+    let list = c.scroll.rows(mut v,std.num.min<u64>(count-first,MESSAGE_PAGE),p)
+    for i in first..count {
+        let row = v.open_col_ix(c.messages[i].key,ui.Box {})
+        c.row(mut v,i,first,width,p,send)
+        v.end(move row)
+    }
+    v.end(move list)
+    c.scroll.finish(mut v,move page,width,p,send(.Scroll(.Latest)))
+    PromptInput { running: c.running }.render(mut v,"compose",width,c.draft,files,p,|e| send(.Compose(e)))
+    v.end(move root)
+}
+
+priv fn chat_joined(a: Message, b: Message) -> bool { (a.role is .User) == (b.role is .User) && a.sender == b.sender }
+
+priv fn Chat.row<Msg>(c: Chat, mut v: ui.View<Msg>, i: u64, first: u64, width: f32, p: Palette, send: |ChatEvent| -> Msg) {
+    let item = c.messages[i]
+    let mine = item.message.role is .User
+    let limit = std.num.min<f32>(width-p.metrics().gap,360.0)
+    let bubble = Bubble { side: if mine { .End } else { .Start },limit,
+        previous: i > first && chat_joined(c.messages[i-1].message,item.message),
+        next: i+1 < c.messages.len() && chat_joined(item.message,c.messages[i+1].message) }
+    let (group,card) = bubble.open(mut v,"bubble",p)
+    let body = item.message.open(mut v,"message",p)
+    let id = item.key
+    // A sent file can be opened but no longer removed.
+    for file in item.files {
+        let row = v.open_col_ix(file.id,ui.Box { gap: p.metrics().stack })
+        typography(mut v,"name",file.name,.Body,p)
+        typography(mut v,"detail",file.detail,.Caption,p)
+        Button { size: .Small }.render_for(mut v,"open","Open",file.name,p,send(.OpenFile(id,file.id)))
+        v.end(move row)
+    }
+    if item.message.state is .Failed {
+        Button { size: .Small,disabled: c.running }.render_for(mut v,"retry","Retry",item.message.time,p,send(.Retry(id)))
+    }
+    v.end(move body)
+    v.end(move card)
+    v.end(move group)
+}

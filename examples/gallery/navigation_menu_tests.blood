@@ -1,0 +1,139 @@
+namespace gallery.tests
+
+priv fn way_key(mut s: Wayfinding, mut w: ui.Scene<gallery.NavigationMsg>, key: ui.KeyIn, shift: bool = false) {
+    way_input(mut s,mut w,.Key { key,mods: ui.Mods { shift } })
+}
+
+test "navigation list skips disabled entries, mirrors movement and remembers one Tab stop" {
+    for rtl in [false,true] {
+        let s = Wayfinding {}
+        s.layout.rtl = rtl
+        let w = ui.Scene.new<gallery.NavigationMsg>(440.0,540.0)
+        way_step(mut s,mut w)
+        let base = ui.key("nav").child("content")
+        let list = base.child("menu")
+        let home = list.child("home")
+        let browse = list.child("browse")
+        let cloud = list.child("cloud")
+        assert w.a11y.node(home) is .Some(n) && (n.flags & ui.SELECTED) != 0
+        assert std.text.contains(w.a11y.speak(home),"Current")
+        assert w.a11y.node(cloud) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        assert std.text.contains(w.a11y.speak(list),"Music")
+        way_input(mut s,mut w,.Focus(base.child("reset")))
+        way_key(mut s,mut w,.Tab)
+        assert w.focused() == home
+        way_key(mut s,mut w,if rtl { .Left } else { .Right })
+        assert w.focused() == browse
+        way_key(mut s,mut w,if rtl { .Right } else { .Left })
+        assert w.focused() == home
+        way_key(mut s,mut w,.End)
+        assert w.focused() == list.child("saved")
+        way_key(mut s,mut w,.Home)
+        assert w.focused() == home
+        way_input(mut s,mut w,.Commit { text: "B" })
+        way_input(mut s,mut w,.Commit { text: "r" })
+        assert w.focused() == browse
+        way_key(mut s,mut w,.Tab)
+        assert w.focused() == base.child("albums")
+        way_key(mut s,mut w,.Tab,true)
+        assert w.focused() == browse
+        way_key(mut s,mut w,.Tab,true)
+        assert w.focused() == base.child("reset")
+    }
+}
+
+test "navigation panels open on keyboard, transfer focus on Tab and dismiss to the trigger" {
+    let s = Wayfinding {}
+    let w = ui.Scene.new<gallery.NavigationMsg>(440.0,540.0)
+    let browse = ui.key("nav").child("content").child("menu").child("browse")
+    let panel = ui.key("nav").child("navigation-panel").child("panel")
+    way_step(mut s,mut w)
+    way_input(mut s,mut w,.Focus(browse))
+    for k in [ui.KeyIn.Enter,.Space,.Down] {
+        way_key(mut s,mut w,k)
+        assert w.focused() == browse && s.demo.layers.overlay_count() == 1
+        assert w.a11y.node(browse) is .Some(n) && (n.flags & ui.EXPANDED) != 0
+        way_key(mut s,mut w,.Tab)
+        assert w.focused() == panel.child("first")
+        way_key(mut s,mut w,.Tab)
+        assert w.focused() == panel.child("last")
+        way_key(mut s,mut w,.Escape)
+        assert w.focused() == browse && w.a11y.node(panel.child("first")) is .None
+    }
+    way_key(mut s,mut w,.Enter)
+    way_key(mut s,mut w,.Escape)
+    assert s.demo.layers.overlay_count() == 0
+    way_key(mut s,mut w,.Down)
+    way_key(mut s,mut w,.Tab)
+    way_key(mut s,mut w,.Tab,true)
+    assert w.focused() == browse && s.demo.layers.overlay_count() == 0
+    way_key(mut s,mut w,.Down)
+    for _ in 0..3u64 { way_key(mut s,mut w,.Tab) }
+    assert w.focused() == ui.key("nav").child("content").child("albums") && s.demo.layers.overlay_count() == 0
+}
+
+test "navigation geometry, pointer, inert hover, outside press and vertical arrows" {
+    for compact in [false,true] {
+        for theme in 0..3u64 {
+            let s = Wayfinding {}
+            let p = if theme == 0 { plasma.Palette {} } else if theme == 1 { plasma.Palette.light() } else { plasma.Palette.contrast() }
+            s.palette = plasma.Palette { density: if compact { .Compact } else { .Regular },..p }
+            let width = if theme == 1 { 360.0f32 } else { 440.0f32 }
+            s.layout.width = width
+            let w = ui.Scene.new<gallery.NavigationMsg>(width,540.0)
+            let list = ui.key("nav").child("content").child("menu")
+            let browse = list.child("browse")
+            let saved = list.child("saved")
+            let panel = ui.key("nav").child("navigation-panel").child("panel")
+            way_step(mut s,mut w)
+            if width < 400.0 {
+                way_input(mut s,mut w,.Focus(list.child("home")))
+                way_key(mut s,mut w,.Down)
+                assert w.focused() == browse
+                way_key(mut s,mut w,.Up)
+                assert w.focused() == list.child("home")
+            }
+            let r = w.rect_of(saved) ?? ui.Rect.zero()
+            assert r.right() <= width && r.w >= plasma.MIN_TARGET
+            way_input(mut s,mut w,.Move { x: r.x+4.0,y: r.y+4.0 })
+            way_click(mut s,mut w,list.child("cloud"))
+            assert s.demo.layers.overlay_count() == 0
+            way_click(mut s,mut w,browse)
+            let press = ui.engine.HostEvent { kind: ui.engine.EV_DOWN,mods: 0,
+                a: (r.x+4.0).to_i32()*16,b: (r.y+4.0).to_i32()*16,t_ns: 0 }
+            assert s.demo.host(w,s.layout,press) is .Pass
+            way_click(mut s,mut w,saved)
+            assert s.demo.layers.overlay_count() == 1 && s.demo.menu.trigger() == saved
+            let rect = w.rect_of(panel) ?? ui.Rect.zero()
+            assert rect.x >= 0.0 && rect.y >= 0.0 && rect.right() <= width && rect.bottom() <= 540.0 && rect.h > 0.0
+            for kind in [ui.engine.EV_DOWN,ui.engine.EV_UP] {
+                let ev = ui.engine.HostEvent { kind,mods: 0,a: 16*20,b: 16*510,t_ns: 0 }
+                let route = s.demo.host(w,s.layout,ev)
+                if route is .Request(request) {
+                    ui.dispatch_with(mut w,mut s,.Menu(.Dismiss(request)),way_draw,way_update)
+                }
+            }
+            way_step(mut s,mut w)
+            assert w.focused() == saved && s.demo.layers.overlay_count() == 0
+            way_click(mut s,mut w,browse)
+            way_click(mut s,mut w,panel.child("first"))
+            assert s.demo.stack.current() == 1 && s.demo.layers.overlay_count() == 0
+            way_click(mut s,mut w,list.child("home"))
+            assert s.demo.stack.current() == 0
+        }
+    }
+}
+
+test "navigation warm redraws do not allocate or request idle work" {
+    let s = Wayfinding {}
+    let w = ui.Scene.new<gallery.NavigationMsg>(440.0,540.0)
+    let sh = ui.FakeShell {}
+    for open in [false,true] {
+        if open { way_click(mut s,mut w,ui.key("nav").child("content").child("menu").child("browse")) }
+        for _ in 0..20u64 { w.invalidate(); let _ = w.step_with(s,mut sh,ui.OutlineText {},way_draw) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { w.invalidate(); let _ = w.step_with(s,mut sh,ui.OutlineText {},way_draw) }
+        assert std.perf.heap_allocs() == before
+        assert !w.wants_frame()
+    }
+}

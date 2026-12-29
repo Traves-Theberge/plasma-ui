@@ -1,0 +1,29 @@
+namespace gallery
+
+/// Proposed playback interval in seconds.
+@derive(Copy)
+pub enum RangeEvent { Loop(f32,f32) }
+
+/// The example owns both endpoints. A host can override the axis or step.
+pub struct RangeDemo {
+    start: f32 = 25.0
+    end: f32 = 75.0
+    gap: f32 = 5.0
+    spec: plasma.SliderSpec = plasma.SliderSpec { max: 100.0,step: 1.0 }
+}
+
+/// Accept the proposed playback interval.
+fn RangeDemo.handle(mut s: RangeDemo, event: RangeEvent) {
+    match event { .Loop(a,b) => { s.start = a; s.end = b } }
+}
+
+/// Show the current loop times and both editable stops.
+fn RangeDemo.view<Msg>(s: RangeDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |RangeEvent| -> Msg) {
+    let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.text)
+    v.col("loop",ui.Box { gap: p.tokens.space.tight }) { mut v =>
+        v.text("time","Loop  ${s.start.to_i32()}–${s.end.to_i32()} s",text)
+        let lower = plasma.RangeThumb { label: "Loop start",value: s.start,formatted: "${s.start.to_i32()} s" }
+        let upper = plasma.RangeThumb { label: "Loop end",value: s.end,formatted: "${s.end.to_i32()} s" }
+        plasma.range_slider(mut v,"time-range",lower,upper,s.gap,s.spec,p,{ a,b => send(.Loop(a,b)) })
+    }
+}

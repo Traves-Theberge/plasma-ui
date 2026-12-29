@@ -1,0 +1,157 @@
+namespace gallery
+
+pub enum PromptEvent {
+    Page(u64), Compose(plasma.PromptAction), Suggest(plasma.SuggestionEvent),
+    Model(plasma.ModelEvent), Source(plasma.SourceEvent), Save(plasma.CheckpointEvent)
+}
+
+priv fn draft_for(text: str) -> Vec<plasma.Textarea> {
+    let out: Vec<plasma.Textarea> = []
+    if move plasma.Textarea.new(ui.key("prompt-document"),text.clone()) is .Some(editor) { out.push(move editor) }
+    move out
+}
+
+pub struct PromptDemo {
+    page: u64 = 0
+    draft: Vec<plasma.Textarea> = draft_for("")
+    running: bool = false
+    attached: bool = true
+    selector: plasma.ModelSelector = plasma.ModelSelector { selected: 11 }
+    citation: plasma.InlineCitation = plasma.InlineCitation {}
+    pending: Option<u64> = .None
+    current: u64 = 2
+    restores: u64 = 0
+    opened: u64 = 0
+}
+
+priv fn prompt_models() -> [plasma.ModelEntry;3] {
+    [plasma.ModelEntry { id: 11,key: "fern",provider: "Mosswell",name: "Fern" },
+     plasma.ModelEntry { id: 15,key: "reed",provider: "Mosswell",name: "Reed",reason: "Needs a connection" },
+     plasma.ModelEntry { id: 24,key: "kite",provider: "Skyloft",name: "Kite" }]
+}
+
+priv fn prompt_save(id: u64, current: u64) -> plasma.Checkpoint {
+    plasma.Checkpoint { id,label: if id == 1 { "First take" } else { "Final mix" },
+        time: if id == 1 { "09:10" } else { "09:25" },current: id == current }
+}
+
+pub fn PromptDemo.handle<Msg>(mut d: PromptDemo, event: PromptEvent, parent: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    let root = parent.child("prompt")
+    let field = plasma.prompt_field(root.child("compose"))
+    match event {
+        .Page(i) => {
+            d.page = i
+            d.pending = .None
+            d.citation.open = false
+            d.selector.open = false
+            d.selector.search = ui.TextField {}
+            d.opened = 0
+        }
+        .Suggest(e) => match e {
+            .Focus(id) => cmds.focus(id)
+            .Pick(i) => {
+                d.draft = draft_for(if i == 1 { "Summarize the mix" } else if i == 2 { "List edits" } else { "Check levels" })
+                cmds.focus(field)
+            }
+        }
+        .Compose(e) => match e {
+            .Submit => {
+                if d.draft.len() == 0 { return }
+                let spec = plasma.PromptInput { running: d.running }
+                if !spec.ready(d.draft[0]) { return }
+                d.running = true
+                d.draft = draft_for("")
+                d.attached = false
+                d.opened = 0
+                cmds.focus(field)
+            }
+            .Stop => { d.running = false; cmds.focus(field) }
+            .Attach => { d.attached = true; d.opened = 0 }
+            .File(action) => match action {
+                .Remove(_) => { d.attached = false; d.opened = 0; cmds.focus(field) }
+                .Open(id) => d.opened = id
+                .Retry(_) => ()
+            }
+        }
+        .Model(e) => d.selector.handle(mut cmds,root.child("models"),prompt_models(),e)
+        .Source(e) => {
+            if e is .Open(id) { d.opened = id }
+            d.citation.handle(mut cmds,root.child("line").child("cite"),root.child("preview"),31,e)
+        }
+        .Save(e) => {
+            let id = if d.current == 1 { 2u64 } else { 1u64 }
+            let saved = prompt_save(id,d.current)
+            if saved.handle(mut d.pending,e) { d.current = id; d.restores += 1 }
+            let active = root.child(if d.current == 1 { "final" } else { "first" })
+            let target = if d.pending is .Some(_) { active.child("actions").child("cancel") } else { active.child("restore") }
+            cmds.focus(plasma.button_id(target))
+        }
+    }
+}
+
+pub fn PromptDemo.input<Msg>(mut d: PromptDemo, mut scene: ui.Scene<Msg>, parent: ui.Id, event: ui.Input) -> bool {
+    if d.page == 0 && d.draft.len() > 0 {
+        return plasma.prompt_input(mut d.draft[0],mut scene,parent.child("prompt").child("compose"),event)
+    }
+    false
+}
+
+pub fn PromptDemo.settle<Msg>(mut d: PromptDemo, mut scene: ui.Scene<Msg>, parent: ui.Id, scale: f32, p: plasma.Palette,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) -> bool {
+    if d.draft.len() > 0 {
+        let field = plasma.prompt_field(parent.child("prompt").child("compose"))
+        return d.draft[0].settle(mut scene,field,scale,p,line)
+    }
+    false
+}
+
+pub fn PromptDemo.draw<Msg>(d: PromptDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette, send: fn(PromptEvent) -> Msg) {
+    let box = v.open_col("prompt",ui.Box { w: .Fixed(width),pad: ui.Insets.all(4.0),gap: p.metrics().gap })
+    let room = width-8.0
+    let root = v.scope_id()
+    let tabs = v.open_row("tabs",ui.Box { gap: 6.0 })
+    let labels = ["Write","Model","Refs","Saves"]
+    for i in 0..4u64 {
+        plasma.button_with(mut v,labels[i],labels[i],plasma.ButtonSpec {
+            width: .Fill,kind: if d.page == i { .Primary } else { .Normal } },p,send(.Page(i)))
+        v.describe(if i == d.page { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },"")
+    }
+    v.end(move tabs)
+    if d.page == 0 {
+        let options = [plasma.Suggestion { key: "summary",label: "Summarize",id: 1 },
+            plasma.Suggestion { key: "edits",label: "List edits",id: 2 },
+            plasma.Suggestion { key: "levels",label: "Check levels",id: 3 }]
+        plasma.suggestions(mut v,"ideas",room,options,root.child("tabs").child("Saves"),
+            plasma.prompt_field(root.child("compose")),p,|e| send(.Suggest(e)))
+        if d.draft.len() > 0 {
+            let files = [plasma.Attachment { id: 41,name: "mix.txt",detail: "Text · 2 KB" }]
+            let count = if d.attached { 1u64 } else { 0u64 }
+            plasma.PromptInput { running: d.running }.render(mut v,"compose",room,d.draft[0],files[0..count],p,|e| send(.Compose(e)))
+        }
+        if d.opened == 41 { plasma.typography(mut v,"file","Mix notes · Lower the bass.",.Caption,p) }
+        else { plasma.typography(mut v,"hint","Shift+Enter for a new line",.Caption,p) }
+    } else if d.page == 1 {
+        d.selector.render(mut v,"models",prompt_models(),p,{ move e => send(.Model(move e)) })
+        if !d.selector.open {
+            plasma.ContextUsage { used: 920,total: 1000,amounts: "920 of 1,000 tokens",
+                breakdown: "800 in chat, 120 in files" }.render(mut v,"usage",room,p)
+        }
+    } else if d.page == 2 {
+        let refs = [plasma.Source { id: 31,key: "log",group: "Session",title: "Mix log",preview: "Bass down by 2 dB." },
+            plasma.Source { id: 57,key: "notes",group: "Review",title: "Studio notes",preview: "Vocals are clear." }]
+        let row = v.open_row("line",ui.Box { gap: p.metrics().gap,align: .Center })
+        plasma.typography(mut v,"claim","Bass reduced",.Body,p,.Hug)
+        d.citation.marker(mut v,"cite","[1]",refs[0],p,|e| send(.Source(e)))
+        v.end(move row)
+        d.citation.preview(mut v,"preview",refs[0],p,|e| send(.Source(e)))
+        if !d.citation.open { plasma.sources(mut v,"refs",refs,p,|e| send(.Source(e))) }
+        for item in refs {
+            if item.id == d.opened { plasma.typography(mut v,"opened",item.preview,.Body,p) }
+        }
+    } else {
+        prompt_save(1,d.current).render(mut v,"first",d.pending,p,|e| send(.Save(e)))
+        plasma.rule(mut v,"divider",p)
+        prompt_save(2,d.current).render(mut v,"final",d.pending,p,|e| send(.Save(e)))
+    }
+    v.end(move box)
+}

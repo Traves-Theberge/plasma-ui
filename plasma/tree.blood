@@ -1,0 +1,400 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum TreeLoad { Ready, Loading, Failed }
+
+@derive(Copy, Eq)
+pub enum TreeIcon { None, Symbol(Glyph), Folder, File }
+
+/// Empty parent denotes a root. Open and selected seed newly inserted keys.
+@derive(Eq)
+pub struct TreeNode {
+    key: str
+    parent: str = ""
+    label: str
+    icon: TreeIcon = .None
+    trailing: str = ""
+    description: str = ""
+    disabled: bool = false
+    has_children: bool = false
+    load: TreeLoad = .Ready
+    open: bool = false
+    selected: bool = false
+}
+
+/// A pending or failed child row references the node that owns the request.
+@derive(Eq)
+pub struct TreeRow {
+    node: u64
+    level: u64
+    status: TreeLoad = .Ready
+    name: str
+    note: str
+    announcement: str
+    tail: str = ""
+}
+
+@derive(Eq)
+pub struct Tree {
+    nodes: Vec<TreeNode> = []
+    rows: Vec<TreeRow> = []
+    cursor: u64 = 0
+    multiple: bool = false
+    priv anchor: str = ""
+    priv prefix: str = ""
+    priv typed: u64 = 0
+}
+
+pub fn Tree.new(multiple: bool = false) -> Tree { Tree { multiple } }
+
+/// Where a press landed. The model resolves it, so the view retains no rows.
+@derive(Copy)
+pub struct TreeHit {
+    row: u64
+    x: f32 = 0.0
+    unit: f32 = 0.0
+    arrow: f32 = 0.0
+    double: bool = false
+}
+
+pub enum TreeEvent {
+    Key(ui.KeyIn,ui.Mods,bool)
+    Text(str,u64)
+    Press(TreeHit,ui.Mods)
+}
+
+pub enum TreeAction { None, Activate(str), Retry(str) }
+
+@derive(Copy)
+priv struct Branch {
+    first: u64
+    last: u64
+    next: u64
+    count: u64 = 0
+    visible: Option<u64> = .None
+    position: u64 = 0
+    level: u64 = 1
+}
+
+priv fn tree_short(s: str, limit: u64) -> str {
+    if std.text.str_width(s) <= limit { return s.clone() }
+    let i = 0u64
+    let width = 1u64
+    while i < s.len {
+        let end = std.text.next_grapheme(s,i)
+        width += std.text.grapheme_width(s[i..end])
+        if width > limit { break }
+        i = end
+    }
+    "${s[0..i]}…"
+}
+
+/// Ignore empty keys and later duplicates. Retain state by key across refresh.
+pub fn Tree.refresh(mut t: Tree, items: [TreeNode]) {
+    let old = Map.new<str,u64>()
+    for i in 0..t.nodes.len() { old.insert(t.nodes[i].key.clone(),i) }
+    let seen = Map.new<str,u64>()
+    let nodes: Vec<TreeNode> = []
+    let chosen = false
+    for i in 0..items.len {
+        if items[i].key.len == 0 || seen.contains_str(items[i].key) { continue }
+        let n = items[i].clone()
+        if old.lookup_str(n.key) is .Some(j) {
+            n.open = t.nodes[j].open
+            n.selected = t.nodes[j].selected
+        }
+        n.selected = n.selected && !n.disabled && (t.multiple || !chosen)
+        chosen = chosen || n.selected
+        seen.insert(n.key.clone(),nodes.len())
+        nodes.push(move n)
+    }
+    let key = t.focus_key()
+    t.nodes = move nodes
+    t.rebuild(key)
+}
+
+pub fn Tree.focus_key(t: Tree) -> str {
+    if t.cursor < t.rows.len() { t.nodes[t.rows[t.cursor].node].key.clone() } else { "" }
+}
+
+priv fn Tree.enabled(t: Tree, i: u64) -> bool {
+    i < t.rows.len() && !(t.rows[i].status is .Loading) && !t.nodes[t.rows[i].node].disabled
+}
+
+/// Call after editing open/load in place. Walk only root-reachable edges:
+/// missing parents, cycles and their descendants remain invisible. Iterative
+/// traversal keeps stack usage bounded even for a degenerate deep tree.
+pub fn Tree.flatten(mut t: Tree) {
+    let key = t.focus_key()
+    t.rebuild(key)
+}
+
+priv fn Tree.rebuild(mut t: Tree, key: str) {
+    let size = t.nodes.len()
+    let ids = Map.new<str,u64>()
+    let links: Vec<Branch> = []
+    let empty = Branch { first: size,last: size,next: size }
+    links.push(empty)
+    for i in 0..size {
+        ids.insert(t.nodes[i].key.clone(),i)
+        links.push(empty)
+    }
+    for i in 0..size {
+        let parent = size
+        if t.nodes[i].parent.len > 0 {
+            if ids.lookup_str(t.nodes[i].parent) is .Some(j) { parent = j } else { continue }
+            t.nodes[parent].has_children = true
+        }
+        let last = links[parent].last
+        if last == size { links[parent].first = i } else { links[last].next = i }
+        links[parent].last = i
+        links[parent].count += 1
+        links[i].position = links[parent].count
+    }
+    let retry = t.cursor < t.rows.len() && t.rows[t.cursor].status is .Failed
+    t.rows.clear()
+    let stack: Vec<u64> = []
+    let i = links[size].first
+    while i != size {
+        let n = t.nodes[i]
+        links[i].visible = .Some(t.rows.len())
+        let level = links[i].level
+        let count = links[ids.lookup_str(n.parent) ?? size].count
+        let closed = if n.has_children && !n.open { ", collapsed" } else { "" }
+        let label = if n.label.len == 0 { n.key.clone() } else { n.label.clone() }
+        let name = tree_short(label,if n.trailing.len > 0 { 17 } else { 23 })
+        let full = if name == label { "" } else { label.clone() }
+        let note = "Level ${level}, ${links[i].position} of ${count}${closed} ${full} ${n.description} ${n.trailing}"
+        t.rows.push(TreeRow { node: i,level,announcement: "${name}, ${note}",name: move name,note: move note,tail: tree_short(n.trailing,9) })
+        if links[i].next != size {
+            let next = links[i].next
+            links[next].level = level
+            stack.push(next)
+        }
+        if n.open && n.has_children {
+            if !(n.load is .Ready) {
+                let text = if n.load is .Loading { "Loading…" } else { "Failed – retry" }
+                let detail = "Level ${level+1}, 1 of 1, ${label}"
+                t.rows.push(TreeRow { node: i,level: level+1,status: n.load,name: text,
+                    announcement: "${text}, ${detail}",note: move detail })
+            } else if links[i].first != size {
+                i = links[i].first
+                links[i].level = level+1
+                continue
+            }
+        }
+        if stack.len() == 0 { break }
+        i = stack[stack.len()-1]
+        stack.truncate(stack.len()-1)
+    }
+    // Walk back to the nearest visible ancestor, or keep the old visual slot.
+    let target = ids.lookup_str(key) ?? size
+    for step in 0..size {
+        if target == size { break }
+        if links[target].visible is .Some(j) && t.enabled(j) {
+            t.cursor = j
+            if step == 0 && retry && j+1 < t.rows.len() && t.rows[j+1].status is .Failed { t.cursor += 1 }
+            return
+        }
+        target = ids.lookup_str(t.nodes[target].parent) ?? size
+    }
+    for j in t.cursor..t.rows.len() { if t.enabled(j) { t.cursor = j; return } }
+    t.cursor = t.rows.len()
+    for j in 0..t.rows.len() { if t.enabled(j) { t.cursor = j } }
+}
+
+priv fn Tree.pick(mut t: Tree, previous: u64, mods: ui.Mods) {
+    let at = t.rows[t.cursor].node
+    let toggle = t.multiple && (mods.ctrl || mods.cmd)
+    if !toggle { for i in 0..t.nodes.len() { t.nodes[i].selected = false } }
+    if t.multiple && mods.shift {
+        let start = previous
+        for i in 0..t.rows.len() {
+            if t.rows[i].status is .Ready && t.nodes[t.rows[i].node].key == t.anchor { start = i; break }
+        }
+        t.anchor = t.nodes[t.rows[start].node].key.clone()
+        for i in std.num.min<u64>(start,t.cursor)..(std.num.max<u64>(start,t.cursor)+1) {
+            if t.enabled(i) && t.rows[i].status is .Ready { t.nodes[t.rows[i].node].selected = true }
+        }
+    } else {
+        t.anchor = t.nodes[at].key.clone()
+        t.nodes[at].selected = !toggle || !t.nodes[at].selected
+    }
+}
+
+priv fn Tree.search(mut t: Tree, text: str, now: u64) {
+    if now < t.typed || now-t.typed > 700000000u64 { t.prefix = "" }
+    t.typed = now
+    let part = std.text.lower(text)
+    for pass in 0..2u64 {
+        let query = if pass == 0 { "${t.prefix}${part}" } else { part.clone() }
+        let offset = if pass == 0 && t.prefix.len > 0 { 0u64 } else { 1u64 }
+        for step in 0..t.rows.len() {
+            let i = (step+t.cursor+offset)%t.rows.len()
+            if t.enabled(i) && t.rows[i].status is .Ready &&
+                std.text.starts_with(std.text.lower(t.nodes[t.rows[i].node].label),query) {
+                t.prefix = move query
+                t.cursor = i
+                return
+            }
+        }
+    }
+    t.prefix = ""
+}
+
+pub fn Tree.handle(mut t: Tree, event: TreeEvent) -> TreeAction {
+    let prev = t.cursor
+    if !t.enabled(prev) { return .None }
+    let at = t.rows[prev].node
+    let failed = t.rows[prev].status is .Failed
+    if event is .Text(text,now) && text != "*" { t.search(text,now); return .None }
+    t.prefix = ""
+    if event is .Press(hit,mods) {
+        let i = hit.row
+        if !t.enabled(i) { return .None }
+        let x = hit.x-tree_indent(t.rows[i].level,hit.unit)
+        let arrow = x >= 0.0 && x < hit.arrow
+        let target = t.rows[i].node
+        t.cursor = i
+        if t.rows[i].status is .Failed { return .Retry(t.nodes[target].key.clone()) }
+        if arrow && t.nodes[target].has_children {
+            t.nodes[target].open = !t.nodes[target].open
+            t.flatten()
+        } else if hit.double { return .Activate(t.nodes[target].key.clone()) }
+        else { t.pick(prev,mods) }
+        return .None
+    }
+    if event is .Key(key,mods,rtl) {
+        if key is .Enter | .Space {
+            if failed { return .Retry(t.nodes[at].key.clone()) }
+            if key is .Enter { return .Activate(t.nodes[at].key.clone()) }
+            t.pick(prev,mods)
+        } else if key is .Right | .Left {
+            if (key is .Right) != rtl {
+                if !failed && t.nodes[at].has_children {
+                    if !t.nodes[at].open { t.nodes[at].open = true; t.flatten() }
+                    else {
+                        for j in (prev+1)..t.rows.len() {
+                            if t.rows[j].level <= t.rows[prev].level { break }
+                            if t.enabled(j) { t.cursor = j; break }
+                        }
+                    }
+                }
+            } else if !failed && t.nodes[at].open && t.nodes[at].has_children {
+                t.nodes[at].open = false
+                t.flatten()
+            } else {
+                let level = t.rows[prev].level
+                for j in 0..prev {
+                    let i = prev-j-1
+                    if t.rows[i].level < level {
+                        level = t.rows[i].level
+                        if t.enabled(i) { t.cursor = i; break }
+                    }
+                }
+            }
+        } else {
+            let len = t.rows.len()
+            for step in 0..len {
+                let i = step
+                if key is .End { i = len-step-1 }
+                if key is .Down { i = prev+1+step; if i >= len { break } }
+                if key is .Up { if step >= prev { break }; i = prev-step-1 }
+                if t.enabled(i) { t.cursor = i; break }
+            }
+            if mods.shift && t.multiple { t.pick(prev,mods) }
+        }
+    } else if !failed {
+        for j in 0..t.nodes.len() {
+            if t.nodes[j].parent == t.nodes[at].parent && !t.nodes[j].disabled && t.nodes[j].has_children {
+                t.nodes[j].open = true
+            }
+        }
+        t.flatten()
+    }
+    .None
+}
+
+priv fn Tree.flags(t: Tree, i: u64) -> u8 {
+    if !t.enabled(i) { return ui.DISABLED }
+    if t.rows[i].status is .Failed { return 0u8 }
+    let n = t.nodes[t.rows[i].node]
+    ui.SELECTABLE | (if n.selected { ui.SELECTED } else { 0u8 }) |
+        (if n.has_children && n.open { ui.EXPANDED } else { 0u8 })
+}
+
+priv fn tree_indent(level: u64, unit: f32) -> f32 {
+    std.num.min<u64>(level-1,5).to_f32()*unit
+}
+
+/// A single native input owner, with passive semantic labels for every row.
+/// Blood 0.0.25 exposes set positions only on ListItem, so describe them here.
+pub fn Tree.render<Msg>(t: Tree, mut v: ui.View<Msg>, key: str, p: Palette, send: |move TreeEvent| -> Msg) {
+    if t.rows.len() == 0 { return }
+    let h = p.metrics().control
+    let unit = p.tokens.space.inset
+    let rtl = v.rtl()
+    let stroke = p.tokens.interaction.stroke
+    let guide = v.style(ui.Style { bg: .Some(ink(p.outline)) })
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+    let muted = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,p.muted)
+    let disabled = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.disabled_ink())
+    let base = ui.Style { radius: p.tokens.corners.row,border_w: stroke,
+        border: .Some(ui.Color.clear()),clip_children: true }
+    let normal = v.style(base)
+    let chosen = v.style(ui.Style { bg: .Some(p.selected_fill()),..base })
+    // Only the focused tree outlines its current row. Plain rows have no fill,
+    // so they cannot cover the ring of the row above.
+    let focus_for = v.scope_id().child(key)
+    let active = v.style(ui.Style { focus_for,pressed_border: .Some(ink(p.focus)),..base })
+    let both = v.style(ui.Style { bg: .Some(p.selected_fill()),focus_for,pressed_border: .Some(ink(p.focus)),..base })
+    let root = v.open_col(key,ui.Box { w: .Fill })
+    for i in 0..t.rows.len() {
+        let r = t.rows[i]
+        let n = t.nodes[r.node]
+        let selected = n.selected && r.status is .Ready
+        let style = if i == t.cursor { if selected { both } else { active } } else if selected { chosen } else { normal }
+        let row = v.open_row_ix(i,ui.Box { w: .Fill,h: .Fixed(h),align: .Center,style })
+        let indent = tree_indent(r.level,unit)
+        if indent > 0.0 {
+            v.spacer("indent",.Fixed(indent-stroke),.Fill)
+            v.rect("guide",ui.Box { w: .Fixed(stroke),h: .Fill,style: guide })
+        }
+        let fg = if !t.enabled(i) { p.disabled_ink() } else { p.muted }
+        v.row("arrow",ui.Box { w: .Fixed(h),align: .Center,justify: .Center }) { mut v =>
+            if n.has_children && r.status is .Ready {
+                chevron(mut v,if n.open { .Down } else if rtl { .Start } else { .End },fg)
+            }
+        }
+        if r.status is .Ready && !(n.icon is .None) {
+            if n.icon is .Symbol(glyph) { Icon { glyph,color: .Some(fg) }.decorative(mut v,"icon",p) }
+            else { file_icon(mut v,n.icon is .Folder,fg) }
+            v.spacer("gap",.Fixed(p.metrics().gap),.Fill)
+        }
+        v.text_box("name",r.name,.Fill,.Hug,if t.enabled(i) { text } else { disabled })
+        v.describe(t.flags(i),r.note)
+        if r.tail.len > 0 { v.text("tail",r.tail,muted); v.decorative() }
+        v.spacer("end",.Fixed(unit),.Fill)
+        v.end(move row)
+    }
+    v.end(move root)
+    if !t.enabled(t.cursor) { return }
+    v.describe(t.flags(t.cursor),t.rows[t.cursor].announcement)
+    v.describe_live_polite()
+    v.on_input { move e =>
+        if e.kind is .Down { button,clicks } && button is .Left && e.y >= 0.0 && e.y < e.rect.h {
+            let x = if rtl { e.rect.w-e.x } else { e.x }
+            return .Send(send(.Press(TreeHit { row: (e.y/h).to_u64(),x,unit,arrow: h,double: clicks == 2 },e.mods)))
+        }
+        if e.kind is .Text { text } { return .Send(send(.Text(text.clone(),e.time_ns))) }
+        if e.kind is .Key { key: k,.. } && !e.mods.opt {
+            if k is .Up | .Down | .Left | .Right | .Home | .End | .Space | .Enter {
+                return .Send(send(.Key(k,e.mods,rtl)))
+            }
+            if k is .Char { ch } && !e.mods.ctrl && !e.mods.cmd {
+                return .Send(send(.Text(std.text.from_scalar(ch),e.time_ns)))
+            }
+        }
+        .Pass
+    }
+}

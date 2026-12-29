@@ -1,0 +1,165 @@
+namespace plasma
+
+pub struct NavigationItem {
+    key: str
+    label: str
+    disabled: bool = false
+    panel: bool = false
+}
+
+@derive(Copy)
+pub enum NavigationEvent {
+    Nav(NavEvent)
+    Type { from: ui.Id, ch: u32, at: u64 }
+    Open(ui.Id)
+    Inside { trigger: ui.Id, child: ui.Id }
+    Dismiss(DismissRequest)
+}
+
+pub struct NavigationMenu {
+    focus: RovingFocus = RovingFocus {}
+    priv active: ui.Id = ui.Id.none()
+    priv typed: str = ""
+    priv time: u64 = 0
+}
+
+/// Reserve "navigation-panel" in the local stack. The trigger list can
+/// live anywhere below it. Use popup().render last for application content.
+pub fn NavigationMenu.popup(m: NavigationMenu, host: ui.Id) -> Popup {
+    Popup.new(host,m.active,"navigation-panel")
+}
+
+pub fn NavigationMenu.trigger(m: NavigationMenu) -> ui.Id { m.active }
+
+pub fn NavigationMenu.close(mut m: NavigationMenu, host: ui.Id, mut root: RootView) {
+    if m.popup(host).registered(root) is .Some(layer) { let _ = root.forget_overlay(layer) }
+    m.active = ui.Id.none()
+}
+
+priv fn NavigationMenu.find(mut m: NavigationMenu, items: [NavigationItem], from: u64, ch: u32, at: u64) -> u64 {
+    if at < m.time || at-m.time > 700000000 || m.typed.len >= 128 { m.typed = "" }
+    let c = ""
+    c.push_char(std.text.Char.check(ch) ?? return items.len)
+    let letter = std.text.lower(c)
+    if m.typed != letter { m.typed.push(letter) }
+    m.time = at
+    let i = from
+    if m.typed.len > letter.len && std.text.starts_with(std.text.lower(items[i].label),m.typed) { return i }
+    for _ in 0..items.len {
+        i = (i+1)%items.len
+        if !items[i].disabled && std.text.starts_with(std.text.lower(items[i].label),m.typed) { return i }
+    }
+    items.len
+}
+
+/// Returns only link activations. The first Tab into a popup is explicit,
+/// so opening leaves focus on the trigger. Hover is deliberately inert.
+/// Bind group_entry on both neighbours, forwarding .Nav.
+pub fn NavigationMenu.handle<Msg>(mut m: NavigationMenu, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    host: ui.Id, list: ui.Id, items: [NavigationItem], group: KeyGroup,
+    offer: Option<Placed>, event: NavigationEvent) -> Option<u64> {
+    let order: Vec<FocusTarget> = []
+    for item in items { order.push(FocusTarget { id: list.child(item.key),disabled: item.disabled }) }
+    let targets = order.view_of()
+    let id = ui.Id.none()
+    match event {
+        .Inside { trigger,child } => {
+            if trigger == m.active && m.popup(host).layer(root) is .Some(_) { cmds.focus(child) }
+            return .None
+        }
+        .Dismiss(request) => {
+            if m.popup(host).dismiss(mut root,mut cmds,request,targets) { m.active = ui.Id.none() }
+            return .None
+        }
+        .Open(trigger) => {
+            if trigger == m.active { return .None }
+            id = trigger
+        }
+        .Type { from,ch,at } => {
+            let start = focus_position(targets,from)
+            if start == items.len { return .None }
+            let i = m.find(items,start,ch,at)
+            if i < items.len {
+                m.close(host,mut root)
+                m.focus.cursor = targets[i].id
+                cmds.focus(m.focus.cursor)
+            }
+            return .None
+        }
+        .Nav(nav) => {
+            m.typed = ""
+            if nav is .Activate(target) { id = target }
+            else {
+                m.close(host,mut root)
+                let _ = m.focus.handle(mut cmds,KeyGroup { activate_on_focus: false,..group },targets,nav)
+                return .None
+            }
+        }
+    }
+    let i = focus_position(targets,id)
+    if i == items.len || (event is .Open && !items[i].panel) { return .None }
+    let toggle = id == m.active
+    m.close(host,mut root)
+    m.focus.cursor = id
+    if !items[i].panel { cmds.focus(id); return .Some(i) }
+    if toggle || offer is .None { cmds.focus(id); return .None }
+    let popup = Popup.new(host,id,"navigation-panel")
+    let token = popup.request(root)
+    if popup.open(mut root,mut cmds,token,offer,targets,[FocusTarget { id }]) is .Some(_) { m.active = id }
+    .None
+}
+
+priv fn NavigationMenu.popup_hosted(m: NavigationMenu, root: RootView, layer: DismissableLayer) -> bool {
+    for frame in root.panels {
+        if frame.layer == layer && frame.opener == m.active { return true }
+    }
+    false
+}
+
+/// Entries have stable, unique, nonempty keys. Supply the current link ID
+/// (or none) and the first enabled child of the application panel.
+pub fn NavigationMenu.render<Msg>(m: NavigationMenu, mut v: ui.View<Msg>, key: str, name: str,
+    items: [NavigationItem], group: KeyGroup, current: ui.Id, first: ui.Id, root: RootView,
+    p: Palette, send: |NavigationEvent| -> Msg) {
+    let vertical = group.axis is .Vertical
+    let box = ui.Box { gap: p.metrics().gap }
+    let list = if vertical { v.open_col(key,box) } else { v.open_row(key,box) }
+    defer v.end(move list)
+    v.describe_pane_title(name)
+    v.describe(0u8,name)
+    for item in items {
+        let id = v.scope_id().child(item.key)
+        let selected = current == id
+        let expanded = id == m.active
+        button_with(mut v,item.key,item.label,ButtonSpec { width: .Fill,disabled: item.disabled,
+            kind: if selected { .Primary } else { .Normal } },p,send(.Nav(.Activate(id))))
+        let flags = (if selected { ui.SELECTED } else { 0u8 }) | (if expanded { ui.EXPANDED } else { 0u8 })
+        v.describe(if item.disabled { flags | ui.DISABLED } else { flags },
+            if selected { "Current" } else if item.panel { "Panel" } else { "" })
+        if item.disabled { continue }
+        let enter = expanded && !first.is_none()
+        // In a vertical list the next Down continues past an open trigger.
+        let down = item.panel && (!vertical || !expanded)
+        let prev = if vertical { ui.KeyIn.Up } else { ui.KeyIn.Left }
+        let next = if vertical { ui.KeyIn.Down } else { ui.KeyIn.Right }
+        for k in [prev,next,ui.KeyIn.Home,ui.KeyIn.End] {
+            if !(down && k is .Down) { v.on_key(k,ui.Mods {},send(.Nav(.Move { from: id,key: k }))) }
+        }
+        if down { v.on_key(.Down,ui.Mods {},send(.Open(id))) }
+        if enter { v.on_key(.Tab,ui.Mods {},send(.Inside { trigger: id,child: first })) }
+        else if !group.after.is_none() { v.on_key(.Tab,ui.Mods {},send(.Nav(.Exit { from: id,reverse: false }))) }
+        if !group.before.is_none() { v.on_key(.Tab,ui.Mods { shift: true },send(.Nav(.Exit { from: id,reverse: true }))) }
+        if expanded && root.top_layer() is .Some(layer) && m.popup_hosted(root,layer) {
+            v.on_key(.Escape,ui.Mods {},send(.Dismiss(layer.request(.Escape))))
+        }
+        v.on_input(|move e| match e.kind {
+            .Text { text } => {
+                let c = std.text.decode_char(text,0)
+                if c.len == 0 || c.c < 33 { .Pass } else { .Send(send(.Type { from: id,ch: c.c,at: e.time_ns })) }
+            }
+            _ => .Pass
+        })
+    }
+}
+
+pub fn NavigationMenu.new() -> NavigationMenu { NavigationMenu {} }

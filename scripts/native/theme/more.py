@@ -1,0 +1,1125 @@
+"""Private gallery, XTest and AT-SPI checks of the pages behind More."""
+import time
+from gi.repository import Atspi
+from contracts import node, observe, target
+from toggle import Speech
+
+
+class Page:
+    def __init__(self, h, root):
+        self.h, self.root = h, root
+
+    def at(self, name, kind=Atspi.Role.PUSH_BUTTON):
+        return node(self.h, self.root, name, kind)
+
+    def click(self, name, kind=Atspi.Role.PUSH_BUTTON):
+        self.h.control(*target(self.h, self.root, name, kind))
+
+    def has(self, name, flag, kind=Atspi.Role.PUSH_BUTTON):
+        return self.at(name, kind).get_state_set().contains(flag)
+
+    def absent(self, name):
+        self.h.until(lambda: name not in [n.get_name() for n in self.h.tree(self.root)], f'no {name}')
+
+    def focused(self, name, kind=Atspi.Role.PUSH_BUTTON):
+        self.h.until(lambda: self.has(name, Atspi.StateType.FOCUSED, kind), f'focus {name}')
+
+    def value(self, name, number):
+        item = self.at(name, Atspi.Role.SLIDER)
+        self.h.until(lambda: Atspi.Value.get_current_value(item) == number, f'{name} {number}')
+
+
+def accordion(p, capture):
+    opened, enabled = Atspi.StateType.EXPANDED, Atspi.StateType.ENABLED
+    box, toggle = Atspi.Role.CHECK_BOX, Atspi.Role.TOGGLE_BUTTON
+    assert p.has('Input', opened) and not p.has('Network', opened)
+    p.at('Monitor input', box)
+    capture('open')
+    p.click('Lock output', toggle)
+    assert not p.has('Output', enabled)
+    p.click('Network')
+    p.absent('Monitor input')
+    assert p.has('Network', opened) and not p.has('Input', opened)
+    p.h.control('Up')
+    p.focused('Input')
+    capture('locked')
+    p.h.control('space')
+    p.at('Monitor input', box)
+    p.click('Session details')
+    assert p.has('Session details', opened)
+    capture('details')
+
+
+def interval(p, capture):
+    kind = Atspi.Role.SLIDER
+    p.value('Loop start', 25)
+    p.value('Loop end', 75)
+    capture('ready')
+    assert Atspi.Component.grab_focus(p.at('Loop start', kind))
+    p.focused('Loop start', kind)
+    p.h.control('End')
+    p.value('Loop start', 70)
+    p.value('Loop end', 75)
+    p.h.control('Tab')
+    p.focused('Loop end', kind)
+    p.h.control('Up')
+    p.value('Loop end', 76)
+    capture('moved')
+
+
+def say_accordion(p, say):
+    p.focused('Input')
+    assert 'expanded' in say('focus')
+    assert 'collapsed' in say('close', 'space')
+    words = say('next', 'Down')
+    assert 'output' in words and 'collapsed' in words
+
+
+def say_interval(p, say):
+    assert Atspi.Component.grab_focus(p.at('Loop start', Atspi.Role.SLIDER))
+    words = say('lower')
+    assert 'loop start' in words and '25 s' in words
+    assert '26 s' in say('step', 'Up')
+    words = say('upper', 'Tab')
+    assert 'loop end' in words and '75 s' in words
+
+
+def colors(p, capture):
+    kind = Atspi.Role.SLIDER
+    p.at('Saturation and value')
+    p.value('Alpha', 192)
+    capture('ready')
+    p.click('Color swatches')
+    p.h.control('Home')
+    p.h.control('Right')
+    assert Atspi.Component.grab_focus(p.at('Alpha', kind))
+    p.focused('Alpha', kind)
+    p.h.control('End')
+    p.value('Alpha', 255)
+    p.h.until(lambda: any(n.get_name().startswith('#A99CF4   Contrast') for n in p.h.tree(p.root)), 'contrast')
+    capture('changed')
+
+
+def rating(p, capture):
+    kind, toggle = Atspi.Role.SLIDER, Atspi.Role.TOGGLE_BUTTON
+    p.value('Sound quality', 3)
+    capture('three')
+    assert Atspi.Component.grab_focus(p.at('Sound quality', kind))
+    p.h.control('End')
+    p.value('Sound quality', 5)
+    p.h.control('Down')
+    p.value('Sound quality', 4)
+    capture('focus')
+    p.h.control('Delete')
+    p.value('Sound quality', 0)
+    p.click('Read only', toggle)
+    capture('read-only')
+
+
+def pages(p, capture):
+    chosen = Atspi.StateType.SELECTED
+    assert p.has('Page 1', chosen) and not p.has('Previous page', Atspi.StateType.ENABLED)
+    capture('first')
+    p.click('Page 5')
+    p.click('Next page')
+    p.h.until(lambda: p.has('Page 6', chosen), 'page 6')
+    capture('middle')
+    p.click('Page 42')
+    assert not p.has('Next page', Atspi.StateType.ENABLED)
+    capture('last')
+
+
+def path(p, capture):
+    link = Atspi.Role.LINK
+    capture('collapsed')
+    p.click('Show ancestors')
+    p.at('December', link)
+    capture('open')
+    p.click('Recordings', link)
+    p.absent('December')
+    p.at('Library', link)
+    capture('visited')
+
+
+def steps(p, capture):
+    toggle = Atspi.Role.TOGGLE_BUTTON
+    assert p.has('Input', Atspi.StateType.SELECTED) and not p.has('Finish', Atspi.StateType.ENABLED)
+    capture('across')
+    p.click('Test')
+    assert p.has('Test', Atspi.StateType.SELECTED)
+    if p.has('Vertical', Atspi.StateType.ENABLED, toggle):
+        p.click('Vertical', toggle)
+    capture('down')
+
+
+def scroll(p, capture):
+    names = [n for n in p.h.tree(p.root) if n.get_name() == 'Audio routes' and n.get_role() == Atspi.Role.SLIDER]
+    assert len(names) == 2, len(names)
+    down, across = names
+    value = Atspi.Value.get_current_value
+    capture('start')
+    p.click('Audio routes')
+    for key, bar, want in (('End', down, 1), ('Right', across, 1), ('Home', down, 0)):
+        before = value(bar)
+        p.h.control(key)
+        p.h.until(lambda: (value(bar) > before) if want else value(bar) == 0, key)
+        if key == 'Right':
+            capture('moved')
+
+
+def status_bar(p, capture):
+    enabled = Atspi.StateType.ENABLED
+    capture('connected')
+    p.click('Mute mic')
+    p.focused('Unmute mic')
+    capture('muted')
+    p.click('Disconnect')
+    p.at('Reconnect')
+    assert not p.has('Unmute mic', enabled)
+    capture('lost')
+    p.click('Reconnect')
+    p.at('Disconnect')
+    assert p.has('Unmute mic', enabled)
+
+
+def say_status_bar(p, say):
+    assert Atspi.Component.grab_focus(p.at('Mute mic'))
+    assert 'mute mic' in say('action')
+    assert Atspi.Component.grab_focus(p.at('Disconnect'))
+    say('button')
+    assert 'beacn mic disconnected' in say('lost', 'space')
+
+
+def toolbar(p, capture):
+    opened, enabled = Atspi.StateType.EXPANDED, Atspi.StateType.ENABLED
+    box = Atspi.Role.CHECK_BOX
+    assert not p.has('Edit', enabled) and not p.has('Record', enabled)
+    capture('ready')
+    p.click('File')
+    p.at('New')
+    assert p.has('File', opened)
+    capture('menu')
+    # Arrows move between open menus and skip the disabled one.
+    p.h.control('Right')
+    p.at('Mixer')
+    p.absent('Export')
+    p.h.control('Escape')
+    p.absent('Mixer')
+    p.focused('View')
+    p.click('Use vertical toolbar')
+    p.at('Use horizontal toolbar')
+    p.click('Mute', box)
+    p.h.until(lambda: p.has('Mute', Atspi.StateType.CHECKED, box), 'mute')
+    capture('vertical')
+    p.click('Use horizontal toolbar')
+    p.at('Use vertical toolbar')
+
+
+def say_toolbar(p, say):
+    assert Atspi.Component.grab_focus(p.at('File'))
+    assert 'file' in say('menu')
+    assert 'view' in say('next', 'Right')
+    assert 'mixer' in say('open', 'Down')
+    assert 'view' in say('close', 'Escape')
+
+
+def tree(p, capture):
+    capture('ready')
+    p.h.control(*spot(p, 'Microphone'))
+    p.h.control('Down')
+    capture('moved')
+    p.h.control('Return')
+    p.h.until(lambda: any(n.get_name() == 'Opened audio' for n in p.h.tree(p.root)), 'opened')
+    p.h.control('Left')
+    p.h.control('Left')
+    p.absent('Microphone')
+    capture('closed')
+
+
+def spot(p, name):
+    """The middle of a passive label."""
+    item = next(n for n in p.h.tree(p.root) if n.get_name() == name)
+    box = Atspi.Component.get_extents(item, Atspi.CoordType.WINDOW)
+    return box.x+box.width//2, box.y+box.height//2
+
+
+def say_tree(p, say):
+    p.h.control(*spot(p, 'Microphone'))
+    words = say('row')
+    assert 'microphone' in words and 'level 2' in words
+    assert 'headphones' in say('next', 'Down')
+    assert 'collapsed' in say('close', 'Left', 'Left')
+
+
+def rows(p, capture):
+    toggle, row = Atspi.Role.TOGGLE_BUTTON, Atspi.Role.LIST_ITEM
+
+    def shown(name):
+        p.h.until(lambda: any(name in (n.get_name(), n.get_description()) for n in p.h.tree(p.root)), name)
+    shown('Track 2')
+    capture('ready')
+    p.click('Reveal track 500000')
+    shown('Track 500000')
+    capture('revealed')
+    p.click('Even', toggle)
+    shown('Track 500000')
+    p.click('Loading', toggle)
+    p.absent('Track 500000')
+    capture('loading')
+    p.click('Loading', toggle)
+    shown('Track 500000')
+
+
+def say_rows(p, say):
+    assert Atspi.Component.grab_focus(p.at('Loading', Atspi.Role.TOGGLE_BUTTON))
+    say('options')
+    words = say('list', 'Tab')
+    assert 'tracks' in words
+    words = say('next', 'Down')
+    assert 'track 2' in words and '1000000' in words
+
+
+def workspace(p, capture):
+    chosen = Atspi.StateType.SELECTED
+    assert p.has('Tracks', chosen) and not p.has('Live', Atspi.StateType.ENABLED)
+    capture('ready')
+    p.click('Mixer')
+    p.h.until(lambda: p.has('Mixer', chosen), 'mixer')
+    handle = p.at('Sources', Atspi.Role.SLIDER)
+    before = Atspi.Value.get_current_value(handle)
+    assert Atspi.Component.grab_focus(handle)
+    p.focused('Sources', Atspi.Role.SLIDER)
+    p.h.control('Right')
+
+    def moved(way):
+        return (Atspi.Value.get_current_value(p.at('Sources', Atspi.Role.SLIDER))-before)*way > 0
+    p.h.until(lambda: moved(1), 'wider')
+    p.h.control('Home')
+    p.h.until(lambda: moved(-1), 'collapsed')
+    capture('collapsed')
+    p.h.control('Return')
+    p.click('Toggle navigation')
+    p.click('Mixer')
+    capture('icons')
+    p.click('Toggle navigation')
+
+
+def say_workspace(p, say):
+    assert Atspi.Component.grab_focus(p.at('Tracks'))
+    words = say('entry')
+    assert 'tracks' in words
+    assert 'mixer' in say('next', 'Down')
+    assert Atspi.Component.grab_focus(p.at('Sources', Atspi.Role.SLIDER))
+    assert 'sources' in say('handle')
+    say('resize', 'Right')
+
+
+def navigation(p, capture):
+    opened = Atspi.StateType.EXPANDED
+    assert not p.has('Cloud', Atspi.StateType.ENABLED)
+    p.at('View albums')
+    capture('ready')
+    p.click('Browse')
+    p.at('All albums')
+    assert p.has('Browse', opened)
+    capture('panel')
+    p.h.control('Escape')
+    p.absent('All albums')
+    p.focused('Browse')
+    # Back returns focus to the control that opened the page.
+    p.click('Recent tracks')
+    p.focused('Return to Library')
+    capture('pushed')
+    p.click('Back to Library')
+    p.focused('Recent tracks')
+    p.click('Saved')
+    p.click('Saved albums')
+    p.focused('View tracks')
+    p.absent('Saved albums')
+    p.click('Start over')
+    p.at('View albums')
+
+
+def say_navigation(p, say):
+    assert Atspi.Component.grab_focus(p.at('Browse'))
+    assert 'browse' in say('trigger')
+    assert 'expanded' in say('open', 'space')
+    assert 'all albums' in say('enter', 'Tab')
+    assert 'browse' in say('close', 'Escape')
+    assert Atspi.Component.grab_focus(p.at('View albums'))
+    say('link')
+    assert 'view tracks' in say('push', 'space')
+    assert 'view albums' in say('back', 'Alt+Left')
+
+
+def code(p, capture):
+    capture('ready')
+    names = {n.get_name() for n in p.h.tree(p.root)}
+    assert {'added', 'removed'} <= names, names
+    p.click('Copy')
+    p.click('Next change')
+    p.h.until(lambda: any(n.get_name() == 'change 2 of 2' for n in p.h.tree(p.root)), 'change 2')
+    p.click('Expand')
+    p.at('Collapse')
+    capture('expanded')
+    p.click('Collapse')
+    p.at('Expand')
+    # The copied mark ends after two seconds. Idle is measured after that.
+    p.h.drain(2.2)
+
+
+def say_code(p, say):
+    p.click('Copy')
+    assert 'code copied' in say('copy')
+    assert Atspi.Component.grab_focus(p.at('Next change'))
+    assert 'next change' in say('button')
+    assert 'change 2 of 2' in say('next', 'space')
+
+
+def conversation(p, capture):
+    capture('ready')
+    name = 'Second take · Studio vocals · Café session final master.wav'
+    p.click(f'Retry {name}')
+    p.at(f'Open {name}')
+    p.click('Receive message')
+    p.at('Continue reply')
+    capture('received')
+    p.click('Continue reply')
+    p.h.until(lambda: not p.has('Continue reply', Atspi.StateType.ENABLED), 'complete')
+    assert Atspi.Component.grab_focus(p.at('Conversation'))
+    p.h.control('Home')
+    p.at('Jump to latest')
+    p.h.drain(.3)
+    capture('earlier')
+    p.click('Jump to latest')
+    p.absent('Jump to latest')
+
+
+def say_conversation(p, say):
+    assert Atspi.Component.grab_focus(p.at('Receive message'))
+    say('button')
+    assert 'new message' in say('receive', 'space')
+    assert 'reply complete' in say('finish', 'space')
+    assert Atspi.Component.grab_focus(p.at('Conversation'))
+    assert 'conversation' in say('list')
+
+
+def say_colors(p, say):
+    p.at('Color swatches')
+    assert Atspi.Component.grab_focus(p.at('Color swatches'))
+    words = say('swatches')
+    assert 'color swatches' in words and '1 of 8' in words
+    assert '2 of 8' in say('next', 'Right')
+    assert Atspi.Component.grab_focus(p.at('Saturation and value'))
+    assert 'saturation' in say('plane')
+
+
+def say_rating(p, say):
+    assert Atspi.Component.grab_focus(p.at('Sound quality', Atspi.Role.SLIDER))
+    words = say('rating')
+    assert 'sound quality' in words and '3 of 5' in words
+    assert '4 of 5' in say('up', 'Up')
+    assert 'unrated' in say('clear', 'Delete')
+
+
+def say_pages(p, say):
+    assert Atspi.Component.grab_focus(p.at('Page 1'))
+    words = say('page')
+    assert 'page 1' in words and 'current page' in words
+    assert 'page 2' in say('tab', 'Tab')
+
+
+def say_path(p, say):
+    assert Atspi.Component.grab_focus(p.at('Library', Atspi.Role.LINK))
+    words = say('ancestor')
+    assert 'library' in words and 'link' in words
+    assert 'show ancestors' in say('more', 'Tab')
+
+
+def say_scroll(p, say):
+    assert Atspi.Component.grab_focus(p.at('Audio routes'))
+    assert 'audio routes' in say('area')
+
+
+def say_steps(p, say):
+    assert Atspi.Component.grab_focus(p.at('Room'))
+    words = say('step')
+    assert 'room' in words and 'complete' in words
+    words = say('current', 'Tab')
+    assert 'input' in words and 'current' in words
+
+
+def agent(p, capture):
+    enabled, opened = Atspi.StateType.ENABLED, Atspi.StateType.EXPANDED
+    capture('ready')
+    p.click('Approve Save draft')
+    p.absent('Approve Save draft')
+    p.focused('Save draft')
+    p.click('Save draft')
+    p.h.until(lambda: p.has('Save draft', opened), 'tool open')
+    p.h.control(*spot(p, 'Build'))
+    p.click('Retry Build')
+    p.absent('Retry Build')
+    capture('retried')
+    assert not p.has('Move up Proofread', enabled)
+    p.click('Move down Proofread')
+    p.focused('Cancel Proofread')
+    p.h.until(lambda: p.has('Move up Proofread', enabled), 'moved')
+    p.click('Cancel Proofread')
+    p.absent('Cancel Proofread')
+    p.focused('Cancel Export')
+    capture('queue')
+
+
+def say_agent(p, say):
+    p.h.control(*spot(p, 'Read notes'))
+    words = say('plan')
+    assert 'read notes' in words and 'done' in words
+    words = say('next', 'Down')
+    assert 'build' in words and 'failed' in words
+    assert Atspi.Component.grab_focus(p.at('Approve Save draft'))
+    assert 'approve save draft' in say('approve')
+    words = say('approved', 'space')
+    assert 'save draft' in words and 'approved' in words
+    assert Atspi.Component.grab_focus(p.at('Cancel Proofread'))
+    assert 'cancel proofread' in say('queue')
+    assert 'cancel export' in say('cancel', 'space')
+
+
+def results(p, capture):
+    enabled = Atspi.StateType.ENABLED
+
+    def shown(text):
+        p.h.until(lambda: any(text in (n.get_name() or '') for n in p.h.tree(p.root)), text)
+
+    def turn(title):
+        p.click('Next result section')
+        shown(title)
+    p.click('Libraries')
+    shown('Library · dispatch')
+    p.click('Copy Range error')
+    shown('Stack copy requested')
+    capture('stack')
+    turn('Test results')
+    p.click('Failed only')
+    p.absent('Mixer / Mute')
+    p.click('All tests')
+    p.h.control(*spot(p, 'Mixer / Gain'))
+    shown('Expected 100')
+    capture('tests')
+    turn('Terminal')
+    p.h.control(*spot(p, 'Check gain'))
+    p.h.until(lambda: p.has('Follow', enabled), 'follow')
+    capture('terminal')
+    turn('Subagent')
+    p.click('Result Audio review')
+    shown('One gain error')
+    p.click('Stop Audio review')
+    p.h.until(lambda: not p.has('Stop Audio review', enabled), 'stopped')
+    capture('subagent')
+    turn('Trace')
+    p.h.control(*spot(p, 'Mix / Load'))
+    shown('Read two tracks')
+    capture('trace')
+
+
+def say_results(p, say):
+    p.h.control(*spot(p, 'set_gain'))
+    words = say('frame')
+    assert 'set_gain' in words and '1 of 2' in words
+    assert 'apply' in say('next', 'Down')
+    assert Atspi.Component.grab_focus(p.at('Next result section'))
+    say('tests', 'space')
+    p.h.control(*spot(p, 'Mixer / Gain'))
+    words = say('test')
+    assert 'failed' in words and 'expected 100' in words
+    p.click('Next result section')
+    p.h.control(*spot(p, 'Check gain'))
+    assert 'check gain' in say('terminal')
+    p.click('Next result section')
+    assert Atspi.Component.grab_focus(p.at('Stop Audio review'))
+    assert 'stop audio review' in say('subagent')
+    p.click('Next result section')
+    p.h.control(*spot(p, 'Mix / Load'))
+    assert 'mix / load' in say('trace')
+
+
+def prompt(p, capture):
+    enabled, entry = Atspi.StateType.ENABLED, Atspi.Role.ENTRY
+    assert not p.has('Submit', enabled)
+    capture('blank')
+    p.click('List edits')
+    p.focused('Message', entry)
+    # The suggestion fills the draft. Typing and Enter reach the editor.
+    p.h.until(lambda: p.has('Submit', enabled), 'ready')
+    p.h.control('End')
+    p.h.control('Shift+Return')
+    p.h.control('a')
+    p.h.drain(.2)
+    text = Atspi.Text.get_text(p.at('Message', entry), 0, -1)
+    assert text == 'List edits\na', repr(text)
+    capture('draft')
+    p.h.control('Return')
+    p.at('Stop')
+    assert Atspi.Text.get_character_count(p.at('Message', entry)) == 0
+    p.click('Stop')
+    p.at('Submit')
+    p.click('Model')
+    capture('context')
+    p.click('Model · Fern')
+    p.at('Find model', entry)
+    assert not p.has('Reed · Mosswell', enabled)
+    capture('models')
+    p.click('Kite · Skyloft')
+    p.focused('Model · Kite')
+    p.click('Refs')
+    p.click('[1]')
+    p.at('Open Mix log')
+    capture('citation')
+    p.h.control('Escape')
+    p.focused('[1]')
+    p.click('Saves')
+    p.click('Restore First take')
+    p.focused('Cancel First take')
+    capture('checkpoint')
+    p.click('Confirm First take')
+    p.at('Restore Final mix')
+
+
+def say_prompt(p, say):
+    assert Atspi.Component.grab_focus(p.at('Summarize'))
+    assert 'summarize' in say('idea')
+    assert 'list edits' in say('next', 'Right')
+    assert 'message' in say('draft', 'space')
+    p.click('Model')
+    assert Atspi.Component.grab_focus(p.at('Model · Fern'))
+    say('model')
+    assert 'find model' in say('search', 'space')
+    assert 'fern' in say('first', 'Tab')
+    p.click('Refs')
+    assert Atspi.Component.grab_focus(p.at('[1]'))
+    assert 'mix log' in say('citation')
+    assert 'open mix log' in say('preview', 'space')
+    p.click('Saves')
+    assert Atspi.Component.grab_focus(p.at('Restore First take'))
+    assert 'restore first take' in say('restore')
+    assert 'cancel first take' in say('ask', 'space')
+
+
+def chat(p, capture):
+    enabled, entry = Atspi.StateType.ENABLED, Atspi.Role.ENTRY
+    p.at('Retry 10:16')
+    capture('failed')
+    p.click('Attach')
+    p.at('Remove take-2.wav')
+    assert Atspi.Component.grab_focus(p.at('Message', entry))
+    p.focused('Message', entry)
+    p.h.control('a')
+    p.h.until(lambda: p.has('Submit', enabled), 'ready')
+    capture('draft')
+    p.h.control('Return')
+    p.at('Stop')
+    assert not p.has('Retry 10:16', enabled)
+    assert Atspi.Text.get_character_count(p.at('Message', entry)) == 0
+    p.h.drain(1)
+    capture('streaming')
+    p.click('Stop')
+    p.at('Submit')
+    p.focused('Message', entry)
+    p.at('Open take-2.wav')
+    capture('stopped')
+    # Focus brings the older message back into view.
+    assert Atspi.Component.grab_focus(p.at('Retry 10:16'))
+    p.focused('Retry 10:16')
+    p.h.drain(.3)
+    p.click('Retry 10:16')
+    p.at('Stop')
+    # The whole reply arrives, then the prompt is ready again.
+    p.h.drain(7)
+    p.at('Submit')
+    p.absent('Stop')
+    capture('complete')
+
+
+def say_chat(p, say):
+    entry = Atspi.Role.ENTRY
+    assert Atspi.Component.grab_focus(p.at('Message', entry))
+    assert 'message' in say('draft')
+    assert Atspi.Component.grab_focus(p.at('Retry 10:16'))
+    assert 'retry 10:16' in say('retry')
+    say('sent', 'space')
+    p.focused('Message', entry)
+    assert Atspi.Component.grab_focus(p.at('Stop'))
+    assert 'stop' in say('stop')
+
+
+def settings(p, capture):
+    enabled, entry = Atspi.StateType.ENABLED, Atspi.Role.ENTRY
+    toggle = Atspi.Role.CHECK_BOX
+    p.at('Reset all')
+    assert not p.has('Reset all', enabled)
+    capture('defaults')
+    p.click('Sounds', toggle)
+    p.h.until(lambda: not p.has('Louder', enabled), 'blocked')
+    p.h.until(lambda: [n.get_name() for n in p.h.tree(p.root)].count('Turn on Sounds first') == 2, 'reasons')
+    capture('blocked')
+    p.click('Reset Sounds')
+    p.focused('Sounds', toggle)
+    p.absent('Reset Sounds')
+    p.h.until(lambda: p.has('Louder', enabled), 'unblocked')
+    p.click('Louder')
+    p.at('80%', Atspi.Role.LABEL)
+    p.click('Reset all')
+    p.focused('Undo reset')
+    p.at('70%', Atspi.Role.LABEL)
+    capture('reset')
+    p.h.control('Return')
+    p.at('80%', Atspi.Role.LABEL)
+    p.focused('Search settings', entry)
+    for key in 'beta':
+        p.h.control(key)
+    p.at('2 of 6 settings', Atspi.Role.LABEL)
+    p.absent('Sounds')
+    p.at('Automatic updates', toggle)
+    capture('search')
+    p.click('Clear search')
+    p.at('Sounds', toggle)
+    p.focused('Search settings', entry)
+
+
+def say_settings(p, say):
+    toggle = Atspi.Role.CHECK_BOX
+    assert Atspi.Component.grab_focus(p.at('Sounds', toggle))
+    assert 'sounds' in say('sounds')
+    say('off', 'space')
+    assert Atspi.Component.grab_focus(p.at('Reset Sounds'))
+    assert 'reset sounds' in say('reset')
+
+
+def carousel(p, capture):
+    enabled = Atspi.StateType.ENABLED
+    p.at('Next slide')
+    assert not p.has('Previous slide', enabled)
+    capture('first')
+    # Playing on its own, it reaches the next slide after five seconds.
+    p.h.control('motion', 5, 5)
+    p.h.until(lambda: p.has('Previous slide', enabled), 'autoplay')
+    p.click('Pause slideshow')
+    p.at('Play slideshow')
+    capture('paused')
+    for _ in range(2):
+        p.click('Next slide')
+    p.h.until(lambda: not p.has('Next slide', enabled), 'last')
+    p.h.drain(.3)
+    p.h.control('Home')
+    p.h.until(lambda: not p.has('Previous slide', enabled), 'home')
+    capture('markers')
+
+
+def say_carousel(p, say):
+    assert Atspi.Component.grab_focus(p.at('Next slide'))
+    assert 'next slide' in say('next')
+    say('moved', 'space')
+
+
+def questionnaire(p, capture):
+    entry, box, radio = Atspi.Role.ENTRY, Atspi.Role.CHECK_BOX, Atspi.Role.RADIO_BUTTON
+    p.at('WAV', radio)
+    capture('single')
+    p.click('Next')
+    p.at('Choose one answer.', Atspi.Role.LABEL)
+    p.focused('WAV', radio)
+    capture('error')
+    p.click('MP3', radio)
+    p.click('Next')
+    p.focused('Voice', box)
+    p.h.control('space')
+    p.h.until(lambda: p.has('Voice', Atspi.StateType.CHECKED, box), 'voice')
+    capture('multiple')
+    p.click('Next')
+    p.focused('Mix name', entry)
+    for key in 'mix':
+        p.h.control(key)
+    p.h.control('Return')
+    p.focused('Notes', entry)
+    capture('text')
+    p.click('Skip')
+    p.focused('Edit File format')
+    capture('review')
+    p.click('Edit Tracks')
+    p.focused('Voice', box)
+    p.click('Next')
+    p.focused('Edit Tracks')
+    p.click('Submit')
+    p.focused('Start again')
+    capture('submitted')
+    p.h.control('Return')
+    p.focused('WAV', radio)
+
+
+def say_questionnaire(p, say):
+    radio = Atspi.Role.RADIO_BUTTON
+    assert Atspi.Component.grab_focus(p.at('WAV', radio))
+    assert 'wav' in say('first')
+    assert Atspi.Component.grab_focus(p.at('Next'))
+    say('next')
+    assert 'choose one answer' in say('error', 'space')
+
+
+def select(p, capture):
+    opened = Atspi.StateType.EXPANDED
+    empty, voice = 'Music audio, Choose an option', 'Call audio, Choose an option'
+    capture('set')
+    p.click(empty)
+    p.focused('Speakers, Desk')
+    assert not p.has('Monitor, Desk', Atspi.StateType.ENABLED)
+    p.h.control('Down')
+    p.focused('Headphones, Desk')
+    capture('open')
+    p.h.control('s')
+    p.focused('Soundbar, Studio')
+    p.h.control('Escape')
+    p.focused(empty)
+    p.absent('Soundbar, Studio')
+    p.h.control('Return')
+    p.focused('Speakers, Desk')
+    p.click('Headset, Studio')
+    p.focused('Music audio, Headset')
+    p.click('Music audio, Headset')
+    p.focused('Headset, Studio')
+    # A click elsewhere closes the list and keeps the choice.
+    p.h.control(*((470, 400) if p.narrow else (780, 440)))
+    p.absent('Headset, Studio')
+    assert not p.has('Music audio, Headset', opened)
+    assert Atspi.Component.grab_focus(p.at(voice))
+    p.focused(voice)
+    p.h.control('Down')
+    p.focused('Call audio, Speakers')
+    p.h.control('m')
+    p.focused('Call audio, Mixer')
+    p.click('Call audio, Mixer')
+    p.focused('Mixer, Studio')
+    capture('compact')
+    p.h.control('Escape')
+    p.focused('Call audio, Mixer')
+
+
+def say_select(p, say):
+    assert Atspi.Component.grab_focus(p.at('Music audio, Choose an option'))
+    assert 'music audio, choose an option' in say('trigger')
+    words = say('open', 'Return')
+    assert 'speakers' in words and '1 of 6' in words
+    assert '3 of 6' in say('next', 'Down')
+    assert 'headphones' in say('pick', 'Return')
+    assert 'choose a call device' in say('error', 'Tab')
+    say('compact', 'Down')
+
+
+def combobox(p, capture):
+    field = Atspi.Role.ENTRY
+    capture('set')
+    p.click('Show')
+    capture('loading')
+    p.at('Voice')
+    p.focused('Find tracks', field)
+    p.h.control('Down')
+    capture('open')
+    p.h.control('Return')
+    p.absent('Voice')
+    p.at('Remove Drums')
+    p.focused('Find tracks', field)
+    for key in 'pi':
+        p.h.control(key)
+    p.at('Piano')
+    p.absent('Drums')
+    p.h.control('Return')
+    p.at('Remove Piano')
+    capture('tags')
+    for key in 'harp':
+        p.h.control(key)
+    p.at('Create harp')
+    capture('create')
+    p.h.control('Return')
+    p.at('Remove harp')
+    p.h.control('BackSpace')
+    p.absent('Remove harp')
+    for key in 'fail':
+        p.h.control(key)
+    p.at('Retry')
+    capture('failed')
+    p.h.control('Escape')
+    p.absent('Retry')
+    p.focused('Find tracks', field)
+    p.h.control('Escape')
+    p.click('Remove Piano')
+    p.absent('Remove Piano')
+
+
+def say_combobox(p, say):
+    field = Atspi.Role.ENTRY
+    assert Atspi.Component.grab_focus(p.at('Find tracks', field))
+    assert 'find tracks' in say('field')
+    assert 'voice' in say('open', 'Down')
+    assert 'drums' in say('next', 'Down')
+    assert 'drums selected' in say('pick', 'Return')
+
+
+def date_picker(p, capture):
+    entry = Atspi.Role.ENTRY
+    capture('set')
+    p.click('Pick range')
+    p.focused('20 February 2024')
+    assert not p.has('25 February 2024', Atspi.StateType.ENABLED)
+    p.h.control('Right')
+    p.focused('21 February 2024')
+    p.h.control('Return')
+    for _ in range(2):
+        p.h.control('Down')
+    p.focused('6 March 2024')
+    capture('range')
+    p.h.control('Escape')
+    p.focused('Pick range')
+    assert Atspi.Text.get_text(p.at('Start day', entry), 0, -1) == '20'
+    p.h.control('Return')
+    p.focused('20 February 2024')
+    p.click('Next month')
+    p.at('20 March 2024')
+    p.click('Previous month')
+    p.click('12 February 2024')
+    p.click('16 February 2024')
+    p.focused('Pick range')
+    assert Atspi.Text.get_text(p.at('Start day', entry), 0, -1) == '12'
+    assert Atspi.Text.get_text(p.at('End day', entry), 0, -1) == '16'
+    p.click('Last 7 days')
+    p.h.until(lambda: Atspi.Text.get_text(p.at('Start day', entry), 0, -1) == '23', 'preset')
+    p.click('Pick date')
+    p.focused('29 February 2024')
+    capture('day')
+    p.h.control('Escape')
+    p.click('Clear date')
+    capture('cleared')
+
+
+def say_date_picker(p, say):
+    assert Atspi.Component.grab_focus(p.at('Pick date'))
+    assert 'pick date' in say('trigger')
+    assert '29 february 2024' in say('open', 'Return')
+    assert '28 february 2024' in say('day', 'Left')
+    say('close', 'Escape')
+
+
+def chart(p, capture):
+    plot = Atspi.Role.IMAGE
+    for i, stage in enumerate(('line', 'area', 'bars', 'pie', 'donut', 'candles')):
+        name = 'Minutes per day' if stage in ('pie', 'donut') else 'Daily price' if stage == 'candles' else 'Daily levels'
+        assert Atspi.Component.grab_focus(p.at(name, plot))
+        p.focused(name, plot)
+        p.h.control('Home')
+        for _ in range(3):
+            p.h.control('Right')
+        item = p.at(name, plot)
+        p.h.until(lambda: 'Thu' in (item.get_description() or ''), f'{stage} Thu')
+        capture(stage)
+        p.click('Next chart')
+    p.at('Daily levels', plot)
+
+
+def say_chart(p, say):
+    assert Atspi.Component.grab_focus(p.at('Daily levels', Atspi.Role.IMAGE))
+    assert 'daily levels' in say('plot')
+    assert 'wed' in say('next', 'Right')
+
+
+def grid_layout(p, capture):
+    name = 'Move Tempo'
+    p.at(name)
+    capture('board')
+    if not p.has(name, Atspi.StateType.ENABLED):
+        p.at('Widen to edit the layout', Atspi.Role.LABEL)
+        return
+    top = lambda: p.at(name).get_extents(Atspi.CoordType.WINDOW).y
+    y = top()
+    assert Atspi.Component.grab_focus(p.at(name))
+    p.focused(name)
+    p.h.control('Return')
+    p.h.control('Down')
+    p.at('Tempo, column 3, row 2, 1 wide, 1 tall', Atspi.Role.LABEL)
+    capture('moving')
+    p.h.control('Escape')
+    p.h.until(lambda: top() == y, 'cancelled')
+    p.focused(name)
+    p.h.control('Return')
+    p.h.control('Down')
+    p.h.control('Return')
+    p.h.until(lambda: top() > y + 40, 'moved')
+    capture('placed')
+    p.h.control('Return')
+    p.h.control('Up')
+    p.h.control('Return')
+    p.h.until(lambda: top() == y, 'returned')
+
+
+def time_field(p, capture):
+    entry, label = Atspi.Role.ENTRY, Atspi.Role.LABEL
+    p.at('Reminder at 2:30:00 PM. Quiet from 10:00 PM.', label)
+    capture('set')
+    p.click('Clear: Reminder')
+    p.focused('Reminder, hour', entry)
+    capture('empty')
+    for key, part in (('9', 'minute'), ('4', 'minute'), ('5', 'second'), ('3', 'second')):
+        p.h.control(key)
+        p.focused(f'Reminder, {part}', entry)
+    p.h.control('0')
+    p.at('Reminder at 9:45:30 AM. Quiet from 10:00 PM.', label)
+    p.h.control('p')
+    p.at('Reminder at 9:45:30 PM. Quiet from 10:00 PM.', label)
+    capture('typed')
+    assert Atspi.Component.grab_focus(p.at('Quiet from, minute', entry))
+    p.focused('Quiet from, minute', entry)
+    p.h.control('Tab')
+    p.h.control('a')
+    p.at('Choose a time from 6:00 PM to 6:00 AM.', label)
+    capture('limit')
+    p.h.control('p')
+    p.at('Reminder at 9:45:30 PM. Quiet from 10:00 PM.', label)
+    p.click('12-hour', Atspi.Role.TOGGLE_BUTTON)
+    p.at('Reminder at 21:45:30. Quiet from 22:00.', label)
+    capture('24-hour')
+    p.click('12-hour', Atspi.Role.TOGGLE_BUTTON)
+    p.click('Clear: Reminder')
+    for key in '1100':
+        p.h.control(key)
+    p.h.control('0')
+    p.h.control('0')
+    p.h.control('p')
+    p.at('Reminder at 11:00:00 PM. Quiet from 10:00 PM.', label)
+
+
+def say_time_field(p, say):
+    entry = Atspi.Role.ENTRY
+    assert Atspi.Component.grab_focus(p.at('Reminder, hour', entry))
+    assert 'reminder, hour' in say('hour')
+    say('up', 'Up')
+    say('minute', 'Tab')
+    assert 'reminder, second' in say('second', 'Tab')
+    assert 'day period' in say('period', 'Tab')
+    say('morning', 'a')
+
+
+def say_grid_layout(p, say):
+    assert Atspi.Component.grab_focus(p.at('Move Tempo'))
+    assert 'move tempo' in say('handle')
+    say('start', 'Return')
+    assert 'row 2' in say('down', 'Down')
+    say('cancel', 'Escape')
+
+
+PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say_interval),
+         'Color Picker': (colors, say_colors), 'Rating': (rating, say_rating),
+         'Pagination': (pages, say_pages), 'Breadcrumb': (path, say_path), 'Stepper': (steps, say_steps),
+         'Scroll Area': (scroll, say_scroll), 'Status Bar': (status_bar, say_status_bar),
+         'Toolbar': (toolbar, say_toolbar), 'Tree': (tree, say_tree), 'Virtual List': (rows, say_rows),
+         'Workspace': (workspace, say_workspace),
+         'Navigation': (navigation, say_navigation),
+         'Code & Diff': (code, say_code),
+         'Conversation': (conversation, say_conversation),
+         'Agent Steps': (agent, say_agent), 'Results': (results, say_results),
+         'Prompt': (prompt, say_prompt), 'Chat': (chat, say_chat),
+         'Settings': (settings, say_settings), 'Carousel': (carousel, say_carousel),
+         'Questionnaire': (questionnaire, say_questionnaire),
+         'Grid Layout': (grid_layout, say_grid_layout),
+         'Time Field': (time_field, say_time_field),
+         'Select': (select, say_select), 'Combobox': (combobox, say_combobox),
+         'Date Picker': (date_picker, say_date_picker), 'Chart': (chart, say_chart)}
+
+
+# Every page as listed in the window, kept when only some are checked.
+order = []
+
+
+def verify(h, mode, only=()):
+    # Name pages to check just those while working on them.
+    unknown = [name for name in only if name not in PAGES]
+    assert not unknown, unknown
+    order.extend(PAGES)
+    for name in [name for name in PAGES if only and name not in only]:
+        del PAGES[name]
+    Atspi.init()
+    try:
+        theme = 'dark' if mode == 'speech' else mode
+        h.path.parent.mkdir(parents=True, exist_ok=True)
+        code = {'dark': 1000, 'light': 1101, 'contrast': 1200}[theme]
+        h.path.write_text(f"{code}\n")
+        with h.launch(h.reader) as (proc, stats, _):
+            p = Page(h, h.until(h.app, 'registration'))
+            p.click('Slider & Toggle')
+            p.click('More')
+            if mode == 'speech':
+                speak(h, p)
+            else:
+                windows(h, p, theme, proc, stats)
+    finally:
+        Atspi.exit()
+
+
+def speak(h, p):
+    voice = Speech()
+    try:
+        def say(what, *keys):
+            for key in keys:
+                h.control(key)
+            h.drain(1.2)
+            words = ' '.join(voice.read()).lower()
+            print(what, words, flush=True)
+            return words
+        for name, (_, check) in PAGES.items():
+            p.click(name)
+            p.absent('More')
+            if name == 'Accordion':
+                assert Atspi.Component.grab_focus(p.at('Input'))
+            check(p, say)
+            p.click('Back')
+            h.drain(.8)
+            voice.read()
+    finally:
+        voice.log.close()
+
+
+def windows(h, p, theme, proc, stats):
+    toggle = Atspi.Role.TOGGLE_BUTTON
+    for narrow in (False, True):
+        if narrow:
+            h.control('narrow')
+            h.drain(.35)
+        p.narrow = narrow
+        box = (0, 0, 480, 470) if narrow else (0, 0, 820, 486)
+        for compact in (False, True):
+            if p.has('Compact density', Atspi.StateType.PRESSED, toggle) != compact:
+                p.click('Compact density', toggle)
+            tag = '-'.join((theme, 'narrow' if narrow else 'wide', 'compact' if compact else 'regular'))
+            for name, (check, _) in PAGES.items():
+                slug = name.lower().replace(' & ', '-').replace(' ', '-')
+                out = h.out.parent/slug
+                out.mkdir(parents=True, exist_ok=True)
+                if narrow:
+                    # The narrow list scrolls, and focus brings an entry into view.
+                    # An entry past the next row refuses it, so walk there row by row.
+                    for step in [*order[:order.index(name)][::2], name]:
+                        assert Atspi.Component.grab_focus(p.at(step))
+                        p.focused(step)
+                    h.control('Return')
+                else:
+                    p.click(name)
+                p.absent('More')
+                check(p, lambda stage: h.grab(box).save(out/f'{tag}-{stage}.png'))
+                if not narrow and not compact:
+                    idle = observe(h, proc, stats, lambda: time.sleep(3))
+                    print(theme, slug, 'idle', idle, flush=True)
+                    assert not (idle.presents or idle.failures or idle.present_ns), idle
+                p.click('Back')
+                p.focused(name)
+            # Leave and return so each combination starts from fresh examples.
+            p.click('Back')
+            p.focused('More')
+            p.click('More')
+            print(tag, 'passed', flush=True)

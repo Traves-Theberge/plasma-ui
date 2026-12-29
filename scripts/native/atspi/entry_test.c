@@ -25,6 +25,13 @@ static void hierarchy(Tree *a) {
     assert(update_tree(a, first, 3, NULL, 0, NULL, 0, 0, false));
     PlasmaNode *old = g_hash_table_lookup(a->nodes, &icon.id);
     assert(atk_object_get_role(ATK_OBJECT(old)) == ATK_ROLE_IMAGE);
+    assert(!atk_state_set_contains_state(old->states, ATK_STATE_FOCUSABLE));
+    icon.flags = UI_A11Y_FLAG_SELECTABLE | UI_A11Y_FLAG_SELECTED;
+    assert(update_tree(a, &icon, 1, NULL, 0, NULL, 0, 0, false));
+    assert(atk_state_set_contains_state(old->states, ATK_STATE_FOCUSABLE));
+    icon.flags = 0;
+    assert(update_tree(a, &icon, 1, NULL, 0, NULL, 0, 0, false));
+    assert(!atk_state_set_contains_state(old->states, ATK_STATE_FOCUSABLE));
     AtkRectangle r = rect(old, ATK_XY_SCREEN);
     assert(r.x == 27 && r.y == 39 && r.width == 20 && r.height == 20);
     assert(rect(old, ATK_XY_PARENT).x == 6 && rect(old, ATK_XY_WINDOW).x == 16);

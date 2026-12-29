@@ -1,0 +1,80 @@
+namespace gallery
+
+@derive(Copy)
+pub enum VirtualDemoEvent { Rows(plasma.VirtualEvent), Reveal, Reverse, Filter, Loading }
+
+pub struct VirtualDemo {
+    list: plasma.List = plasma.List.new(.Multiple)
+    data: TrackOrder = TrackOrder {}
+}
+
+@derive(Copy)
+pub struct TrackOrder {
+    reversed: bool = false
+    filtered: bool = false
+    count: u64 = 1000000
+}
+
+/// Even keys survive the filter. Keep the inverse mapping constant time.
+priv fn VirtualDemo.rows(d: VirtualDemo, p: plasma.Palette) -> plasma.VirtualRows {
+    plasma.VirtualRows.uniform(if d.data.filtered { (d.data.count+1)/2 } else { d.data.count },p.metrics().control)
+}
+
+priv fn TrackOrder.index(d: TrackOrder, key: u64) -> u64 {
+    if key >= d.count || (d.filtered && key%2 != 0) { return d.count }
+    let i = if d.filtered { key/2 } else { key }
+    let n = if d.filtered { (d.count+1)/2 } else { d.count }
+    if d.reversed { n-1-i } else { i }
+}
+
+priv fn TrackOrder.item(d: TrackOrder, i: u64) -> plasma.VirtualItem {
+    let n = if d.filtered { (d.count+1)/2 } else { d.count }
+    let pos = if d.reversed { n-1-i } else { i }
+    let key = if d.filtered { pos*2 } else { pos }
+    plasma.VirtualItem { key,heading: key == 0,disabled: key == 3 }
+}
+
+priv fn TrackOrder.name(d: TrackOrder, i: u64) -> str {
+    let k = d.item(i).key
+    if k == 0 { "Session tracks" } else if k == 3 { "Track 3 · unavailable" } else { "Track ${k}" }
+}
+
+priv fn VirtualDemo.viewport(p: plasma.Palette) -> f32 { p.metrics().control*6.0 }
+
+pub fn VirtualDemo.handle(mut d: VirtualDemo, event: VirtualDemoEvent, p: plasma.Palette) {
+    let h = VirtualDemo.viewport(p)
+    match event {
+        .Reverse => d.data.reversed = !d.data.reversed
+        .Filter => d.data.filtered = !d.data.filtered
+        .Loading => d.list.loading = !d.list.loading
+        _ => ()
+    }
+    let rows = d.rows(p)
+    let data = d.data
+    match event {
+        .Rows(e) => d.list.handle(rows,h,e,|i| data.item(i),|k| data.index(k))
+        .Reveal => d.list.view.reveal(rows,h,500000,|i| data.item(i),|k| data.index(k))
+        _ => d.list.view.sync(rows,h,|i| data.item(i),|k| data.index(k))
+    }
+}
+
+pub fn VirtualDemo.render<Msg>(d: VirtualDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |VirtualDemoEvent| -> Msg) {
+    let m = p.metrics()
+    let options = v.open_row("list-options",ui.Box { gap: m.gap,align: .Center })
+    plasma.toggle(mut v,"reverse","Reverse",plasma.ToggleSpec { pressed: d.data.reversed },p,send(.Reverse))
+    plasma.toggle(mut v,"even","Even",plasma.ToggleSpec { pressed: d.data.filtered },p,send(.Filter))
+    plasma.toggle(mut v,"loading","Loading",plasma.ToggleSpec { pressed: d.list.loading },p,send(.Loading))
+    v.end(move options)
+    v.spacer("list-gap",.Fill,.Fixed(m.gap))
+    let rows = d.rows(p)
+    let spec = plasma.VirtualSpec { viewport: VirtualDemo.viewport(p),overscan: 2 }
+    let data = d.data
+    d.list.render(mut v,"tracks","Tracks",rows,spec,p,|e| send(.Rows(e)),|i| data.item(i),|i| data.name(i),{ mut v,_i,move row,move text,move palette =>
+        let color = if row.disabled { palette.disabled_ink() } else if row.heading { palette.muted } else { palette.text }
+        let font = plasma.type_style(mut v,palette.tokens.type_scale.body,if row.heading { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR },color)
+        v.text_box("name",text,.Fill,.Hug,font)
+        v.decorative()
+    })
+    v.spacer("list-end",.Fill,.Fixed(m.gap))
+    plasma.button(mut v,"reveal","Reveal track 500000",.Normal,p,send(.Reveal))
+}

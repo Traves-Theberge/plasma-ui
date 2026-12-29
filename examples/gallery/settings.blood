@@ -1,0 +1,116 @@
+namespace gallery
+
+const SETTINGS: u64 = 6
+const SETTING_ITEMS: [plasma.SettingItem;6] = [
+    plasma.SettingItem { key: "sounds",section: "Sound",label: "Sounds",detail: "Play a sound for new messages.",
+        words: "audio mute quiet",unmet: "Turn on Sounds first" },
+    plasma.SettingItem { key: "volume",section: "Sound",label: "Volume",detail: "How loud alerts are.",
+        words: "level loud",needs: "sounds" },
+    plasma.SettingItem { key: "calls",section: "Sound",label: "Ring for calls",detail: "Ring until you answer.",
+        words: "phone",needs: "sounds" },
+    plasma.SettingItem { key: "compact",section: "Display",label: "Compact rows",detail: "Fit more on the screen.",
+        words: "density size" },
+    plasma.SettingItem { key: "updates",section: "Updates",label: "Automatic updates",detail: "Install updates overnight.",
+        words: "upgrade version",unmet: "Turn on Automatic updates first" },
+    plasma.SettingItem { key: "early",section: "Updates",label: "Early versions",detail: "Try new features sooner.",
+        words: "beta preview",needs: "updates" }]
+
+pub enum SettingsDemoEvent { Page(plasma.SettingsEvent), Flip(u64), Volume(bool) }
+
+@derive(Copy, Eq)
+pub struct SettingValues {
+    on: [bool;6] = [true,true,true,false,true,false]
+    volume: u64 = 70
+}
+
+pub struct SettingsDemo {
+    page: plasma.SettingsPage = plasma.SettingsPage.new()
+    values: SettingValues = SettingValues {}
+    before: SettingValues = SettingValues {}
+}
+
+fn SettingsDemo.states(d: SettingsDemo) -> [plasma.SettingState;6] {
+    let plain = SettingValues {}
+    let out = [plasma.SettingState {};6]
+    for i in 0..6 { out[i] = plasma.SettingState { on: d.values.on[i],changed: d.values.on[i] != plain.on[i] } }
+    out[1] = plasma.SettingState { changed: d.values.volume != plain.volume }
+    out
+}
+
+priv fn SettingsDemo.restore(mut d: SettingsDemo, i: u64) {
+    let plain = SettingValues {}
+    d.values.on[i] = plain.on[i]
+    if i == 1 { d.values.volume = plain.volume }
+}
+
+priv fn setting_target(root: ui.Id, i: u64) -> ui.Id {
+    let scope = plasma.settings_control_id(root,SETTING_ITEMS[i])
+    if i == 1 { scope.child("less") } else { plasma.switch_id(scope.child("switch")) }
+}
+
+pub fn SettingsDemo.handle<Msg>(mut d: SettingsDemo, root: ui.Id, mut cmds: ui.Cmds<Msg>, move event: SettingsDemoEvent) {
+    let states = d.states()
+    match move event {
+        .Flip(i) => {
+            if i >= SETTINGS || i == 1 || plasma.setting_blocker(SETTING_ITEMS,states,i) is .Some(_) { return }
+            d.values.on[i] = !d.values.on[i]
+            d.page.edited()
+        }
+        .Volume(up) => {
+            if plasma.setting_blocker(SETTING_ITEMS,states,1) is .Some(_) { return }
+            let next = if up { std.num.min<u64>(100,d.values.volume+10) } else if d.values.volume < 10 { 0 } else { d.values.volume-10 }
+            if next == d.values.volume { return }
+            d.values.volume = next
+            d.page.edited()
+        }
+        .Page(e) => {
+            let .Some(reset) = d.page.handle(mut cmds,root,SETTING_ITEMS,states,plasma.SettingsSpec {},e) else { return }
+            if reset is .Undo { d.values = d.before; return }
+            d.before = d.values
+            match reset {
+                .One(i) => { d.restore(i); cmds.focus(setting_target(root,i)) }
+                .Section(at) => for i in 0..SETTINGS {
+                    if SETTING_ITEMS[i].section == SETTING_ITEMS[at].section { d.restore(i) }
+                }
+                .All => d.values = SettingValues {}
+                .Undo => ()
+            }
+        }
+    }
+}
+
+const VOLUME_TEXT: [str;11] = ["0%","10%","20%","30%","40%","50%","60%","70%","80%","90%","100%"]
+
+pub fn SettingsDemo.draw<Msg>(d: SettingsDemo, mut v: ui.View<Msg>, width: f32, rtl: bool, p: plasma.Palette,
+    send: fn(move SettingsDemoEvent) -> Msg) {
+    let spec = plasma.SettingsSpec {}
+    let states = d.states()
+    let pad = 5.0f32
+    let space = plasma.Container.new(width-2.0*pad)
+    let root = v.open_col("settings",ui.Box { w: .Fixed(width),gap: p.metrics().gap,pad: ui.Insets.all(pad) })
+    d.page.tools(mut v,states,spec,p,{ move e => send(.Page(move e)) })
+    for i in 0..SETTINGS {
+        d.page.heading(mut v,SETTING_ITEMS,states,i,spec,p,{ move e => send(.Page(move e)) })
+        d.page.row(mut v,SETTING_ITEMS,states,i,space,spec,p,{ move e => send(.Page(move e)) }) { mut v,off =>
+            let detail = plasma.setting_note(SETTING_ITEMS,states,i)
+            if i == 1 { volume(mut v,d.values.volume,off,detail,p,send) }
+            else {
+                let control = plasma.Switch { checked: d.values.on[i],disabled: off,placement: .Hidden,rtl }
+                control.render(mut v,"switch",SETTING_ITEMS[i].label,p,send(.Flip(i)),detail)
+            }
+        }
+    }
+    v.end(move root)
+}
+
+priv fn volume<Msg>(mut v: ui.View<Msg>, value: u64, off: bool, detail: str, p: plasma.Palette, send: fn(move SettingsDemoEvent) -> Msg) {
+    let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,if off { p.disabled_ink() } else { p.text })
+    volume_step(mut v,"less","Quieter",off || value == 0,detail,p,send(.Volume(false)))
+    v.text_box("value",VOLUME_TEXT[std.num.min<u64>(10,value/10)],.Fixed(40.0),.Hug,text)
+    volume_step(mut v,"more","Louder",off || value == 100,detail,p,send(.Volume(true)))
+}
+
+priv fn volume_step<Msg>(mut v: ui.View<Msg>, key: str, label: str, disabled: bool, detail: str, p: plasma.Palette, move msg: Msg) {
+    plasma.button_with(mut v,key,label,plasma.ButtonSpec { disabled },p,move msg)
+    v.describe(if disabled { ui.DISABLED } else { 0u8 },detail)
+}

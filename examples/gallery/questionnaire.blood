@@ -1,0 +1,53 @@
+namespace gallery
+
+priv fn sample_questions() -> plasma.Questionnaire {
+    plasma.Questionnaire.new([
+        plasma.Question { key: "format",prompt: "File format",kind: .Single,required: true,choices: [
+            plasma.RadioItem { key: "wav",label: "WAV" },
+            plasma.RadioItem { key: "mp3",label: "MP3" }] },
+        plasma.Question { key: "tracks",prompt: "Tracks",kind: .Multiple,required: true,detail: "Choose one or more.",choices: [
+            plasma.RadioItem { key: "voice",label: "Voice" },
+            plasma.RadioItem { key: "guitar",label: "Guitar" },
+            plasma.RadioItem { key: "bass",label: "Bass",disabled: true }] },
+        plasma.Question { key: "name",prompt: "Mix name",kind: .Text,required: true },
+        plasma.Question { key: "notes",prompt: "Notes",kind: .Text,detail: "Anything else to include?" }])
+}
+
+pub enum SurveyEvent { Form(plasma.QuestionnaireEvent), Restart }
+
+pub struct QuestionnaireDemo {
+    form: plasma.Questionnaire = sample_questions()
+    submissions: u64 = 0
+    /// What to announce after the last event.
+    status: str = ""
+}
+
+priv fn survey_again(form: ui.Id) -> ui.Id { plasma.button_id(form.child("again").child("restart")) }
+
+pub fn QuestionnaireDemo.handle<Msg>(mut d: QuestionnaireDemo, event: SurveyEvent, parent: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    let root = parent.child("survey").child("questionnaire")
+    match event {
+        .Form(e) => if d.form.handle(e,root,mut cmds) {
+            d.submissions += 1
+            cmds.focus(survey_again(parent.child("survey")))
+        }
+        .Restart => {
+            if !(d.form.phase() is .Submitted) { return }
+            d.form = sample_questions()
+            cmds.focus(d.form.focus_id(root))
+        }
+    }
+    d.status = d.form.status()
+}
+
+pub fn QuestionnaireDemo.draw<Msg>(d: QuestionnaireDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(SurveyEvent) -> Msg) {
+    let root = v.open_col("survey",ui.Box { w: .Fixed(width) })
+    d.form.render(mut v,"questionnaire",width,p,{ move e => send(.Form(move e)) })
+    if d.form.phase() is .Submitted {
+        let row = v.open_row("again",ui.Box { pad: ui.Insets.all(5.0) })
+        plasma.Button {}.render(mut v,"restart","Start again",p,send(.Restart))
+        v.end(move row)
+    }
+    v.end(move root)
+}

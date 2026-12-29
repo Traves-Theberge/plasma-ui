@@ -1,0 +1,436 @@
+namespace gallery
+
+@derive(Copy, Eq)
+pub enum MorePage { Index, Sections, Interval, Colors, Rating, Pages, Path, Steps, Scroll, Status, Bars, Tree, List, Workspace, Nav, Code, Chat, Agent, Results, Prompt, Talk, Prefs, Slides, Survey, Board, Clock, Choice, Find, Dates, Charts }
+
+pub enum MoreEvent {
+    Show, Back, Open(MorePage), Land
+    Sections(SectionEvent), Interval(RangeEvent), Colors(ColorDemoEvent), Rating(RatingEvent)
+    Pages(PaginationEvent), Path(BreadcrumbEvent), Steps(StepperEvent), Scroll(ScrollDemoEvent)
+    Status(StatusBarEvent), Bars(BarsEvent), Tree(TreeDemoMsg), List(VirtualDemoEvent), Workspace(WorkspaceEvent)
+    Nav(NavigationMsg), Code(CodeDemoEvent), Chat(ConversationEvent)
+    Agent(AgentEvent), Results(ResultsEvent), Prompt(PromptEvent), Talk(plasma.ChatEvent)
+    Prefs(SettingsDemoEvent), Slides(plasma.CarouselEvent), Survey(SurveyEvent), Board(GridLayoutEvent), Clock(TimeDemoEvent)
+    Choice(SelectMenuDemoEvent), Find(ComboDemoEvent), Dates(DateRangeDemoEvent), Charts(ChartDemoEvent)
+}
+
+const MORE_PAGES: [MorePage;29] = [.Sections,.Interval,.Colors,.Rating,.Pages,.Path,.Steps,.Scroll,.Status,.Bars,.Tree,.List,.Workspace,.Nav,.Code,.Chat,.Agent,.Results,.Prompt,.Talk,.Prefs,.Slides,.Survey,.Board,.Clock,.Choice,.Find,.Dates,.Charts]
+
+/// Further components behind Slider & Toggle, one at a time.
+pub struct MoreDemo {
+    active: bool = false
+    page: MorePage = .Index
+    /// The entry to scroll to and focus after Back.
+    from: MorePage = .Index
+    sections: SectionDemo = SectionDemo {}
+    interval: RangeDemo = RangeDemo {}
+    colors: ColorDemo = ColorDemo {}
+    rating: RatingDemo = RatingDemo {}
+    pages: PaginationDemo = PaginationDemo {}
+    path: BreadcrumbDemo = BreadcrumbDemo {}
+    steps: StepperDemo = StepperDemo {}
+    scroll: ScrollDemo = ScrollDemo {}
+    status: StatusBarDemo = StatusBarDemo {}
+    bars: BarsDemo = more_bars()
+    tree: TreeDemo = TreeDemo.new()
+    list: VirtualDemo = VirtualDemo {}
+    desk: WorkspaceDemo = WorkspaceDemo {}
+    desk_width: f32 = 480.0
+    nav: NavigationDemo = NavigationDemo {}
+    nav_width: f32 = 480.0
+    code: CodeDemo = more_code()
+    chat: ConversationDemo = ConversationDemo {}
+    agent: AgentDemo = AgentDemo {}
+    results: ResultsDemo = ResultsDemo {}
+    prompt: PromptDemo = PromptDemo {}
+    talk: ChatDemo = ChatDemo {}
+    prefs: SettingsDemo = SettingsDemo {}
+    slides: CarouselDemo = CarouselDemo {}
+    survey: QuestionnaireDemo = QuestionnaireDemo {}
+    board: GridLayoutDemo = GridLayoutDemo {}
+    clock: TimeDemo = TimeDemo {}
+    choice: SelectMenuDemo = SelectMenuDemo {}
+    find: ComboDemo = ComboDemo.new(true)
+    dates: DateRangeDemo = DateRangeDemo {}
+    charts: ChartDemo = ChartDemo {}
+}
+
+fn more_link() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("header").child("more")
+}
+
+fn more_root() -> ui.Id { body_id(SLIDER).child("demo") }
+
+// Ids do not depend on how many entries share a line.
+fn more_entry(page: MorePage) -> ui.Id { body_id(SLIDER).child("index").child(more_key(page)).child("open") }
+
+priv fn more_key(page: MorePage) -> str { 
+    match page {
+        .Index => "index", .Sections => "sections", .Interval => "interval", .Colors => "colors"
+        .Rating => "rating", .Pages => "pages", .Path => "path", .Steps => "steps", .Scroll => "scroll"
+        .Status => "status", .Bars => "bars", .Tree => "tree", .List => "list", .Workspace => "workspace", .Nav => "nav", .Code => "code", .Chat => "chat"
+        .Agent => "agent", .Results => "results", .Prompt => "prompt", .Talk => "talk", .Prefs => "settings", .Slides => "carousel", .Survey => "questionnaire", .Board => "grid-layout", .Clock => "time"
+        .Choice => "select", .Find => "combobox", .Dates => "date-picker", .Charts => "chart"
+    }
+ }
+
+fn more_title(page: MorePage) -> str { 
+    match page {
+        .Index => "More", .Sections => "Accordion", .Interval => "Range Slider", .Colors => "Color Picker"
+        .Rating => "Rating", .Pages => "Pagination", .Path => "Breadcrumb", .Steps => "Stepper", .Scroll => "Scroll Area"
+        .Status => "Status Bar", .Bars => "Toolbar", .Tree => "Tree", .List => "Virtual List", .Workspace => "Workspace", .Nav => "Navigation", .Code => "Code & Diff", .Chat => "Conversation"
+        .Agent => "Agent Steps", .Results => "Results", .Prompt => "Prompt", .Talk => "Chat", .Prefs => "Settings", .Slides => "Carousel", .Survey => "Questionnaire", .Board => "Grid Layout", .Clock => "Time Field"
+        .Choice => "Select", .Find => "Combobox", .Dates => "Date Picker", .Charts => "Chart"
+    }
+ }
+
+fn MoreDemo.handle(mut d: MoreDemo, mut root: plasma.RootView, p: plasma.Palette, move event: MoreEvent, mut cmds: ui.Cmds<Msg>) {
+    if !d.active {
+        if event is .Show { d.active = true; cmds.focus(more_entry(.Sections)) }
+        return
+    }
+    match move event {
+        .Show => ()
+        // The first Back returns to the list, the second to the sliders.
+        .Back => {
+            forget_tip(mut root)
+            d.leave_nav()
+            if d.page == .Index { d = MoreDemo {}; cmds.focus(more_link()) }
+            else { d.from = d.page; d.page = .Index; cmds.focus(more_entry(d.from)) }
+        }
+        .Open(page) => { d.page = page; d.from = .Index }
+        .Land => { if d.page == .Index && d.from != .Index { cmds.focus(more_entry(d.from)) }; d.from = .Index }
+        .Sections(e) => if d.page == .Sections { d.sections.handle(e,more_root(),mut cmds) }
+        .Interval(e) => if d.page == .Interval { d.interval.handle(e) }
+        .Colors(e) => if d.page == .Colors { color_demo_handle(mut d.colors,move e) }
+        .Rating(e) => if d.page == .Rating { d.rating.handle(e) }
+        .Pages(e) => if d.page == .Pages { d.pages.handle(e) }
+        .Path(e) => if d.page == .Path { d.path.handle(e) }
+        .Steps(e) => if d.page == .Steps { d.steps.handle(e) }
+        .Scroll(e) => if d.page == .Scroll { d.scroll.handle(e) }
+        .Status(e) => if d.page == .Status { d.status.handle(e) }
+        .Tree(e) => if d.page == .Tree { d.tree.update(e) }
+        .List(e) => if d.page == .List { d.list.handle(e,p) }
+        .Workspace(e) => if d.page == .Workspace { d.desk.update(e,more_desk(),d.desk_width,DESK_HEIGHT,p,mut cmds) }
+        .Nav(e) => if d.page == .Nav { d.nav.update(e,nav_layout(d.nav_width),p,mut cmds) }
+        .Code(e) => if d.page == .Code { d.code.handle(e) }
+        .Chat(e) => if d.page == .Chat { conversation_update(mut d.chat,e) }
+        .Agent(e) => if d.page == .Agent { d.agent.handle(e,more_root(),mut cmds) }
+        .Results(e) => if d.page == .Results { d.results.handle(e) }
+        .Slides(e) => if d.page == .Slides { d.slides.handle(e,more_root(),mut cmds) }
+        .Board(e) => if d.page == .Board { d.board.handle(e) }
+        .Clock(e) => if d.page == .Clock { d.clock.handle(move e,more_root(),mut cmds) }
+        .Choice(e) => if d.page == .Choice { d.choice.handle(more_root(),mut root,mut cmds,e) }
+        .Find(e) => if d.page == .Find { d.find.handle(mut root,more_root(),mut cmds,move e) }
+        .Dates(e) => if d.page == .Dates { d.dates.handle(more_root(),mut root,mut cmds,move e) }
+        .Charts(e) => if d.page == .Charts { d.charts.handle(e) }
+        .Survey(e) => if d.page == .Survey { d.survey.handle(e,more_root(),mut cmds) }
+        .Prefs(e) => if d.page == .Prefs { d.prefs.handle(more_root().child("settings"),mut cmds,move e) }
+        .Prompt(e) => if d.page == .Prompt { d.prompt.handle(e,more_root(),mut cmds) }
+        .Talk(e) => if d.page == .Talk { d.talk.handle(e,more_root(),mut cmds) }
+        .Bars(e) => if d.page == .Bars { d.bars.handle(mut root,mut cmds,p,e,{ ev => Msg.More(.Bars(ev)) }) }
+    }
+}
+
+// Three entries share a line when they fit, so a wide window does not scroll.
+priv fn more_index(mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
+    let gap = p.metrics().gap
+    let across = 136.0+gap
+    let columns = if width+gap >= across*3.0 { 3u64 } else { 2u64 }
+    let down = p.metrics().control+gap
+    let lines = (MORE_PAGES.len+columns-1)/columns
+    let root = v.open_stack("index",ui.Box { w: .Fixed(across*columns.to_f32()),h: .Fixed(gap+down*lines.to_f32()) })
+    for i in 0..MORE_PAGES.len {
+        let at = ui.Insets { top: gap+down*(i/columns).to_f32(),left: across*(i%columns).to_f32() }
+        let cell = v.open_col(more_key(MORE_PAGES[i]),ui.Box { w: .Fixed(at.left+136.0),pad: at })
+        plasma.button(mut v,"open",more_title(MORE_PAGES[i]),.Normal,p,.More(.Open(MORE_PAGES[i])))
+        v.end(move cell)
+    }
+    v.end(move root)
+}
+
+fn more_example(d: MoreDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
+    if d.page == .Index { more_index(mut v,p,width); return }
+    v.col("demo",ui.Box { w: .Fill }) { mut v =>
+        v.spacer("top",.Fill,.Fixed(p.metrics().gap))
+        match d.page {
+            .Index => ()
+            .Sections => d.sections.render(mut v,p)
+            .Interval => d.interval.view(mut v,p,{ e => Msg.More(.Interval(e)) })
+            .Colors => color_demo_view(d.colors,mut v,p,{ move e => Msg.More(.Colors(move e)) },std.num.min<f32>(352.0,width))
+            .Rating => d.rating.view(mut v,p,{ e => Msg.More(.Rating(e)) })
+            .Pages => d.pages.view(mut v,p,{ e => Msg.More(.Pages(e)) })
+            .Path => d.path.view(mut v,p,{ e => Msg.More(.Path(e)) })
+            .Steps => d.steps.view(mut v,p,{ e => Msg.More(.Steps(e)) },width)
+            .Scroll => d.scroll.view(mut v,p,{ e => Msg.More(.Scroll(e)) })
+            .Status => d.status.view(mut v,p,width,{ e => Msg.More(.Status(e)) })
+            .Tree => d.tree.draw(mut v,p,{ move e => Msg.More(.Tree(move e)) })
+            .List => d.list.render(mut v,p,{ e => Msg.More(.List(e)) })
+            .Workspace => v.col("desk",ui.Box { w: .Fill }) { mut v => d.desk.draw(mut v,width,DESK_HEIGHT,p,desk_send) }
+            .Nav => d.nav.draw(mut v,"nav",nav_layout(width),p,nav_send)
+            .Code => d.code.view(mut v,width,p,{ e => Msg.More(.Code(e)) })
+            .Chat => conversation_draw(d.chat,mut v,p,{ e => Msg.More(.Chat(e)) },width)
+            .Agent => d.agent.draw(mut v,p,agent_send)
+            .Results => d.results.draw(mut v,std.num.min<f32>(480.0,width),p,results_send)
+            .Prompt => d.prompt.draw(mut v,std.num.min<f32>(480.0,width),p,prompt_send)
+            .Slides => d.slides.draw(mut v,std.num.min<f32>(480.0,width),p,slides_send)
+            .Board => d.board.draw(mut v,width,p,board_send)
+            .Clock => d.clock.draw(mut v,std.num.min<f32>(480.0,width),p,clock_send)
+            .Choice => d.choice.draw(mut v,std.num.min<f32>(320.0,width),root,p,choice_send)
+            .Find => d.find.draw(mut v,root,std.num.min<f32>(400.0,width),p,find_send)
+            .Dates => d.dates.draw(mut v,root,std.num.min<f32>(400.0,width),p,dates_send)
+            .Charts => d.charts.draw(mut v,std.num.min<f32>(480.0,width),p,charts_send)
+            .Survey => d.survey.draw(mut v,std.num.min<f32>(480.0,width),p,survey_send)
+            .Prefs => d.prefs.draw(mut v,std.num.min<f32>(480.0,width),false,p,prefs_send)
+            .Talk => d.talk.draw(mut v,std.num.min<f32>(480.0,width),p,{ e => Msg.More(.Talk(e)) })
+            .Bars => {
+                v.col("bars",ui.Box { w: .Fill,gap: p.metrics().gap }) { mut v => d.bars.render(mut v,p,{ e => Msg.More(.Bars(e)) }) }
+            }
+        }
+    }
+}
+
+priv fn agent_send(e: AgentEvent) -> Msg { .More(.Agent(e)) }
+priv fn results_send(e: ResultsEvent) -> Msg { .More(.Results(e)) }
+fn State.shows_slides(s: State) -> bool { s.page == SLIDER && s.more.active && s.more.page == .Slides }
+
+// Hovering does not redraw the page, so look again on every wake.
+fn slides_tick(mut s: State, scene: ui.Scene<Msg>, now: u64) -> bool {
+    if !s.shows_slides() { return false }
+    let changed = s.more.slides.settle(scene,more_root(),now,false)
+    s.more.slides.advance(now) || changed
+}
+
+fn slides_wakeup(s: State) -> ui.Wakeup { if s.shows_slides() { s.more.slides.wakeup() } else { .Idle } }
+
+priv fn slides_send(e: plasma.CarouselEvent) -> Msg { .More(.Slides(e)) }
+priv fn board_send(e: GridLayoutEvent) -> Msg { .More(.Board(e)) }
+priv fn clock_send(move e: TimeDemoEvent) -> Msg { .More(.Clock(move e)) }
+priv fn choice_send(e: SelectMenuDemoEvent) -> Msg { .More(.Choice(e)) }
+priv fn find_send(move e: ComboDemoEvent) -> Msg { .More(.Find(move e)) }
+priv fn dates_send(move e: DateRangeDemoEvent) -> Msg { .More(.Dates(move e)) }
+priv fn charts_send(e: ChartDemoEvent) -> Msg { .More(.Charts(e)) }
+priv fn survey_send(e: SurveyEvent) -> Msg { .More(.Survey(e.clone())) }
+priv fn prefs_send(move e: SettingsDemoEvent) -> Msg { .More(.Prefs(move e)) }
+priv fn prompt_send(e: PromptEvent) -> Msg { .More(.Prompt(e.clone())) }
+
+fn State.shows_prompt(s: State) -> bool { s.page == SLIDER && s.more.active && (s.more.page == .Prompt || s.more.page == .Talk || s.more.page == .Survey) }
+priv fn State.shows_talk(s: State) -> bool { s.more.page == .Talk && s.more.talk.chat.len() > 0 }
+
+/// The draft takes keys before the scene, as Notes does.
+pub fn filter_prompt(mut s: State, mut scene: ui.Scene<Msg>, mut window: ui.Window, ev: ui.engine.HostEvent) -> bool
+    needs { ui.WindowHost } {
+    if !s.shows_prompt() { return false }
+    if s.more.page == .Survey {
+        // Enter ends an input method's composition before it answers.
+        if ev.kind != ui.engine.EV_KEY { return false }
+        let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
+        return s.more.survey.form.composing_enter(scene,more_root().child("survey").child("questionnaire"),input)
+    }
+    let talk = s.shows_talk()
+    if !talk && (s.more.page == .Talk || s.more.prompt.page != 0 || s.more.prompt.draft.len() == 0) { return false }
+    let chat = more_root().child("chat")
+    let field = if talk { plasma.chat_field(chat) } else { plasma.prompt_field(more_root().child("prompt").child("compose")) }
+    if talk && ev.kind == ui.engine.EV_A11Y_ACTION {
+        let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
+        return s.more.talk.chat[0].input(mut scene,chat,input)
+    }
+    if scene.focused() != field || !(ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT ||
+        ev.kind == ui.engine.EV_COMMIT || ev.kind == ui.engine.EV_PREEDIT) { return false }
+    let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
+    if talk {
+        let done = s.more.talk.chat[0].draft.clipboard(mut scene,field,input,
+            { => window.clipboard_read() },{ text => window.clipboard_write(text) })
+        return done is .Some(_) || s.more.talk.chat[0].input(mut scene,chat,input)
+    }
+    let done = s.more.prompt.draft[0].clipboard(mut scene,field,input,
+        { => window.clipboard_read() },{ text => window.clipboard_write(text) })
+    done is .Some(_) || s.more.prompt.input(mut scene,more_root(),input)
+}
+
+/// Lay out the draft with the window's own text measuring.
+fn settle_prompt(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window) -> bool needs { ui.WindowHost } {
+    if !s.shows_prompt() { return false }
+    let p = s.palette()
+    let text = window.host_text()
+    if s.more.page == .Talk {
+        return s.more.talk.settle_draft(mut scene,more_root(),window.ui_scale(),p,{ font,bytes,at,len => text.line(font,bytes,at,len) })
+    }
+    if s.more.page != .Prompt || s.more.prompt.page != 0 { return false }
+    s.more.prompt.settle(mut scene,more_root(),window.ui_scale(),p,{ font,bytes,at,len => text.line(font,bytes,at,len) })
+}
+
+const DESK_HEIGHT: f32 = 300.0
+priv fn more_desk() -> ui.Id { more_root().child("desk") }
+priv fn desk_send(e: WorkspaceEvent) -> Msg { .More(.Workspace(e)) }
+
+fn State.shows_desk(s: State) -> bool { s.page == SLIDER && s.more.active && s.more.page == .Workspace }
+
+/// Name an icon-only sidebar entry beside it.
+fn desk_hint(demo: WorkspaceDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let _ = demo.hint(mut v,root,more_desk(),p)
+}
+
+// Panes keep their proportions when the window changes size.
+priv fn settle_desk(mut s: State, mut scene: ui.Scene<Msg>) {
+    let .Some(r) = scene.rect_of(more_desk()) else { return }
+    if r.w == s.more.desk_width { return }
+    // Names give way to icons before the panes run out of room.
+    let short = s.more.desk.side.overlay(r.w)
+    if short != s.more.desk.side.overlay(s.more.desk_width) { s.more.desk.side.icons = short }
+    s.more.desk_width = r.w
+    s.more.desk.fit(r.w,DESK_HEIGHT,s.palette())
+    scene.invalidate()
+}
+
+priv fn more_code() -> CodeDemo { CodeDemo {} }
+
+/// Write a requested copy, then end its mark after two seconds.
+fn settle_code(mut s: State, now: u64, write: |str| -> bool) -> bool {
+    let copied = s.more.code.clipboard(now,write)
+    s.more.code.block.copy.advance(now) || copied
+}
+
+priv fn nav_send(e: NavigationMsg) -> Msg { .More(.Nav(e)) }
+priv fn nav_layout(width: f32) -> NavigationLayout {
+    NavigationLayout { host: more_root().child("nav"),width,height: DESK_HEIGHT }
+}
+
+fn State.shows_nav(s: State) -> bool { s.page == SLIDER && s.more.active && s.more.page == .Nav }
+
+/// Close the open panel but keep the page history.
+fn MoreDemo.leave_nav(mut d: MoreDemo) { d.nav.menu.close(more_root().child("nav"),mut d.nav.layers) }
+
+fn filter_nav(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    match s.more.nav.host(scene,nav_layout(s.more.nav_width),ev) {
+        .Pass => false
+        .Consume => true
+        .Request(r) => {
+            ui.dispatch_with(mut scene,mut s,.More(.Nav(.Menu(.Dismiss(r)))),draw,on)
+            true
+        }
+    }
+}
+
+priv fn settle_nav(mut s: State, mut scene: ui.Scene<Msg>) {
+    if scene.rect_of(more_root().child("nav")) is .Some(r) && r.w != s.more.nav_width {
+        s.more.nav_width = r.w
+        scene.invalidate()
+    }
+    let p = s.palette()
+    let _ = s.more.nav.settle(mut scene,nav_layout(s.more.nav_width),p)
+}
+
+priv fn more_bars() -> BarsDemo { BarsDemo.new(ui.key("shell"),more_root().child("bars")) }
+
+fn State.shows_bars(s: State) -> bool { s.page == SLIDER && s.more.active && s.more.page == .Bars }
+
+/// Draw an open menu above the page.
+fn bars_layer(bars: BarsDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
+    bars.layer(mut v,root,p,{ e => Msg.More(.Bars(e)) })
+}
+
+fn filter_bars(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    match s.more.bars.filter(s.root,scene,ev) {
+        .Pass => false
+        .Consume => true
+        .Request(r) => {
+            ui.dispatch_with(mut scene,mut s,.More(.Bars(s.more.bars.dismiss(r))),draw,on)
+            true
+        }
+    }
+}
+
+// The toolbar needs the width it was given to choose what overflows.
+priv fn settle_bars(mut s: State, mut scene: ui.Scene<Msg>) {
+    if scene.rect_of(more_root().child("bars")) is .Some(r) && r.w != s.more.bars.extent {
+        s.more.bars.extent = r.w
+        scene.invalidate()
+        return
+    }
+    let p = s.palette()
+    if s.more.bars.settle(s.root,mut scene,p) is .Some(e) { ui.dispatch_with(mut scene,mut s,.More(.Bars(e)),draw,on) }
+}
+
+// A finished search redraws once, and that redraw collects the results.
+fn finds_tick(s: State, now: u64) -> bool { s.shows_picker() && s.more.page == .Find && s.more.find.due != 0 && now >= s.more.find.due }
+fn finds_wakeup(s: State) -> ui.Wakeup {
+    if s.shows_picker() && s.more.page == .Find && s.more.find.due != 0 { .At { deadline_ns: s.more.find.due } } else { .Idle }
+}
+
+/// Pages whose popups need the window's input before the scene.
+fn State.shows_picker(s: State) -> bool {
+    s.page == SLIDER && s.more.active && (s.more.page == .Choice || s.more.page == .Find || s.more.page == .Dates)
+}
+
+/// Draw an open list or calendar above the page. The combobox draws its own.
+fn pickers_layer(d: MoreDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
+    if d.page == .Choice { d.choice.layer(mut v,more_root(),root,p,choice_send) }
+    if d.page == .Dates { d.dates.panels(mut v,more_root(),root,p,dates_send) }
+}
+
+fn filter_pickers(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    let route = match s.more.page {
+        .Choice => s.more.choice.host(more_root(),s.root,scene,ev)
+        .Find => s.more.find.box.host(s.root,combo_id(more_root()),scene,ev)
+        _ => s.more.dates.host(more_root(),s.root,scene,ev)
+    }
+    match route {
+        .Pass => false
+        .Consume => true
+        .Request(r) => {
+            let event: MoreEvent = match s.more.page {
+                .Choice => .Choice(if s.more.choice.native { .Compact(.Dismiss(r)) } else { .Output(.Dismiss(r)) })
+                .Find => .Find(.Box(.Dismiss(r)))
+                _ => .Dates(DateRangeDemo.dismiss(more_root(),r))
+            }
+            ui.dispatch_with(mut scene,mut s,.More(move event),draw,on)
+            true
+        }
+    }
+}
+
+priv fn settle_pickers(mut s: State, mut scene: ui.Scene<Msg>) {
+    let root = more_root()
+    if s.more.page == .Choice {
+        if s.more.choice.settle(root,s.root,mut scene) is .Some(e) { ui.dispatch_with(mut scene,mut s,.More(.Choice(e)),draw,on) }
+    } else if s.more.page == .Find {
+        if s.more.find.arrived(root,s.root,std.perf.now_ns()) is .Some(rev) {
+            ui.dispatch_with(mut scene,mut s,.More(.Find(.Load(rev))),draw,on)
+        }
+        if s.more.find.box.settle(s.root,combo_id(root),mut scene) is .Some(r) {
+            ui.dispatch_with(mut scene,mut s,.More(.Find(.Box(.Dismiss(r)))),draw,on)
+        }
+    } else {
+        if move s.more.dates.settle(root,s.root,mut scene) is .Some(e) { ui.dispatch_with(mut scene,mut s,.More(.Dates(move e)),draw,on) }
+    }
+}
+
+// Blood refuses focus below the fold, so bring the entry into view first.
+priv fn settle_return(mut s: State, mut scene: ui.Scene<Msg>) {
+    let entry = more_entry(s.more.from)
+    if s.more.page != .Index || scene.focused() == entry { s.more.from = .Index; return }
+    if scene.rect_of(entry) is .None || plasma.scroll_view(mut scene,body_id(SLIDER),entry,0.0) { return }
+    ui.dispatch_with(mut scene,mut s,.More(.Land),draw,on)
+}
+
+/// Read the scroll position after layout and input.
+fn settle_more(mut s: State, mut scene: ui.Scene<Msg>) {
+    if s.page == SLIDER && s.more.active && s.more.from != .Index { settle_return(mut s,mut scene) }
+    if s.shows_bars() { settle_bars(mut s,mut scene) }
+    if s.shows_picker() { settle_pickers(mut s,mut scene) }
+    if s.more.active && s.more.page == .Code && scene.rect_of(more_root().child("code")) is .Some(r) {
+        let p = s.palette()
+        let _ = s.more.code.settle(mut scene,more_root(),r.w,p)
+    }
+    if s.more.active && s.more.page == .Chat { let _ = conversation_settle(mut s.more.chat,mut scene,more_root()) }
+    if s.more.active && s.more.page == .Talk { let _ = s.more.talk.settle(mut scene,more_root()) }
+    if s.page != SLIDER || !s.more.active || s.more.page != .Board { s.more.board.edit.cancel() }
+    else { let _ = s.more.board.settle(mut scene,more_root()) }
+    if slides_tick(mut s,scene,std.perf.now_ns()) { scene.invalidate() }
+    if s.shows_nav() { settle_nav(mut s,mut scene) }
+    if s.shows_desk() { settle_desk(mut s,mut scene) }
+    if s.more.active && s.more.page == .Scroll {
+        let _ = s.more.scroll.area.settle(mut scene,more_root().child("patch").child("routes"))
+    }
+}

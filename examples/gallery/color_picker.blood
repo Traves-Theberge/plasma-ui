@@ -1,0 +1,22 @@
+namespace gallery
+
+/// Messages sent by the inline example.
+pub enum ColorDemoEvent { Pick(plasma.ColorEvent) }
+
+/// The host owns the picker, including drafts and remembered hue.
+pub struct ColorDemo {
+    picker: plasma.ColorPicker = plasma.ColorPicker.new(plasma.Rgba.rgb(0x00e5ff,192u8),0x121212,
+        [0x00e5ff,0xa99cf4,0xff93a7,0xebb873,0x91d7ba,0xffffff,0x808080,0x000000])
+}
+
+/// Accept edits from this example.
+priv fn color_demo_handle(mut s: ColorDemo, move event: ColorDemoEvent) {
+    match move event { .Pick(change) => s.picker.handle(move change) }
+}
+
+/// Embed in any message tree. Update picker.against when the host surface changes.
+@inline
+priv fn color_demo_view<Msg>(s: ColorDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |move ColorDemoEvent| -> Msg,
+    width: f32 = 352.0) {
+    s.picker.render(mut v,"picker",p,{ move event => send(.Pick(move event)) },width)
+}

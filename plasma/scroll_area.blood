@@ -1,0 +1,176 @@
+namespace plasma
+
+/// Allowed movement. Horizontal movement uses a declared content width.
+@derive(Copy)
+pub enum ScrollAxes { Vertical, Horizontal, Both }
+
+/// Viewport dimensions exclude the fade gutters and optional bars.
+@derive(Copy)
+pub struct ScrollSpec {
+    width: f32
+    height: f32
+    axes: ScrollAxes = .Vertical
+    content_width: f32 = 0.0
+    disabled: bool = false
+    bars: bool = true
+    fades: bool = true
+}
+
+/// Forward proposals to the owning area. Focus alone does not scroll.
+@derive(Copy)
+pub enum ScrollEvent { Focus, X(ScrollChange), Y(ScrollChange) }
+
+/// Application state for one stable root. Blood owns vertical wheel movement.
+@derive(Copy)
+pub struct ScrollArea {
+    x: ScrollRange = ScrollRange {}
+    y: ScrollRange = ScrollRange {}
+    priv horizontal: Scrollbar = Scrollbar {}
+    priv vertical: Scrollbar = Scrollbar {}
+    // New state wins over an offset the scene kept for the same viewport.
+    priv pending: bool = true
+    priv last: ui.Id = ui.Id.none()
+}
+
+/// Start at the reading origin with no captured thumb.
+pub fn ScrollArea.new() -> ScrollArea { ScrollArea {} }
+
+/// Apply accepted requests before the next input probe.
+pub fn ScrollArea.handle(mut s: ScrollArea, event: ScrollEvent) {
+    match event {
+        .Focus => ()
+        .X(c) => { s.horizontal = c.bar; s.x.offset = c.offset }
+        .Y(c) => { s.vertical = c.bar; s.y.offset = c.offset; s.pending = true }
+    }
+}
+
+/// Tab stop for viewport keys, independent of child focus.
+pub fn scroll_area_id(root: ui.Id) -> ui.Id { root.child("row").child("frame").child("action") }
+
+/// Blood viewport for layout queries and Scene.scroll_of.
+pub fn scroll_viewport(root: ui.Id) -> ui.Id { root.child("row").child("frame").child("inset").child("viewport") }
+
+priv fn ScrollRange.reveal(r: ScrollRange, start: f32, length: f32) -> f32 {
+    let gap = std.num.min<f32>(3.0,0.5*scroll_length(r.viewport-length))
+    if start-gap < r.offset || length >= r.viewport { return r.bound(start-gap) }
+    if start+length+gap > r.offset+r.viewport { return r.bound(start+length+gap-r.viewport) }
+    r.offset
+}
+
+/// Run after each layout/input step. Reveal on focus changes only, so a wheel
+/// gesture may still leave the focused control. Returns whether a redraw is due.
+pub fn ScrollArea.settle<Msg>(mut s: ScrollArea, mut scene: ui.Scene<Msg>, root: ui.Id) -> bool {
+    s.sync_view(mut scene,root,ui.Id.none())
+}
+
+/// Reveal a fully clipped child before requesting focus. Step again if true.
+pub fn ScrollArea.reveal<Msg>(mut s: ScrollArea, mut scene: ui.Scene<Msg>, root: ui.Id, target: ui.Id) -> bool {
+    s.sync_view(mut scene,root,target)
+}
+
+priv fn ScrollArea.sync_view<Msg>(mut s: ScrollArea, mut scene: ui.Scene<Msg>, root: ui.Id, target: ui.Id) -> bool {
+    let viewport = scroll_viewport(root)
+    let .Some(node) = scene.slab.v.decl.find(viewport) else { return false }
+    let i = node.to_u64()
+    let frame = scene.slab.laid.target[i]
+    let native = scene.slab.v.decl.kind[i] is .Scroll
+    let content = viewport.child("align").child("content")
+    let .Some(body) = scene.slab.v.decl.find(content) else { return false }
+    let rect = scene.slab.laid.target[body.to_u64()]
+    let x = ScrollRange { viewport: frame.w,content: rect.w }
+    x.offset = x.bound(s.x.offset)
+    let y = ScrollRange {}
+    let at = scene.eph.scroll_at(viewport,scene.now_ns).x
+    if native {
+        y.viewport = ui.engine.scroll_viewport_h(scene.slab.v.decl,i,frame)
+        y.content = ui.engine.content_h_laid(scene.slab.v.decl,i,scene.slab.laid.target)
+        y.offset = y.bound(if s.pending { s.y.offset } else { at })
+    }
+    let focus = if target.is_none() { scene.focused() } else { target }
+    if (!target.is_none() || focus != s.last) && !focus.is_none() {
+        if scene.slab.v.decl.find(focus) is .Some(index) {
+            if contains_focus(scene,content,[],index) {
+                let child = scene.slab.laid.target[index.to_u64()]
+                let style = scene.slab.v.decl.style[body.to_u64()].to_u64()
+                let rtl = scene.slab.v.decl.styles[style].direction == .RightToLeft
+                x.offset = x.reveal(if rtl { rect.right()-child.right() } else { child.x-rect.x },child.w)
+                y.offset = y.reveal(child.y-frame.y,child.h)
+            }
+        }
+    }
+    s.last = scene.focused()
+    s.pending = false
+    let moved = native && y.offset != at && scene.eph.scroll_by(viewport,y.offset-at,y.limit(),scene.now_ns)
+    if !moved && s.x == x && s.y == y { return false }
+    s.x = x
+    s.y = y
+    scene.invalidate()
+    true
+}
+
+priv fn area_keys<Msg>(move ev: ui.InputEvent, x: ScrollRange, y: ScrollRange, spec: ScrollSpec,
+    rtl: bool, line: f32, send: |ScrollEvent| -> Msg) -> ui.Reply<Msg> {
+    if ev.kind is .Wheel { dx,dy,.. } {
+        let delta = if dx != 0.0 { if rtl { -dx } else { dx } }
+            else if spec.axes is .Horizontal { dy } else { 0.0f32 }
+        let offset = x.bound(x.offset+delta)
+        if std.f32.is_finite(delta) && offset != x.offset { return .Send(send(.X(ScrollChange { offset }))) }
+    }
+    if ev.kind is .Key { key,.. } {
+        let horizontal = spec.axes is .Horizontal || key is .Left | .Right
+        if horizontal && spec.axes is .Vertical { return .Pass }
+        let r = if horizontal { x } else { y }
+        if scroll_key(key,ev.mods,r,if horizontal { .Horizontal } else { .Vertical },rtl,line) is .Some(offset) {
+            let change = ScrollChange { offset }
+            return .Send(send(if horizontal { .X(change) } else { .Y(change) }))
+        }
+    }
+    .Pass
+}
+
+/// Compose a clipped content column, a keyboard target and optional range controls.
+/// Pass the same root (parent scope plus key) to settle after the host step.
+pub fn ScrollArea.render<Msg>(s: ScrollArea, mut v: ui.View<Msg>, key: str, label: str, spec: ScrollSpec,
+    p: Palette, send: |ScrollEvent| -> Msg, body: |mut ui.View<Msg>| -> ()) {
+    if scroll_length(spec.width) == 0.0 || scroll_length(spec.height) == 0.0 { return }
+    let rtl = v.rtl()
+    let dir = reading_direction(v)
+    let native = !spec.disabled && !(spec.axes is .Horizontal)
+    let width = if spec.disabled || spec.axes is .Vertical { spec.width }
+        else { std.num.max<f32>(spec.width,scroll_length(spec.content_width)) }
+    let x = ScrollRange { content: width,viewport: spec.width }
+    x.offset = x.bound(s.x.offset)
+    let y = if native { s.y } else { ScrollRange {} }
+    let shift = if rtl { x.limit()-x.offset } else { x.offset }
+    let d = if spec.fades { p.tokens.space.related } else { 0.0f32 }
+    let w = spec.width+2.0*d
+    let h = spec.height+2.0*d
+    let line = p.metrics().control
+    let action = scroll_action(mut v,p)
+    let clip = direction_style(mut v,.LeftToRight,ui.Style { clip_children: true })
+    let inner = direction_style(mut v,dir)
+    let group = v.open_col(key,ui.Box.hug())
+    let row = v.open_row("row",ui.Box.hug())
+    let frame = v.open_stack("frame",ui.Box.fixed(w,h))
+    if spec.fades { ScrollFade.edges(x,y,rtl).render(mut v,"fade",ui.Size { w,h },p) }
+    v.button_box("action",label,.Fill,.Fill,action,send(.Focus))
+    if spec.disabled { v.describe(ui.DISABLED,"") }
+    else { v.on_input(|move ev| area_keys(move ev,x,y,spec,rtl,line,send)) }
+    let inset = v.open_col("inset",ui.Box { h: .Fill,pad: ui.Insets.all(d) })
+    let box = ui.Box { w: .Fixed(spec.width),h: .Fixed(spec.height),style: clip }
+    let viewport = if native { v.open_scroll("viewport",box) } else { v.open_col("viewport",box) }
+    // End alignment places an oversized child at (available width - child width).
+    // The physical alignment wrapper is LTR. Restore the caller's direction inside.
+    let align = v.open_col("align",ui.Box { w: .Fixed(width-shift),align: .End })
+    let column = v.open_col("content",ui.Box { w: .Fixed(width),style: inner })
+    body(mut v)
+    v.end(move column)
+    v.end(move align)
+    v.end(move viewport)
+    v.end(move inset)
+    v.end(move frame)
+    if spec.bars { s.vertical.render(mut v,"vertical",label,y,.Vertical,h,spec.disabled,p,|c| send(.Y(c))) }
+    v.end(move row)
+    if spec.bars { s.horizontal.render(mut v,"horizontal",label,x,.Horizontal,w,spec.disabled,p,|c| send(.X(c))) }
+    v.end(move group)
+}

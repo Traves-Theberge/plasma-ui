@@ -1,0 +1,221 @@
+namespace gallery.tests
+
+priv struct TalkApp {
+    demo: gallery.ChatDemo = gallery.ChatDemo {}
+    palette: plasma.Palette = plasma.Palette {}
+    rtl: bool = false
+}
+
+priv fn talk_root() -> ui.Id { ui.key("host").child("chat") }
+priv fn talk_actions() -> ui.Id { talk_root().child("compose").child("actions") }
+priv fn talk_retry(key: u64) -> ui.Id { plasma.button_id(plasma.chat_message(talk_root(),key).child("retry")) }
+
+priv fn talk_draw(a: TalkApp, mut v: ui.View<plasma.ChatEvent>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    a.demo.draw(mut v,320.0,a.palette,|e| e)
+    v.end(move host)
+}
+
+priv fn talk_on(mut a: TalkApp, move msg: plasma.ChatEvent, move cmds: ui.Cmds<plasma.ChatEvent>) -> ui.Cmds<plasma.ChatEvent> {
+    a.demo.handle(msg,ui.key("host"),mut cmds)
+    move cmds
+}
+
+priv fn talk_step(mut a: TalkApp, mut w: ui.Scene<plasma.ChatEvent>) {
+    let shell = ui.FakeShell {}
+    // Streamed text arrives outside input, so ask for the redraw.
+    w.invalidate()
+    for _ in 0..4 {
+        let _ = w.step_with(a,mut shell,ui.OutlineText {},talk_draw)
+        let again = a.demo.settle(mut w,ui.key("host"))
+        let _ = a.demo.settle_draft(mut w,ui.key("host"),1.0,a.palette,ime_line)
+        if !again { break }
+    }
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},talk_draw)
+}
+
+priv fn talk_send(mut a: TalkApp, mut w: ui.Scene<plasma.ChatEvent>, event: ui.Input) {
+    talk_step(mut a,mut w)
+    if !a.demo.chat[0].input(mut w,talk_root(),event) { w.input_with(mut a,event,talk_draw,talk_on) }
+    talk_step(mut a,mut w)
+}
+
+priv fn talk_click(mut a: TalkApp, mut w: ui.Scene<plasma.ChatEvent>, id: ui.Id) {
+    let .Some(r) = w.rect_of(id) else { assert false; return }
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    talk_send(mut a,mut w,.Down { x,y })
+    talk_send(mut a,mut w,.Up { x,y })
+}
+
+priv fn talk_type(mut a: TalkApp, mut w: ui.Scene<plasma.ChatEvent>, text: str) {
+    talk_send(mut a,mut w,.Focus(plasma.chat_field(talk_root())))
+    talk_send(mut a,mut w,.Commit { text: text.clone() })
+    talk_send(mut a,mut w,.Key { key: .Enter })
+}
+
+priv fn talk_last(a: TalkApp) -> plasma.ChatMessage {
+    let list = a.demo.chat[0].messages
+    list[list.len()-1].clone()
+}
+
+test "a sent message streams one reply and stop drops late text" {
+    let a = TalkApp {}
+    let w = ui.Scene.new<plasma.ChatEvent>(340.0,500.0)
+    talk_step(mut a,mut w)
+    let before = a.demo.chat[0].messages.len()
+    talk_type(mut a,mut w,"Compare them")
+    assert a.demo.chat[0].messages.len() == before+1 && talk_last(a).message.state is .Sending
+    assert a.demo.chat[0].draft.value() == "" && a.demo.chat[0].busy()
+    assert w.focused() == plasma.chat_field(talk_root())
+    assert a.demo.advance(1) && !a.demo.advance(2)
+    assert a.demo.chat[0].messages[before].message.state is .Sent && talk_last(a).message.state is .Streaming
+    let now = gallery.CHAT_STEP_NS*2
+    assert a.demo.advance(now)
+    assert talk_last(a).message.body == "The"
+    // Enter while a reply streams keeps the draft.
+    talk_type(mut a,mut w,"Next")
+    assert a.demo.chat[0].draft.value() == "Next" && a.demo.chat[0].messages.len() == before+2
+    let key = talk_last(a).key
+    talk_click(mut a,mut w,talk_actions().child("stop"))
+    assert talk_last(a).message.state is .Stopped && !a.demo.chat[0].busy()
+    assert !a.demo.chat[0].append(key," late") && !a.demo.chat[0].finish(key) && !a.demo.chat[0].begin(key+1,"Rio","")
+    assert talk_last(a).message.body == "The" && a.demo.wakeup() is .Idle
+}
+
+test "a finished reply goes idle and stop hands focus to the prompt" {
+    let a = TalkApp {}
+    let w = ui.Scene.new<plasma.ChatEvent>(340.0,500.0)
+    talk_type(mut a,mut w,"Compare them")
+    let stop = talk_actions().child("stop")
+    talk_send(mut a,mut w,.Focus(stop))
+    assert w.focused() == stop
+    let now = 1u64
+    for _ in 0..100 {
+        if a.demo.wakeup() is .Idle { break }
+        let _ = a.demo.advance(now)
+        now += gallery.CHAT_STEP_NS
+    }
+    talk_step(mut a,mut w)
+    assert a.demo.wakeup() is .Idle && !a.demo.advance(now) && !a.demo.chat[0].busy()
+    assert talk_last(a).message.state is .Sent && talk_last(a).message.body.len > 100
+    assert a.demo.notice == "Rio, reply complete"
+    assert w.focused() == plasma.chat_field(talk_root())
+}
+
+test "retry resends a failed message or restarts a failed reply in place" {
+    let a = TalkApp {}
+    let w = ui.Scene.new<plasma.ChatEvent>(340.0,500.0)
+    talk_step(mut a,mut w)
+    assert w.a11y.speak(talk_retry(102)) == "Retry 10:16, button"
+    talk_click(mut a,mut w,talk_retry(102))
+    assert a.demo.chat[0].messages[2].message.state is .Sending && a.demo.chat[0].busy()
+    assert w.focused() == plasma.chat_field(talk_root())
+    assert a.demo.advance(1) && a.demo.advance(gallery.CHAT_STEP_NS*2)
+    let key = talk_last(a).key
+    let count = a.demo.chat[0].messages.len()
+    assert a.demo.chat[0].fail()
+    talk_step(mut a,mut w)
+    talk_click(mut a,mut w,talk_retry(key))
+    assert talk_last(a).message.state is .Streaming && talk_last(a).message.body == ""
+    assert a.demo.advance(gallery.CHAT_STEP_NS*4)
+    assert a.demo.chat[0].messages.len() == count && talk_last(a).message.body == "The"
+}
+
+test "a failed message cannot retry while another reply runs" {
+    let a = TalkApp {}
+    let w = ui.Scene.new<plasma.ChatEvent>(340.0,700.0)
+    talk_type(mut a,mut w,"Compare them")
+    assert w.a11y.node(talk_retry(102)) is .Some(n) && (n.flags & ui.DISABLED) != 0
+    let cmds = ui.Cmds.new<plasma.ChatEvent>()
+    assert a.demo.chat[0].handle(.Retry(102),talk_root(),mut cmds) is .None
+    assert a.demo.chat[0].messages[2].message.state is .Failed
+}
+
+test "attached files travel with the message and lose remove" {
+    let a = TalkApp {}
+    let w = ui.Scene.new<plasma.ChatEvent>(340.0,500.0)
+    talk_step(mut a,mut w)
+    talk_click(mut a,mut w,talk_actions().child("attach"))
+    assert a.demo.files.len() == 1
+    talk_type(mut a,mut w,"This one")
+    let sent = talk_last(a)
+    assert a.demo.files.len() == 0 && sent.files.len() == 1
+    let open = plasma.button_id(plasma.chat_message(talk_root(),sent.key).index(41).child("open"))
+    assert w.a11y.speak(open) == "Open take-2.wav, button"
+    talk_click(mut a,mut w,open)
+    assert a.demo.opened
+}
+
+test "message order rejects reused keys and streaming without a request" {
+    let .Some(chat) = plasma.Chat.new(ui.key("order")) else { assert false; return }
+    let item = plasma.ChatMessage { key: 10,message: plasma.Message { role: .Assistant,sender: "Rio",time: "" } }
+    assert chat.push(item) && !chat.push(item) && !chat.begin(11,"Rio","") && !chat.fail()
+    item.key = 11
+    item.message.state = .Streaming
+    assert !chat.push(item)
+    item.message.state = .Sent
+    item.key = 10
+    assert !chat.earlier([item.clone()],false) && chat.messages.len() == 1
+    let low = item.clone()
+    low.key = 4
+    item.key = 9
+    assert !chat.earlier([item.clone(),low.clone()],false) && chat.earlier([low,item],false)
+    assert chat.messages.len() == 3 && chat.messages[0].key == 4 && chat.messages[2].key == 10
+}
+
+test "long history mounts one page and reveals older messages from the top" {
+    let a = TalkApp {}
+    let w = ui.Scene.new<plasma.ChatEvent>(340.0,500.0)
+    for key in 103u64..403u64 {
+        let _ = a.demo.chat[0].push(plasma.ChatMessage { key,message: plasma.Message { role: .Other,sender: "Rio",time: "",body: "Line" } })
+    }
+    talk_step(mut a,mut w)
+    let root = talk_root()
+    assert w.rect_of(plasma.message_row_id(plasma.chat_feed(root),402)) is .Some(_)
+    assert w.rect_of(plasma.message_row_id(plasma.chat_feed(root),274)) is .None
+    let scroll = plasma.message_scroller_id(plasma.chat_feed(root))
+    talk_send(mut a,mut w,.Focus(scroll))
+    let seen = false
+    for _ in 0..16 {
+        talk_send(mut a,mut w,.Key { key: .Home })
+        if a.demo.chat[0].messages[0].key == 1 { seen = true; break }
+    }
+    assert seen && a.demo.chat[0].messages.len() == 306
+    talk_send(mut a,mut w,.Key { key: .Home })
+    assert w.rect_of(plasma.message_row_id(plasma.chat_feed(root),1)) is .Some(_)
+    talk_send(mut a,mut w,.Key { key: .End })
+    talk_step(mut a,mut w)
+    assert w.rect_of(plasma.message_row_id(plasma.chat_feed(root),1)) is .None
+    assert w.rect_of(plasma.message_row_id(plasma.chat_feed(root),402)) is .Some(_)
+}
+
+test "right to left moves your messages to the left" {
+    let a = TalkApp { rtl: true }
+    let w = ui.Scene.new<plasma.ChatEvent>(340.0,700.0)
+    talk_step(mut a,mut w)
+    let root = talk_root()
+    assert w.rect_of(plasma.chat_message(root,102)) is .Some(mine) && w.rect_of(plasma.chat_message(root,101)) is .Some(other)
+        && mine.x < other.x
+}
+
+test "a reader can focus a retry that is scrolled out of sight" {
+    let a = TalkApp {}
+    let w = ui.Scene.new<plasma.ChatEvent>(340.0,500.0)
+    talk_step(mut a,mut w)
+    for key in 103u64..113u64 { let _ = a.demo.chat[0].push(talk_line(key)) }
+    talk_step(mut a,mut w)
+    let retry = talk_retry(102)
+    assert w.rect_of(retry) is .Some(r) && r.bottom() < 0.0
+    talk_send(mut a,mut w,.Focus(plasma.chat_field(talk_root())))
+    talk_send(mut a,mut w,.Focus(retry))
+    assert w.focused() == retry && !a.demo.chat[0].scroll.following
+    assert w.rect_of(retry) is .Some(r) && r.y >= 0.0 && r.bottom() <= 212.0
+    talk_send(mut a,mut w,.Key { key: .Enter })
+    assert a.demo.chat[0].busy()
+}
+
+priv fn talk_line(key: u64) -> plasma.ChatMessage {
+    plasma.ChatMessage { key,message: plasma.Message { role: .Other,sender: "Rio",time: "",body: "Line" } }
+}

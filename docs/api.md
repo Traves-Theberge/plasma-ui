@@ -4,9 +4,10 @@ This guide targets [Plasma 0.2.0 on Blood 0.0.25](consumer.md#verified-git-depen
 
 | Library area | Source files |
 | --- | --- |
-| Appearance | [aspect ratio](../plasma/aspect_ratio.blood), [button](../plasma/button.blood), [button group](../plasma/button_group.blood), [card](../plasma/card.blood), [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [group box](../plasma/group_box.blood), [icon](../plasma/icon.blood), [layout](../plasma/layout.blood), [separator](../plasma/separator.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood), [typography](../plasma/typography.blood), [visually hidden](../plasma/visually_hidden.blood) |
-| Content and inputs | [activity](../plasma/activity.blood), [avatar](../plasma/avatar.blood), [badge](../plasma/badge.blood), [calendar](../plasma/calendar.blood), [check selection](../plasma/check_selection.blood), [copy button](../plasma/copy_button.blood), [date](../plasma/date.blood), [description list](../plasma/description_list.blood), [drag](../plasma/drag.blood), [editable](../plasma/editable.blood), [empty](../plasma/empty.blood), [field](../plasma/field.blood), [form](../plasma/form.blood), [forms](../plasma/forms.blood), [history](../plasma/history.blood), [image](../plasma/image.blood), [inline alert](../plasma/inline_alert.blood), [input](../plasma/input.blood), [input group](../plasma/input_group.blood), [input OTP](../plasma/input_otp.blood), [item](../plasma/item.blood), [kbd](../plasma/kbd.blood), [keyboard drag](../plasma/keyboard_drag.blood), [label](../plasma/label.blood), [level](../plasma/level.blood), [link](../plasma/link.blood), [loading clock](../plasma/loading_clock.blood), [localization](../plasma/localization.blood), [number input](../plasma/number_input.blood), [password](../plasma/password.blood), [progress](../plasma/progress.blood), [radio](../plasma/radio.blood), [selection](../plasma/selection.blood), [settings row](../plasma/settings_row.blood), [shimmer](../plasma/shimmer.blood), [skeleton](../plasma/skeleton.blood), [slider](../plasma/slider.blood), [spinner](../plasma/spinner.blood), [switch](../plasma/switch.blood), [table](../plasma/table.blood), [tag](../plasma/tag.blood), [text selection](../plasma/text_selection.blood), [textarea](../plasma/textarea.blood), [toggle](../plasma/toggle.blood), [toggle group](../plasma/toggle_group.blood) |
+| Appearance | [aspect ratio](../plasma/aspect_ratio.blood), [button group](../plasma/button_group.blood), [button](../plasma/button.blood), [card](../plasma/card.blood), [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [grid layout](../plasma/grid_layout.blood), [group box](../plasma/group_box.blood), [icon](../plasma/icon.blood), [layout](../plasma/layout.blood), [separator](../plasma/separator.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood), [typography](../plasma/typography.blood), [visually hidden](../plasma/visually_hidden.blood) |
+| Content and inputs | [accordion](../plasma/accordion.blood), [activity](../plasma/activity.blood), [attachment](../plasma/attachment.blood), [avatar](../plasma/avatar.blood), [badge](../plasma/badge.blood), [breadcrumb](../plasma/breadcrumb.blood), [calendar](../plasma/calendar.blood), [carousel](../plasma/carousel.blood), [chart](../plasma/chart.blood), [check selection](../plasma/check_selection.blood), [code block](../plasma/code_block.blood), [collapsible](../plasma/collapsible.blood), [color picker](../plasma/color_picker.blood), [color value](../plasma/color_value.blood), [combobox](../plasma/combobox.blood), [copy button](../plasma/copy_button.blood), [date range](../plasma/date_range.blood), [date](../plasma/date.blood), [description list](../plasma/description_list.blood), [diff](../plasma/diff.blood), [drag](../plasma/drag.blood), [editable](../plasma/editable.blood), [empty](../plasma/empty.blood), [field](../plasma/field.blood), [file tree](../plasma/file_tree.blood), [form](../plasma/form.blood), [forms](../plasma/forms.blood), [history](../plasma/history.blood), [image](../plasma/image.blood), [inline alert](../plasma/inline_alert.blood), [input group](../plasma/input_group.blood), [input OTP](../plasma/input_otp.blood), [input](../plasma/input.blood), [item](../plasma/item.blood), [kbd](../plasma/kbd.blood), [keyboard drag](../plasma/keyboard_drag.blood), [label](../plasma/label.blood), [level](../plasma/level.blood), [link](../plasma/link.blood), [list](../plasma/list.blood), [loading clock](../plasma/loading_clock.blood), [localization](../plasma/localization.blood), [message scroller](../plasma/message_scroller.blood), [message](../plasma/message.blood), [number input](../plasma/number_input.blood), [pagination](../plasma/pagination.blood), [password](../plasma/password.blood), [plot](../plasma/plot.blood), [progress](../plasma/progress.blood), [questionnaire](../plasma/questionnaire.blood), [radio](../plasma/radio.blood), [range slider](../plasma/range_slider.blood), [rating](../plasma/rating.blood), [resizable](../plasma/resizable.blood), [scroll area](../plasma/scroll_area.blood), [scroll fade](../plasma/scroll_fade.blood), [scrollbar](../plasma/scrollbar.blood), [select menu](../plasma/select_menu.blood), [selection](../plasma/selection.blood), [settings row](../plasma/settings_row.blood), [settings](../plasma/settings.blood), [shimmer](../plasma/shimmer.blood), [skeleton](../plasma/skeleton.blood), [slider](../plasma/slider.blood), [spinner](../plasma/spinner.blood), [status bar](../plasma/status_bar.blood), [stepper](../plasma/stepper.blood), [switch](../plasma/switch.blood), [table](../plasma/table.blood), [tag](../plasma/tag.blood), [text selection](../plasma/text_selection.blood), [textarea](../plasma/textarea.blood), [time entry](../plasma/time_entry.blood), [toggle group](../plasma/toggle_group.blood), [toggle](../plasma/toggle.blood), [tree](../plasma/tree.blood), [virtual list](../plasma/virtual_list.blood) |
 | Focus and host | [announcements](../plasma/announcements.blood), [focus](../plasma/focus.blood), [keyboard](../plasma/keyboard.blood), [root](../plasma/root.blood), [schedule](../plasma/schedule.blood), [scopes](../plasma/scopes.blood), [slot](../plasma/slot.blood) |
+| Navigation | [menubar](../plasma/menubar.blood), [nav stack](../plasma/nav_stack.blood), [navigation menu](../plasma/navigation_menu.blood), [sidebar](../plasma/sidebar.blood), [toolbar](../plasma/toolbar.blood) |
 | Layers | [alert](../plasma/alert.blood), [command](../plasma/command.blood), [dialog](../plasma/dialog.blood), [dialog surface](../plasma/dialog_surface.blood), [drawer](../plasma/drawer.blood), [hover card](../plasma/hover_card.blood), [layer](../plasma/layer.blood), [menu](../plasma/menu.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [sheet](../plasma/sheet.blood), [shortcut sheet](../plasma/shortcut_sheet.blood), [stack](../plasma/stack.blood), [toast](../plasma/toast.blood), [toast queue](../plasma/toast_queue.blood), [tooltip](../plasma/tooltip.blood) |
 
 The package has no entry point, declares `caps: []` and exports no native callbacks.
@@ -319,7 +320,7 @@ menu.trigger(mut v,s.menu,root,"edit","Edit",plasma.ButtonSpec {},p,{ ev => .Men
 ```
 
 - Entries are one flat list in reading order. The entries of a submenu follow it with a `depth` one higher. Four levels are drawn. Kinds are `.Action`, `.Check(on)`, `.Radio(on)`, `.Submenu`, `.Heading` and `.Rule`. A `hint` shows a shortcut. It does not bind one. Set `stays` to keep the menu open after a choice.
-- `menu.trigger` declares a button that opens the menu on a press, on Down at the first entry and on Up at the last. `menu.arrow` declares the narrow second half of a split button. Its button is `plasma.menu_arrow_id(id)`, so pass that ID as the trigger. Follow a list row with `menu.context(mut v,root,send)` to open at a right press, or below the row with Shift+F10.
+- `menu.trigger` declares a button that opens the menu on a press, on Down at the first entry and on Up at the last. `menu.split` draws an action and its menu arrow in one outline. Pass `plasma.split_arrow_id(id)` as the trigger. `plasma.split_main_id(id)` is the action. `menu.arrow` draws the arrow alone, with `plasma.menu_arrow_id(id)` as its trigger. Follow a list row with `menu.context(mut v,root,send)` to open at a right press, or below the row with Shift+F10.
 - Handle every event with `menu.handle(mut s.menu,mut root,mut cmds,entries,ev,order,rtl,send)`. It returns the index of a chosen entry. `order` is the focus order that remains when the menu closes, with the trigger first.
 - Render last in the window's root stack with `menu.render(mut v,s.menu,root,entries,p,words,send)`. The panel flips and shrinks to stay inside the window. A long menu scrolls to the focused entry. A right press outside closes it, and on another row with a menu it opens that one.
 - Pass `menu.host(mut s.menu,root,scene,event)` each event before ordinary dispatch and stop on Consume or Request. After input and after each scene step call `menu.settle(mut s.menu,root,mut scene,entries)` and send its result back to `handle`. It places panels beside their opener and moves focus into them.
@@ -966,6 +967,8 @@ Pass the parent’s actual width in logical points. At `row_min` and above the t
 
 Blood 0.0.25 has no labelled-by link between siblings. A screen reader focused on the control will not automatically announce the row's label or detail. Use a self-contained control name and attach the detail with `v.describe` when appropriate. The row leaves existing field values and semantics untouched. It adds no activation, focus stop or disabled state. Give the trailing control its own accessible name and apply its disabled state there. The [tests](../examples/gallery/settings_row_tests.blood) exercise buttons and text input in both directions and densities.
 
+For several settings with sections, search and reset, use [`SettingsPage`](settings-page.md).
+
 ## Controlled Toggle
 
 The [local Toggle trial](slider.md#mute-toggle) shares the Slider gallery page. The application owns a boolean and decides how to update it. Changing the label to describe the opposite action would change the accessible name. Keep it stable, using the optional name to distinguish repeated buttons.
@@ -1006,6 +1009,34 @@ Pass a stable key, accessible name and current `f32` value. Supply the formatted
 - Click or drag anywhere on the track. Pointer capture continues outside, release sets the final position and cancellation keeps the last accepted value. A vertical wheel event moves one step. Horizontal wheel movement follows the horizontal layout direction.
 - Focus `plasma.slider_id(root)` or use Tab. Arrows move one step, Page Up and Page Down move ten, Home and End reach the bounds. Enter and Space propose a single increment. The generic Blood button also accepts press activation. Disabled controls skip Tab and reject input.
 - The control emits `describe_range` and the supplied text. Blood 0.0.25 exposes the button role in the generic desktop tree. The [optional Linux bridge](slider.md#linux-slider-reader) exposes a slider with numeric bounds, current value and formatted text. Assistive clients can request focus and use keyboard input. The slider has no AT-SPI setter or click action.
+
+## Range slider, rating and color
+
+`range_slider` edits two endpoints with a minimum gap and proposes both values together. See the [guide](range-slider.md). `rating` draws a whole-star score that can be cleared or read-only. See the [guide](rating.md). `ColorPicker` keeps its own drafts. Forward events to `handle` and read `value()`. See the [guide](color-picker.md).
+
+## Sections and paths
+
+`Collapsible` draws one section and `accordion` a set of them. See the [guide](accordion.md). `breadcrumb`, `pagination` and `stepper` send the requested index or page and leave the change to the application. See [Breadcrumb](breadcrumb.md), [Pagination](pagination.md) and [Stepper](stepper.md).
+
+## Scrolling
+
+Keep a `ScrollArea` in state, forward its events to `handle` and call `settle` after every scene step. See [Scroll Area](scroll-area.md), [Scrollbar](scrollbar.md) and [Scroll Fade](scroll-fade.md).
+
+## Navigation and workspaces
+
+`Toolbar` and `Menubar` share the `Bar` model. See [Toolbar and Menubar](toolbar.md). `Sidebar`, `NavStack` and `NavigationMenu` report the requested destination and leave page content to the application. See [Sidebar](sidebar.md), [Nav Stack](nav-stack.md) and [Navigation Menu](navigation-menu.md). `resizable` splits a workspace into panes and `status_bar` adds a row of readouts. See [Resizable](resizable.md) and [Status Bar](status-bar.md).
+
+## Trees and long lists
+
+`Tree` keeps expansion and selection by key, and `file_tree` builds its nodes from paths. See [Tree and File Tree](tree.md). `VirtualRows`, `VirtualList` and `List` draw only the rows in view. See [Virtual List and List](virtual-list.md).
+
+## Code and conversations
+
+`CodeBlock` shows read-only source and `Diff` compares two texts. See [Code Block](code-block.md) and [Diff](diff.md). `Message`, `Bubble`, `Marker` and `MessageScroller` build a conversation. See [Messages](messages.md) and [Attachment](attachment.md).
+
+`Task`, `Plan`, `ToolCall`, `Queue` and `Reasoning` show work as it runs. See [Agent steps](agent-steps.md). `StackTrace`, `TestResults`, `Terminal`, `Subagent` and `Trace` show what a run produced. See [Results](results.md). `PromptInput`, `suggestions`, `ContextUsage`, `ModelSelector`, `sources`, `InlineCitation` and `Checkpoint` surround a prompt. See [Prompt](prompt.md). `Chat` joins a transcript and a prompt and streams replies. See [Chat](chat.md).
+
+When several rows repeat a button, use `Button.render_for(v,key,label,item,p,msg)`. It draws `label` and adds `item` to the accessible name, for example “Retry take-2.wav”.
 
 ## Keyboard drag and drop
 
@@ -1371,6 +1402,16 @@ Call `cursor.apply(event, column_count, cell_count, visible_rows)` on each event
 
 `TableSort.choose` toggles the current column or starts another in ascending order. `order` returns a stable lexicographic permutation for small complete datasets. Cache it when the input changes. Use a domain comparator for numeric values and dates. The [Status example](../examples/gallery/table.blood) uses zero-padded counts. For an empty slice, the caller supplies the message.
 
+## Selects and charts
+
+- [`SelectMenu`](components/select.md) opens an anchored list with groups, disabled options and typing.
+- [`Combobox`](components/combobox.md) searches, with several choices, new items and results that arrive later.
+- [`Chart`](components/chart.md) draws lines, areas, bars, pies, donuts and candlesticks. Build others with the [plot helpers](components/plot.md).
+
+### Keep focus in view
+
+Blood 0.0.25 does not scroll to a control that gains focus, and Tab skips a control that is fully out of sight. Call `reveal_focus(scene, viewport)` when `Scene.focused` changes. It scrolls the focused control into view and leaves part of the next one showing. A press with the pointer does not scroll.
+
 ## Calendar
 
 Use `plasma.calendar` with a `Calendar` whose cursor is a valid `CalendarDay` in years 1 through 9999. Pass each `CalendarEvent` to `apply`, then focus `calendar_day_id(owner, cursor, locale)` after rendering. A first pick sets the start. A second completes the inclusive range in either direction. The next pick starts again.
@@ -1379,6 +1420,8 @@ Arrow keys move by day or week. Home and End follow the locale’s week boundari
 
 ## Date Picker
 
+For a calendar that opens beside its button, limits, presets or a start and end date, use [`DateRange`](date-picker.md). The rest of this section covers the simpler inline picker.
+
 Use `date_picker` with `DateFields`. Route `DateEdit` to `edit`. `date()` returns `None` for an incomplete or invalid draft. The disclosure opens a calendar at the last valid date and Escape closes it. Focus `calendar_day_id` on opening and restore the toggle after a pick. The separate `calendar` control supports ranges.
 
 ### Editable
@@ -1386,6 +1429,8 @@ Use `date_picker` with `DateFields`. Route `DateEdit` to `edit`. `date()` return
 `editable` pairs a read button with a single-line field. F2 or activation begins editing. Double-clicking also opens the field. Send `EditRequest` to `Editable.apply` and restore focus to `target(owner)` on a mode change. Enter commits a nonblank draft. Escape discards it. Persist only when `apply` returns true.
 
 ## Time Field
+
+For 12-hour entry, seconds or limits, use [`TimeEntry`](time-field.md). The rest of this section covers the simpler 24-hour field.
 
 `time_field` uses `DateFields` for two editable segments. `minutes()` returns the number of minutes after midnight or `None` during invalid input. Up and Down increment the focused segment and wrap at midnight. The civil date stays unchanged. Segment names follow the locale.
 

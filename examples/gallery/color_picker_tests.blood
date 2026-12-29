@@ -1,0 +1,205 @@
+namespace gallery
+
+priv enum PickerMsg { Demo(ColorDemoEvent) }
+
+priv fn draw_picker(s: ColorDemo, mut v: ui.View<PickerMsg>) {
+    color_demo_view(s,mut v,plasma.Palette {},{ move event => .Demo(move event) })
+}
+
+priv fn accept_picker(mut s: ColorDemo, move msg: PickerMsg, move cmds: ui.Cmds<PickerMsg>) -> ui.Cmds<PickerMsg> {
+    match move msg { .Demo(event) => color_demo_handle(mut s,move event) }
+    move cmds
+}
+
+test "picker parses exact hex formats and round trips sRGB through all hue sectors" {
+    assert plasma.Rgba.parse("#aBc") == .Some(plasma.Rgba.rgb(0xaabbcc))
+    assert plasma.Rgba.parse("#fF0080") == .Some(plasma.Rgba.rgb(0xff0080))
+    assert plasma.Rgba.parse("#fa123400") == .Some(plasma.Rgba.rgb(0xfa1234,0u8))
+    for bad in ["","fff","#12","#1234","#12 456","#ff1122g0","#ffffff00 ","#©a"] {
+        assert plasma.Rgba.parse(bad) is .None
+    }
+    for r in 0..17u64 {
+        for g in 0..17u64 {
+            for b in 0..17u64 {
+                let c = plasma.Rgba { r: (r*15).to_u8(),g: (g*15).to_u8(),b: (b*15).to_u8(),a: 45u8 }
+                assert c.hsv().rgba(c.a) == c
+                assert plasma.Rgba.parse(c.hex()) == .Some(c)
+            }
+        }
+    }
+}
+
+test "picker computes WCAG contrast after compositing alpha" {
+    let black = plasma.Rgba.rgb(0)
+    assert black.contrast(0xffffff) > 20.999 && black.contrast(0xffffff) < 21.001
+    assert plasma.Rgba.rgb(0xffffff,0u8).contrast(0) == 1.0
+    let ratio = plasma.Rgba.rgb(0,128u8).contrast(0xffffff)
+    assert ratio > 4.00 && ratio < 4.01
+}
+
+priv fn replace_channel(mut s: ColorDemo, i: u64, text: str) {
+    color_demo_handle(mut s,.Pick(.Edit(i,ui.FieldChange { operation: .Commit,selection: ui.FieldSelection { caret: 30 },text: text.clone() })))
+}
+
+test "picker preserves neutral hue and keeps invalid text separate from accepted color" {
+    let s = ColorDemo {}
+    color_demo_handle(mut s,.Pick(.Hue(240.0)))
+    color_demo_handle(mut s,.Pick(.Plane { saturation: 0.0,value: 1.0 }))
+    assert s.picker.hsv().h == 240.0
+    color_demo_handle(mut s,.Pick(.Plane { saturation: 1.0,value: 0.0 }))
+    color_demo_handle(mut s,.Pick(.Alpha(128.0)))
+    assert s.picker.hsv().h == 240.0 && s.picker.hsv().s == 1.0
+    color_demo_handle(mut s,.Pick(.Plane { saturation: 1.0,value: 1.0 }))
+    assert s.picker.value().hex() == "#0000FF80"
+    replace_channel(mut s,0,"#0z0")
+    assert s.picker.invalid_draft() && s.picker.value().hex() == "#0000FF80"
+    replace_channel(mut s,0,"#fff")
+    assert !s.picker.invalid_draft() && s.picker.hsv().h == 240.0
+    replace_channel(mut s,1,"256")
+    assert s.picker.invalid_draft() && s.picker.value().hex() == "#FFFFFF"
+    replace_channel(mut s,1,"123")
+    assert s.picker.value().hex() == "#7BFFFF"
+}
+
+test "picker captures beyond the plane and exposes one swatch stop" {
+    let s = ColorDemo {}
+    let w = ui.Scene.new<PickerMsg>(440.0,400.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker)
+    let root = ui.key("picker")
+    let plane = root.child("plane").child("action")
+    let swatches = root.child("swatches").child("action")
+    let r = w.rect_of(plane) ?? ui.Rect.zero()
+    assert r.w == 352.0 && r.h == 112.0
+    w.input_with(mut s,.Down { x: r.x+176.0,y: r.y+56.0 },draw_picker,accept_picker)
+    assert w.is_dragging() && s.picker.hsv().s == 0.5 && s.picker.hsv().v == 0.5
+    w.input_with(mut s,.Move { x: r.right()+40.0,y: r.bottom()+40.0 },draw_picker,accept_picker)
+    assert s.picker.hsv().s == 1.0 && s.picker.hsv().v == 0.0
+    w.input_with(mut s,.Up { x: r.right()+40.0,y: r.bottom()+40.0 },draw_picker,accept_picker)
+    w.input_with(mut s,.Focus(plane),draw_picker,accept_picker)
+    w.input_with(mut s,.Key { key: .Up },draw_picker,accept_picker)
+    assert s.picker.hsv().v == 0.01
+    w.input_with(mut s,.Focus(swatches),draw_picker,accept_picker)
+    w.input_with(mut s,.Key { key: .Home },draw_picker,accept_picker)
+    w.input_with(mut s,.Key { key: .Right },draw_picker,accept_picker)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker)
+    assert s.picker.value().hex() == "#A99CF4C0"
+    assert w.a11y.speak(swatches) == "Color swatches, button, 2 of 8, #A99CF4C0, selected"
+    w.input_with(mut s,.Key { key: .Tab },draw_picker,accept_picker)
+    assert w.focused() == plane
+}
+
+test "disabled picker rejects proposals and omits the optional alpha slider" {
+    let s = ColorDemo {}
+    s.picker.disabled = true
+    s.picker.show_alpha = false
+    let w = ui.Scene.new<PickerMsg>(440.0,400.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker)
+    let root = ui.key("picker")
+    assert w.rect_of(plasma.slider_id(root.child("alpha").child("slider"))) is .None
+    assert w.control(root.child("swatches").child("action")) is .None
+    assert w.control(root.child("plane").child("action")) is .None
+    let before = s.picker.value()
+    color_demo_handle(mut s,.Pick(.Swatch(7)))
+    replace_channel(mut s,1,"77")
+    assert s.picker.value() == before
+}
+
+priv fn draw_picker_rtl(s: ColorDemo, mut v: ui.View<PickerMsg>) {
+    let scope = v.open_col("rtl",ui.Box { style: plasma.direction_style(mut v,.RightToLeft) })
+    let palette = plasma.Palette.contrast()
+    palette.density = .Compact
+    color_demo_view(s,mut v,palette,{ move event => .Demo(move event) })
+    v.end(move scope)
+}
+
+test "compact RTL picker mirrors swatches, the plane and horizontal keys" {
+    let s = ColorDemo {}
+    let w = ui.Scene.new<PickerMsg>(440.0,400.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker_rtl)
+    let root = ui.key("rtl").child("picker")
+    let swatches = root.child("swatches").child("action")
+    let r = w.rect_of(swatches) ?? ui.Rect.zero()
+    assert r.w == 352.0 && r.right() <= 440.0
+    w.input_with(mut s,.Down { x: r.x+15.0,y: r.y+12.0 },draw_picker_rtl,accept_picker)
+    w.input_with(mut s,.Up { x: r.x+15.0,y: r.y+12.0 },draw_picker_rtl,accept_picker)
+    assert s.picker.value().packed() == 0
+    w.input_with(mut s,.Focus(swatches),draw_picker_rtl,accept_picker)
+    w.input_with(mut s,.Key { key: .Right },draw_picker_rtl,accept_picker)
+    assert s.picker.value().packed() == 0x808080
+    let plane = root.child("plane").child("action")
+    let rect = w.rect_of(plane) ?? ui.Rect.zero()
+    w.input_with(mut s,.Down { x: rect.x+8.0,y: rect.y+8.0 },draw_picker_rtl,accept_picker)
+    w.input_with(mut s,.Up { x: rect.x+8.0,y: rect.y+8.0 },draw_picker_rtl,accept_picker)
+    assert s.picker.hsv().s == 1.0 && s.picker.hsv().v == 1.0
+    w.input_with(mut s,.Focus(plane),draw_picker_rtl,accept_picker)
+    w.input_with(mut s,.Key { key: .Right },draw_picker_rtl,accept_picker)
+    assert s.picker.hsv().s == 0.99
+}
+
+test "picker sliders and fields accept keyboard edits and expose values" {
+    let s = ColorDemo {}
+    let w = ui.Scene.new<PickerMsg>(440.0,400.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker)
+    let root = ui.key("picker")
+    let hue = plasma.slider_id(root.child("hue").child("slider"))
+    let alpha = plasma.slider_id(root.child("alpha").child("slider"))
+    w.input_with(mut s,.Focus(hue),draw_picker,accept_picker)
+    w.input_with(mut s,.Key { key: .Home },draw_picker,accept_picker)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker)
+    assert w.a11y.speak(hue) == "Hue, button, 0 degrees"
+    w.input_with(mut s,.Key { key: .Tab },draw_picker,accept_picker)
+    assert w.focused() == alpha
+    w.input_with(mut s,.Key { key: .End },draw_picker,accept_picker)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker)
+    assert w.a11y.speak(alpha) == "Alpha, button, 255 of 255"
+    w.input_with(mut s,.Key { key: .Tab },draw_picker,accept_picker)
+    assert w.focused() == root.child("entries").child("Hex").child("input")
+    w.input_with(mut s,.Key { key: .Char { ch: 'a' },mods: ui.Mods { cmd: true } },draw_picker,accept_picker)
+    w.input_with(mut s,.Commit { text: "#12345678" },draw_picker,accept_picker)
+    assert s.picker.value().hex() == "#12345678"
+}
+
+priv fn draw_light_picker(s: ColorDemo, mut v: ui.View<PickerMsg>) {
+    color_demo_view(s,mut v,plasma.Palette.light(),{ move event => .Demo(move event) })
+}
+
+test "light picker channels fit the pane and follow the application contrast reference" {
+    let s = ColorDemo {}
+    s.picker.set(plasma.Rgba.rgb(0))
+    s.picker.against(0xffffff)
+    let w = ui.Scene.new<PickerMsg>(440.0,400.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_light_picker)
+    let root = ui.key("picker")
+    let right = 0.0f32
+    for channel in ["Hex","Red","Green","Blue","Alpha"] {
+        let id = root.child("entries").child(channel).child("input")
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w >= 48.0 && r.x >= right && r.right() <= 440.0
+        right = r.right()
+    }
+    let readout = root.child("preview").child("contrast")
+    let r = w.rect_of(readout) ?? ui.Rect.zero()
+    assert r.h > 0.0 && r.bottom() <= 400.0
+    assert w.a11y.speak(readout) == "#000000   Contrast 21.00:1, text"
+}
+
+test "steady picker redraws reuse the warmed view and cached labels" {
+    let s = ColorDemo {}
+    let w = ui.Scene.new<PickerMsg>(440.0,400.0)
+    let shell = ui.FakeShell {}
+    for _ in 0..20u64 {
+        w.invalidate()
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker)
+    }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 {
+        w.invalidate()
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_picker)
+    }
+    assert std.perf.heap_allocs()-before == 0
+}

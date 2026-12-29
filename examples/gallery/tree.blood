@@ -1,0 +1,51 @@
+namespace gallery
+
+pub enum TreeDemoMsg { Devices(plasma.TreeEvent), Files(plasma.TreeEvent) }
+
+@derive(Eq)
+pub struct TreeDemo {
+    devices: plasma.Tree = plasma.Tree.new(true)
+    files: plasma.Tree = plasma.Tree.new(false)
+    activated: str = ""
+}
+
+fn TreeDemo.new() -> TreeDemo {
+    let d = TreeDemo {}
+    d.devices.refresh([
+        plasma.TreeNode { key: "studio",label: "Studio",open: true },
+        plasma.TreeNode { key: "mic",parent: "studio",label: "Microphone",icon: .Symbol(.Mic),trailing: "Live" },
+        plasma.TreeNode { key: "cam",parent: "studio",label: "Camera",icon: .Symbol(.Camera),disabled: true },
+        plasma.TreeNode { key: "audio",parent: "studio",label: "Headphones",icon: .Symbol(.Headphones) },
+        plasma.TreeNode { key: "remote",label: "Remote",has_children: true,load: .Failed },
+        plasma.TreeNode { key: "backup",label: "Backup",has_children: true,load: .Loading }
+    ])
+    let files = plasma.file_tree(["src/mix10.blood","src/mix2.blood","src/monitoring-configuration-defaults.blood",
+        "tests/","README.md"],["modified","added"])
+    for i in 0..files.len() { files[i].open = files[i].key == "src" }
+    d.files.refresh(files)
+    move d
+}
+
+fn TreeDemo.update(mut d: TreeDemo, event: TreeDemoMsg) {
+    let result = match event {
+        .Devices(e) => d.devices.handle(e)
+        .Files(e) => d.files.handle(e)
+    }
+    if result is .Activate(key) { d.activated = key.clone() }
+    if result is .Retry(key) {
+        for i in 0..d.devices.nodes.len() {
+            if d.devices.nodes[i].key == key { d.devices.nodes[i].load = .Loading }
+        }
+        d.devices.flatten()
+    }
+}
+
+fn TreeDemo.draw<Msg>(d: TreeDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |move TreeDemoMsg| -> Msg) {
+    let title = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_SEMIBOLD,p.muted)
+    v.text("devices-title","Devices",title)
+    d.devices.render(mut v,"devices",p,|move e| send(.Devices(move e)))
+    v.spacer("tree-gap",.Fill,.Fixed(p.metrics().gap))
+    v.text("files-title","Project files",title)
+    d.files.render(mut v,"files",p,|move e| send(.Files(move e)))
+    if d.activated.len > 0 { v.text_box("opened","Opened ${d.activated}",.Fill,.Hug,title) }
+}

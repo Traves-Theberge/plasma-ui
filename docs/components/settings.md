@@ -52,6 +52,6 @@ pub fn draw(mut v: ui.View<Msg>, p: plasma.Palette) {
 
 The button reports the switch state. Include the reason in the detail when another setting makes this row unavailable.
 
-**Use** a short label and explain dependencies. **Avoid** assuming that the row saves preferences or implements search and reset.
+**Use** a short label and explain dependencies. **Avoid** assuming that the row saves preferences. For search, sections and reset, use a [settings page](../settings-page.md).
 
 [Control helpers](../../plasma/controls.blood)

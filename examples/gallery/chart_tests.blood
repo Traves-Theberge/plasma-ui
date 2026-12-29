@@ -1,0 +1,169 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum ChartMsg { Demo(gallery.ChartDemoEvent) }
+
+struct ChartFixture {
+    demo: gallery.ChartDemo = gallery.ChartDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+    width: f32 = 270.0
+}
+
+priv fn chart_send(e: gallery.ChartDemoEvent) -> ChartMsg { .Demo(e) }
+
+priv fn chart_draw(s: ChartFixture, mut v: ui.View<ChartMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    s.demo.draw(mut v,s.width,s.theme.palette(),chart_send)
+    v.end(move host)
+}
+
+priv fn chart_on(mut s: ChartFixture, move msg: ChartMsg, move cmds: ui.Cmds<ChartMsg>) -> ui.Cmds<ChartMsg> {
+    match move msg { .Demo(e) => s.demo.handle(e) }
+    move cmds
+}
+
+priv fn chart_step(mut w: ui.Scene<ChartMsg>, s: ChartFixture) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},chart_draw)
+}
+
+priv fn chart_input(mut w: ui.Scene<ChartMsg>, mut s: ChartFixture, ev: ui.Input) {
+    w.input_with(mut s,ev,chart_draw,chart_on)
+    chart_step(mut w,s)
+}
+
+priv fn chart_root() -> ui.Id { ui.key("host").child("charts") }
+priv fn chart_plot() -> ui.Id { chart_root().child("weekly").child("frame").child("area").child("plot") }
+
+test "charts expose the active sample and summary on one stop and mirror keys and hits" {
+    for rtl in [false,true] {
+        let s = ChartFixture { rtl }
+        let w = ui.Scene.new<ChartMsg>(270.0,400.0)
+        chart_step(mut w,s)
+        let id = chart_plot()
+        let next = chart_root().child("header").child("next")
+        assert w.a11y.node(next) is .Some(b) && b.role is .Button
+        assert std.text.contains(w.a11y.speak(next),"Next chart")
+        assert std.text.contains(w.a11y.speak(id),"Tue, Input 42 dB, Output 24 dB, 2 of 7")
+        assert std.text.contains(w.a11y.speak(id),"Mon to Sun, lowest 18 dB, highest 62 dB, latest Sun")
+        for page in 0..6u64 {
+            assert s.demo.page == page
+            assert w.a11y.node(id) is .Some(n) && n.role is .Image && (n.flags & ui.SELECTED) != 0
+            assert std.text.contains(w.a11y.speak(id),s.demo.views[page].name)
+            chart_input(mut w,mut s,.Focus(next))
+            chart_input(mut w,mut s,.Key { key: .Tab })
+            assert w.focused() == id
+            chart_input(mut w,mut s,.Key { key: .Home })
+            assert s.demo.active == 0
+            chart_input(mut w,mut s,.Key { key: if rtl { .Left } else { .Right } })
+            assert s.demo.active == 1
+            chart_input(mut w,mut s,.Key { key: if rtl { .Right } else { .Left } })
+            assert s.demo.active == 0
+            chart_input(mut w,mut s,.Key { key: .End })
+            assert s.demo.active == 6 && std.text.contains(w.a11y.speak(id),"7 of 7")
+            let r = w.rect_of(id) ?? ui.Rect.zero()
+            let radial = page == 3 || page == 4
+            let x = r.x+if radial { r.w*0.5+6.0 } else if rtl { r.w-10.0 } else { 10.0 }
+            let y = r.y+20.0
+            chart_input(mut w,mut s,.Move { x,y })
+            assert s.demo.active == 0
+            chart_input(mut w,mut s,.Key { key: .Tab,mods: ui.Mods { shift: true } })
+            assert w.focused() == next
+            chart_input(mut w,mut s,.Down { x,y })
+            chart_input(mut w,mut s,.Up { x,y })
+            assert w.focused() == id
+            chart_input(mut w,mut s,.Key { key: .Tab,mods: ui.Mods { shift: true } })
+            if rtl { chart_input(mut w,mut s,.Key { key: .Enter }) }
+            else {
+                let button = w.rect_of(next) ?? ui.Rect.zero()
+                chart_input(mut w,mut s,.Move { x: button.x+5.0,y: button.y+5.0 })
+                chart_input(mut w,mut s,.Down { x: button.x+5.0,y: button.y+5.0 })
+                chart_input(mut w,mut s,.Up { x: button.x+5.0,y: button.y+5.0 })
+            }
+        }
+        assert s.demo.page == 0
+        s.demo.disabled = true
+        w.invalidate()
+        chart_step(mut w,s)
+        for target in [id,next] {
+            assert w.a11y.node(target) is .Some(n) && (n.flags & ui.DISABLED) != 0
+            let r = w.rect_of(target) ?? ui.Rect.zero()
+            chart_input(mut w,mut s,.Move { x: r.x+r.w*0.5,y: r.y+8.0 })
+            chart_input(mut w,mut s,.Down { x: r.x+r.w*0.5,y: r.y+8.0 })
+            chart_input(mut w,mut s,.Up { x: r.x+r.w*0.5,y: r.y+8.0 })
+            chart_input(mut w,mut s,.Focus(target))
+            chart_input(mut w,mut s,.Key { key: .End })
+            chart_input(mut w,mut s,.Key { key: .Enter })
+        }
+        assert s.demo.active == 0 && s.demo.page == 0
+    }
+}
+
+test "charts fit both widths and directions in each palette and density" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                for width in [270.0f32,620.0f32] {
+                    let s = ChartFixture { width,rtl,theme: plasma.Theme { mode,density } }
+                    let w = ui.Scene.new<ChartMsg>(width,400.0)
+                    for page in 0..6u64 {
+                        s.demo.page = page
+                        w.invalidate()
+                        chart_step(mut w,s)
+                        for i in 0..w.slab.v.decl.len() {
+                            let r = w.rect_of(w.slab.v.decl.id[i]) ?? ui.Rect { x: -1.0,y: -1.0,w: 0.0,h: 0.0 }
+                            assert r.x >= 0.0 && r.right() <= width && r.y >= 0.0 && r.bottom() <= 400.0
+                        }
+                        for rec in w.slab.v.decl.canvases { assert rec.pure && rec.dropped == 0 && rec.to > rec.from }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "prepared charts allocate nothing over 100 warm redraws per kind" {
+    let s = ChartFixture {}
+    let w = ui.Scene.new<ChartMsg>(270.0,400.0)
+    for page in 0..6u64 {
+        s.demo.page = page
+        for _ in 0..10u64 { w.invalidate(); chart_step(mut w,s) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { w.invalidate(); chart_step(mut w,s) }
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "invalid or absent samples are gaps, and empty data has no picks" {
+    let bad = plasma.ChartSample { label: "A",values: [.Some(plasma.ChartValue { close: std.f32.NAN }),.None,.None] }
+    let good = plasma.ChartSample { label: "B",values: [.Some(plasma.ChartValue { close: 42.0 }),.None,.None] }
+    let m = plasma.Chart.prepare("Level",.Line,"dB",["Input"],[bad.clone(),good.clone()])
+    assert m.readout(0) == "A, Input missing" && m.readout(1) == "B, Input 42 dB"
+    assert std.text.contains(m.summary,"lowest 42 dB")
+    let empty = plasma.Chart.prepare("Bad",.Candle,"",["X"],[move bad,move good])
+    assert empty.count() == 0 && empty.pick(.Pick(0)) is .None
+    let d = gallery.ChartDemo {}
+    assert d.views[3].pick(.Sector { ring: 0,turn: std.f32.NAN }) is .None
+    assert d.views[4].pick(.Sector { ring: 1,turn: 0.99 }) == .Some(6)
+}
+
+test "full chart windows stay within the Blood canvas budget" {
+    let s = ChartFixture { width: 620.0 }
+    let w = ui.Scene.new<ChartMsg>(620.0,400.0)
+    let data: Vec<plasma.ChartSample> = []
+    let value = plasma.ChartValue { close: 2.0,open: 3.0,low: 1.0,high: 4.0 }
+    for i in 0..20u64 {
+        data.push(plasma.ChartSample { label: "${i}",values: [.Some(value),.Some(value),.Some(value)] })
+    }
+    for kind in [plasma.ChartKind.Line,.Area,.Bar,.Pie,.Donut,.Candle] {
+        s.demo.views[0] = plasma.Chart.prepare("Full",kind,"",["A","B","C"],data)
+        assert s.demo.views[0].count() == 20
+        w.invalidate()
+        chart_step(mut w,s)
+        for rec in w.slab.v.decl.canvases { assert rec.dropped == 0 }
+    }
+    data.push(plasma.ChartSample { label: "Extra" })
+    assert plasma.Chart.prepare("Large",.Line,"",["A"],data).count() == 0
+}

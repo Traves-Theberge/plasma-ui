@@ -1,0 +1,89 @@
+namespace plasma
+
+/// Zero-based ancestor index or a request to show the hidden ancestors.
+@derive(Copy)
+pub enum BreadcrumbEvent { Visit(u64), Overflow }
+
+/// The middle of paths longer than three items becomes one named button.
+pub struct BreadcrumbSpec {
+    disabled: bool = false
+    overflow: str = "Show ancestors"
+    current: str = "Current location"
+    /// Longest visible name before it is shortened.
+    width: f32 = 112.0
+}
+
+// Keep the full name on the accessible target. Only shorten its decorative face.
+priv fn crumb_text<Msg>(mut v: ui.View<Msg>, label: str, width: f32, color: u32, p: Palette) {
+    let style = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,color)
+    let font = ui.Font.sized(p.tokens.type_scale.body,ui.FACE_MEDIUM)
+    let bytes: [u8] = label
+    let end = label.len
+    if v.measure_text(label,font) > width {
+        let room = width-v.measure_text("…",font)
+        end = 0
+        while end < label.len {
+            let next = label.next_grapheme(end)
+            if v.measure_bytes(bytes[0..next],font) > room { break }
+            end = next
+        }
+    }
+    v.text("label","",style)
+    v.decl.bytes.push_bytes(bytes[0..end])
+    if end < label.len { std.buf.push_str(mut v.decl.bytes.items,"…") }
+    let i = v.decl.len()-1
+    v.decl.text_len[i] = v.decl.bytes.len().to_u32()-v.decl.text_at[i]
+}
+
+/// Draw a root-first path. The last name is always static and selected.
+pub fn breadcrumb<Msg>(mut v: ui.View<Msg>, key: str, path: [str], spec: BreadcrumbSpec,
+    p: Palette, send: |BreadcrumbEvent| -> Msg) {
+    if path.len == 0 || key.len == 0 { return }
+    let width = std.num.max<f32>(MIN_TARGET,spec.width)
+    let pad = p.tokens.space.tight
+    let h = p.metrics().control
+    let rtl = v.rtl()
+    let hit = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()),hover_bg: .Some(if spec.disabled { ui.Color.clear() } else { ink(p.hover) }),
+        font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),pad: ui.Insets.zero(),
+        radius: p.tokens.corners.control,border_w: p.tokens.interaction.stroke,
+        border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus))
+    })
+    let row = v.open_row(key,ui.Box { w: .Hug,align: .Center,gap: pad })
+    defer v.end(move row)
+    for slot in 0..std.num.min<u64>(path.len,3) {
+        let i = if slot == 2 { path.len-1 } else { slot }
+        let section = v.open_row_ix(i,ui.Box { w: .Hug,align: .Center,gap: pad })
+        if i > 0 { Icon { glyph: .Arrow,size: 12.0,rtl,color: .Some(p.muted) }.decorative(mut v,"separator",p) }
+        if path.len > 3 && slot == 1 {
+            Button { kind: .Quiet,disabled: spec.disabled }.icon(mut v,"more",spec.overflow,"…",p,send(.Overflow))
+        } else {
+            let last = i == path.len-1
+            let color = if spec.disabled { p.disabled_ink() } else if last { p.text } else { p.accent }
+            let font = ui.Font.sized(p.tokens.type_scale.body,ui.FACE_MEDIUM)
+            let needed = std.f32.ceil(v.measure_text(path[i],font))+2.0*pad
+            let fit = std.num.max<f32>(MIN_TARGET,std.num.min<f32>(width,needed))
+            let item = v.open_stack("item",ui.Box { w: .Fixed(fit),h: .Fixed(h) })
+            if last {
+                v.text_box("current",path[i],.Fill,.Fill,hit)
+                v.describe(ui.SELECTED,spec.current)
+            } else {
+                v.button_box("control",path[i],.Fill,.Fill,hit,send(.Visit(i)))
+                v.describe(if spec.disabled { ui.DISABLED } else { 0u8 },"")
+            }
+            // The bridge uses this sibling to identify link targets.
+            v.col(if last { "face" } else { "plasma-link-face" },ui.Box {
+                h: .Fill,justify: .Center,pad: ui.Insets.xy(pad,0.0)
+            }) { mut v =>
+                v.decorative()
+                crumb_text(mut v,path[i],fit-2.0*pad,color,p)
+                if !last {
+                    let line = v.style(ui.Style { bg: .Some(ink(color)) })
+                    v.rect("underline",ui.Box { h: .Fixed(1.0),style: line })
+                }
+            }
+            v.end(move item)
+        }
+        v.end(move section)
+    }
+}

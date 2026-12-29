@@ -1,0 +1,96 @@
+namespace gallery
+
+@derive(Copy)
+pub enum ResultsEvent {
+    Previous, Next, Stack(plasma.StackTraceEvent), Tests(plasma.TestResultsEvent),
+    Output(plasma.TerminalEvent), Agent(plasma.SubagentEvent), Timing(plasma.ResultMove)
+}
+
+priv fn sample_stack() -> plasma.StackTrace {
+    plasma.StackTrace.new("Range error","Gain exceeds 100",[
+        plasma.StackFrame { key: 11,function: "set_gain",path: "mix.blood",line: 14,column: 8 },
+        plasma.StackFrame { key: 12,function: "apply",path: "main.blood",line: 22,column: 3 },
+        plasma.StackFrame { key: 13,function: "dispatch",path: "ui.blood",line: 60,column: 9,library: true }])
+}
+
+priv fn sample_results() -> plasma.TestResults {
+    plasma.TestResults.new([
+        plasma.TestCase { key: 1,suite: "Mixer",name: "Gain",status: .Failed,duration: "9 ms",failure: "Expected 100, got 102" },
+        plasma.TestCase { key: 2,suite: "Mixer",name: "Mute",status: .Passed,duration: "3 ms" },
+        plasma.TestCase { key: 3,suite: "Audio",name: "Loop",status: .Skipped,duration: "0 ms" },
+        plasma.TestCase { key: 4,suite: "Audio",name: "Peak",status: .Running,duration: "5 ms" }])
+}
+
+priv fn sample_output() -> plasma.Terminal {
+    let t = plasma.Terminal.new(40)
+    t.append("Build mixer\nLoad tracks\nCheck inputs\nCheck gain\nGain too high\n1 test failed\n")
+    t.finish(1)
+    move t
+}
+
+priv fn sample_trace() -> plasma.Trace {
+    plasma.Trace.new([
+        plasma.TraceSpan { key: 1,name: "Mix",start: 0,duration: 34,status: .Failed,detail: "Gain check failed" },
+        plasma.TraceSpan { key: 2,parent: .Some(1),name: "Load",start: 1,duration: 20,status: .Done,detail: "Read two tracks" },
+        plasma.TraceSpan { key: 3,parent: .Some(1),name: "Gain",start: 25,duration: 9,status: .Failed,detail: "Gain exceeds 100" }])
+}
+
+pub struct ResultsDemo {
+    page: u64 = 0
+    stack: plasma.StackTrace = sample_stack()
+    tests: plasma.TestResults = sample_results()
+    output: plasma.Terminal = sample_output()
+    agent: plasma.Subagent = plasma.Subagent { name: "Audio review",task: "Check the mixer",status: .Running,
+        progress: .Some(0.5),progress_label: "50%",result: "One gain error so far" }
+    timing: plasma.Trace = sample_trace()
+    feedback: str = ""
+}
+
+pub fn ResultsDemo.handle(mut s: ResultsDemo, e: ResultsEvent) {
+    s.feedback = ""
+    match e {
+        .Previous => s.page = (s.page+4)%5
+        .Next => s.page = (s.page+1)%5
+        .Stack(m) => {
+            if m is .Open(id) { s.feedback = "Open frame ${id} requested" }
+            if m is .Copy { s.feedback = "Stack copy requested" }
+            s.stack.handle(m)
+        }
+        .Tests(m) => {
+            if m is .Rerun { s.feedback = "Rerun requested" }
+            s.tests.handle(m)
+        }
+        .Output(m) => {
+            if m is .Copy { s.feedback = "Copy: ${s.output.line(s.output.selected)}" }
+            s.output.handle(m)
+        }
+        .Agent(m) => {
+            if m is .Open { s.feedback = "Open review requested" }
+            if m is .Stop && s.agent.status is .Running { s.agent.status = .Stopped }
+            s.agent.handle(m)
+        }
+        .Timing(m) => s.timing.handle(m)
+    }
+}
+
+pub fn ResultsDemo.draw<Msg>(s: ResultsDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(ResultsEvent) -> Msg) {
+    let root = v.open_col("results",ui.Box { w: .Fixed(width),gap: 8.0,pad: ui.Insets.all(5.0) })
+    let nav = v.open_row("nav",ui.Box { w: .Fill,gap: 8.0,align: .Center })
+    let b = plasma.Button { size: .Small }
+    b.icon(mut v,"previous","Previous result section","‹",p,send(.Previous))
+    let style = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.text)
+    let title = match s.page { 0 => "Stack trace", 1 => "Test results", 2 => "Terminal", 3 => "Subagent", _ => "Trace" }
+    v.text_box("title",title,.Fill,.Hug,style)
+    b.icon(mut v,"next","Next result section","›",p,send(.Next))
+    v.end(move nav)
+    match s.page {
+        0 => s.stack.render(mut v,"stack",p,|m| send(.Stack(m)))
+        1 => s.tests.render(mut v,"tests",p,|m| send(.Tests(m)))
+        2 => s.output.render(mut v,"output",p,|m| send(.Output(m)))
+        3 => s.agent.render(mut v,"agent",p,|m| send(.Agent(m)))
+        _ => s.timing.render(mut v,"timing",p,|m| send(.Timing(m)))
+    }
+    if s.feedback.len > 0 { v.text_box("feedback",s.feedback,.Fill,.Hug,style) }
+    v.end(move root)
+}

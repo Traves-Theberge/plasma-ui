@@ -1,0 +1,29 @@
+namespace gallery
+
+// Redraw each example behind More offscreen. This excludes the window system,
+// readers and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for page in MORE_PAGES {
+            let s = State { page: 14, more: MoreDemo { active: true, page } }
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let count = 1200u64
+            let blocks = 0u64
+            let start = 0u64
+            for i in 0..(60+count) {
+                if i == 60 {
+                    blocks = std.perf.heap_allocs()
+                    start = std.perf.now_ns()
+                }
+                w.invalidate()
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+                if i < 60 { settle_more(mut s,mut w) }
+            }
+            let ns = std.perf.now_ns()-start
+            let calls = std.perf.heap_allocs()-blocks
+            std.sys.Stdio.eprintln("${more_title(page)} updates=${count} allocs=${calls} ns=${ns/count}")
+        }
+    }
+    0
+}

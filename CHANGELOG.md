@@ -17,13 +17,36 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Input methods](docs/ime.md) such as Japanese and Korean in text fields, including multi-line notes. On Linux this needs Wayland and the bindings described in the guide.
 - [Copy, cut and paste](docs/clipboard.md) in multi-line notes, and a result for every field when the clipboard refuses or has no text.
 - [Copy button](docs/copy-button.md) that shows whether the copy worked, and vector icons in `Button`.
+- [Accordion and Collapsible](docs/accordion.md), [Breadcrumb](docs/breadcrumb.md), [Pagination](docs/pagination.md) and [Stepper](docs/stepper.md).
+- [Range Slider](docs/range-slider.md), [Rating](docs/rating.md) and an inline [Color Picker](docs/color-picker.md) with alpha and contrast.
+- [Scroll Area](docs/scroll-area.md) on either or both axes, with [scrollbars](docs/scrollbar.md) and [edge fades](docs/scroll-fade.md).
+- [Toolbar and Menubar](docs/toolbar.md), [Navigation Menu](docs/navigation-menu.md), [Nav Stack](docs/nav-stack.md) and [Sidebar](docs/sidebar.md).
+- [Resizable](docs/resizable.md) split panes and a [Status Bar](docs/status-bar.md).
+- [Tree and File Tree](docs/tree.md), and a [Virtual List and List](docs/virtual-list.md) that draw only the rows in view.
+- [Code Block](docs/code-block.md) and [Diff](docs/diff.md) with copy, change navigation and split view.
+- [Messages](docs/messages.md) that follow the latest reply and keep your place while history loads, with [attachments](docs/attachment.md).
 - [History](docs/history.md) for undo and redo of application changes, with grouping, a size limit, shortcuts and buttons.
+- [Settings page](docs/settings-page.md) with sections, search, dependent settings, reset and undo.
+- [Questionnaire](docs/questionnaire.md) that checks each answer and ends with a review.
+- [Carousel](docs/carousel.md) with optional playback that waits while you point at it or focus it.
+- [Grid Layout](docs/grid-layout.md) for dashboard widgets that move and resize by pointer or keyboard.
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.
 - [Component guides](docs/components/) with examples that are compiled by `./scripts/check-guides`.
 - [Alert Dialog](docs/alert-dialog.md) supports an explicit decision, cancellation during work, failure and retry. Focus enters on Cancel. Empty or whitespace-only labels are rejected.
 - [Horizontal page tabs](docs/api.md) let a host select a page by index. Applications still draw the page content.
 - The [MIT License](LICENSE) now covers Plasma UI. Dependencies keep their own licenses.
 - The [Windows starter guide](docs/getting-started.md#prepare-windows) covers prerequisites and the first window, with measured results and limits.
+- [Agent steps](docs/agent-steps.md): Task, Plan, Tool with approval, Queue, Reasoning and Chain of Thought.
+- [Results](docs/results.md): Stack Trace, Test Results, Terminal output, Subagent and Trace.
+- [Prompt](docs/prompt.md): Prompt Input, Suggestions, Context, Model Selector, Sources, Inline Citation and Checkpoint.
+- [Chat](docs/chat.md): a transcript and prompt with streamed replies, stop, retry and long history. Messages gain a Stopped state.
+- [Split button](docs/api.md#menu) that joins an action and its menu in one outline.
+- [Select](docs/components/select.md) with an anchored list, groups, disabled options and typing, plus a compact version.
+- [Combobox](docs/components/combobox.md) with several choices, new items and results that arrive later.
+- [Date Picker](docs/date-picker.md) for one date or a start and end, with limits, blocked weekdays and presets.
+- [Time Field](docs/time-field.md) with 12-hour entry, seconds and limits that can cross midnight.
+- [Chart](docs/components/chart.md) for lines, areas, bars, pies, donuts and candlesticks, and [plot helpers](docs/components/plot.md) for others.
+- [`reveal_focus`](docs/api.md#keep-focus-in-view) scrolls to a control that gains focus from the keyboard or a screen reader.
 
 ### Fixed
 
