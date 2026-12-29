@@ -40,6 +40,12 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | [Paths](breadcrumb.md), [pages](pagination.md) and [steps](stepper.md) (working tree) | `breadcrumb`, `pagination`, `stepper` | HAVE |
 | [Scores](rating.md) and [colors](color-picker.md) (working tree) | `rating`, `ColorPicker` | HAVE |
 | [Scrolling](scroll-area.md) (working tree) | `ScrollArea`, `Scrollbar`, `ScrollFade` | HAVE |
+| [Toolbars and menu bars](toolbar.md) (working tree) | `toolbar`, `menubar`, `Bar` | HAVE |
+| [Navigation](navigation-menu.md), [page stacks](nav-stack.md) and [sidebars](sidebar.md) (working tree) | `NavigationMenu`, `NavStack`, `Sidebar` | HAVE |
+| [Split panes](resizable.md) and [status bars](status-bar.md) (working tree) | `resizable`, `status_bar` | HAVE |
+| [Trees](tree.md) and [long lists](virtual-list.md) (working tree) | `Tree`, `file_tree`, `VirtualList`, `List` | HAVE |
+| [Code](code-block.md) and [changes](diff.md) (working tree) | `CodeBlock`, `Diff` | HAVE |
+| [Conversations](messages.md) and [files](attachment.md) (working tree) | `Message`, `Bubble`, `Marker`, `MessageScroller`, `Attachment` | HAVE |
 | [Intervals](range-slider.md) (working tree) | `range_slider` | PARTIAL |
 | Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |
 | [Notifications](api.md#notifications) (working tree) | `ToastQueue`, `Toast` | HAVE |
@@ -69,11 +75,11 @@ This sorts the MISSING rows by whether Blood 0.0.24 or 0.0.25 offers a counterpa
 
 **Compose or build yourself:**
 
-- **Both revisions, desktop apps:** table, data table, tree, resizable panes, dock, sidebar, toolbar, menubar, context menu, command palette, status bar and title bar.
+- **Both revisions, desktop apps:** table, data table, dock, context menu, command palette and title bar.
 - **Both revisions, input:** one-time code, password reveal, date picker, calendar and time field.
-- **Both revisions, content:** code block, diff and text view.
-- **Both revisions, chat and AI:** messages, prompt input, reasoning, tool calls, sources, tasks and the rest of roadmap phase 8 except confirmation.
-- **Earlier revision only:** breadcrumb, pagination, stepper, collapsible, color picker, rating, scroll area, number input, input group, shimmer, aspect ratio, group box, description list, item, link, tag, accessible icon, visually hidden, button group, hover card, sheet, toggle, popup, placement, portal, root view, slot, direction, localization and drag and drop.
+- **Both revisions, content:** text view.
+- **Both revisions, chat and AI:** prompt input, reasoning, tool calls, sources, tasks and the rest of roadmap phase 8 except confirmation.
+- **Earlier revision only:** tree, resizable panes, sidebar, toolbar, menubar, status bar, code block, diff, messages, breadcrumb, pagination, stepper, collapsible, color picker, rating, scroll area, number input, input group, shimmer, aspect ratio, group box, description list, item, link, tag, accessible icon, visually hidden, button group, hover card, sheet, toggle, popup, placement, portal, root view, slot, direction, localization and drag and drop.
 
 Some of these are short compositions. A context menu can start from `ui.kit.menu_with`, and a collapsible from one accordion section.
 

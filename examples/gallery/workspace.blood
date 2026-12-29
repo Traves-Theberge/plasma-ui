@@ -1,0 +1,128 @@
+namespace gallery
+
+@derive(Copy)
+pub enum WorkspaceEvent {
+    Split(u64,plasma.ResizeEvent), Nested(u64,plasma.ResizeEvent),
+    Nav(plasma.SidebarEvent), Toggle, Side
+}
+
+pub struct WorkspaceDemo {
+    side: plasma.Sidebar = plasma.Sidebar { width: 148.0,breakpoint: 400.0 }
+    nav: plasma.SidebarFocus = plasma.SidebarFocus.new()
+    open: bool = true
+    current: u64 = 1
+    panes: [plasma.Pane;3] = [
+        plasma.Pane { size: 76.0,reset: 76.0,min: 52.0,max: 164.0,threshold: 28.0 },
+        plasma.Pane { size: 96.0,reset: 96.0,min: 64.0 },
+        plasma.Pane { size: 72.0,reset: 72.0,min: 48.0,max: 200.0,threshold: 24.0 }]
+    rows: [plasma.Pane;2] = [
+        plasma.Pane { size: 120.0,reset: 120.0,min: 48.0,threshold: 24.0 },
+        plasma.Pane { size: 136.0,reset: 136.0,min: 48.0 }]
+    drag: plasma.ResizeDrag = plasma.ResizeDrag.new()
+    inner: plasma.ResizeDrag = plasma.ResizeDrag.new()
+}
+
+pub fn WorkspaceDemo.items(d: WorkspaceDemo) -> [plasma.SidebarItem;6] {
+    [plasma.SidebarItem { key: "studio",label: "Studio",section: true },
+     plasma.SidebarItem { key: "tracks",label: "Tracks",icon: .Some(.Music),badge: "8",current: d.current == 1 },
+     plasma.SidebarItem { key: "mix",label: "Mixer",icon: .Some(.Sliders),nested: true,current: d.current == 2 },
+     plasma.SidebarItem { key: "live",label: "Live",icon: .Some(.Mic),disabled: true },
+     plasma.SidebarItem { key: "local",label: "Library",section: true,collapsible: true,open: d.open },
+     plasma.SidebarItem { key: "files",label: "Files",icon: .Some(.Copy),current: d.current == 5 }]
+}
+
+pub fn workspace_sidebar(parent: ui.Id) -> ui.Id { parent.child("work").child("nav") }
+
+/// Call on host size or density changes. Draw also fits a local copy for
+/// the first frame, so applications need no special initialization.
+pub fn WorkspaceDemo.fit(mut d: WorkspaceDemo, width: f32, height: f32, p: plasma.Palette) {
+    let index = d.drag.index
+    let inner = d.inner.index
+    d.drag.handle(mut d.panes,index,.Cancel)
+    d.inner.handle(mut d.rows,inner,.Cancel)
+    let _ = plasma.resize_fit(mut d.panes,width-d.side.extent(p))
+    let _ = plasma.resize_fit(mut d.rows,height)
+}
+
+pub fn WorkspaceDemo.update<Msg>(mut d: WorkspaceDemo, e: WorkspaceEvent, parent: ui.Id,
+    width: f32, height: f32, p: plasma.Palette, mut cmds: ui.Cmds<Msg>) {
+    let nav = workspace_sidebar(parent)
+    let group = plasma.KeyGroup { before: nav.child("toggle").child("action"),after: if d.side.icons { nav.child("edge").child("action") } else { nav.child("edge") },axis: .Vertical }
+    match e {
+        .Split(i,event) => {
+            let _ = plasma.resize_fit(mut d.panes,width-d.side.extent(p))
+            d.drag.handle(mut d.panes,i,event)
+        }
+        .Nested(i,event) => {
+            let _ = plasma.resize_fit(mut d.rows,height)
+            d.inner.handle(mut d.rows,i,event)
+        }
+        .Nav(event) => {
+            let items = d.items()
+            if d.nav.handle(mut cmds,nav,items,group,event) is .Some(i) {
+                if i == 4 { d.open = !d.open }
+                else { d.current = i }
+            }
+        }
+        .Toggle => {
+            d.side.icons = !d.side.icons
+            d.fit(width,height,p)
+        }
+        .Side => d.side.trailing = !d.side.trailing
+    }
+}
+
+priv fn desk_label<Msg>(mut v: ui.View<Msg>, label: str, p: plasma.Palette) {
+    let style = v.style(ui.Style { bg: .Some(plasma.ink(p.surface)),radius: p.tokens.corners.control })
+    v.col("panel",ui.Box { style,w: .Fill,h: .Fill,align: .Center,justify: .Center }) { mut v =>
+        v.text_box("name",label,.Hug,.Hug,plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted))
+    }
+}
+
+priv fn WorkspaceDemo.draw_inner<Msg: std.Storable>(d: WorkspaceDemo, mut v: ui.View<Msg>, height: f32,
+    p: plasma.Palette,send: fn(WorkspaceEvent) -> Msg) {
+    let rows = d.rows
+    let cross = plasma.resize_fit(mut rows,height)
+    plasma.resizable(mut v,"rows",rows,["Monitor"],cross,.Vertical,d.inner,p,
+        |j,e| send(.Nested(j,e)),{ mut v,j =>
+            let name = if d.current == 1 { "Tracks" } else if d.current == 2 { "Mixer" } else { "Files" }
+            desk_label(mut v,if j == 0 { name } else { "Levels" },p)
+        })
+}
+
+priv fn WorkspaceDemo.draw_nav<Msg: std.Storable>(d: WorkspaceDemo, mut v: ui.View<Msg>, p: plasma.Palette,
+    send: fn(WorkspaceEvent) -> Msg) {
+    let items = d.items()
+    d.side.render(mut v,"nav","Workspace",items,p,|e| send(.Nav(e)),{ mut v =>
+        plasma.sidebar_toggle(mut v,"toggle","Toggle navigation",!d.side.icons,p,send(.Toggle),send(.Nav(.Enter)))
+    },{ mut v =>
+        if d.side.icons {
+            plasma.sidebar_action(mut v,"edge","Switch side",plasma.Icon { glyph: .Arrow,rtl: d.side.trailing },p,send(.Side),send(.Nav(.Enter)))
+            return
+        }
+        plasma.button(mut v,"edge","Switch side",.Quiet,p,send(.Side))
+        v.on_key(.Tab,ui.Mods { shift: true },send(.Nav(.Enter)))
+    })
+}
+
+pub fn WorkspaceDemo.draw<Msg: std.Storable>(d: WorkspaceDemo, mut v: ui.View<Msg>, width: f32, height: f32,
+    p: plasma.Palette,send: fn(WorkspaceEvent) -> Msg) {
+    let panes = d.panes
+    let hit = plasma.resize_fit(mut panes,width-d.side.extent(p))
+    let work = v.open_row("work",ui.Box { w: .Fixed(width),h: .Fixed(height) })
+    defer v.end(move work)
+    if !d.side.trailing { d.draw_nav(mut v,p,send) }
+    plasma.resizable(mut v,"split",panes,["Sources","Output"],hit,.Horizontal,d.drag,p,
+        |i,e| send(.Split(i,e)),{ mut v,i =>
+            if i == 1 {
+                d.draw_inner(mut v,height,p,send)
+            } else { desk_label(mut v,if i == 0 { "Input" } else { "Bus" },p) }
+        })
+    if d.side.trailing { d.draw_nav(mut v,p,send) }
+}
+
+/// Call in the gallery's top-level stack after drawing the sample.
+pub fn WorkspaceDemo.hint<Msg: std.Storable>(d: WorkspaceDemo, mut v: ui.View<Msg>, root: plasma.RootView,
+    parent: ui.Id,p: plasma.Palette) -> bool {
+    d.side.icons && d.nav.tooltip(mut v,root,"workspace-tip",workspace_sidebar(parent),d.items(),p)
+}

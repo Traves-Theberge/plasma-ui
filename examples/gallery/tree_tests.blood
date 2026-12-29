@@ -1,0 +1,202 @@
+namespace gallery.tests
+
+priv struct TreeApp {
+    demo: gallery.TreeDemo = gallery.TreeDemo.new()
+    palette: plasma.Palette = plasma.Palette {}
+    rtl: bool = false
+}
+
+priv fn tree_draw(a: TreeApp, mut v: ui.View<gallery.TreeDemoMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    v.col("root",ui.Box { w: .Fill,style }) { mut v =>
+        a.demo.draw(mut v,a.palette,|move e| move e)
+    }
+}
+
+priv fn tree_on(mut a: TreeApp, move msg: gallery.TreeDemoMsg, move cmds: ui.Cmds<gallery.TreeDemoMsg>) -> ui.Cmds<gallery.TreeDemoMsg> {
+    a.demo.update(msg)
+    move cmds
+}
+
+priv fn tree_input(mut a: TreeApp, mut w: ui.Scene<gallery.TreeDemoMsg>, ev: ui.Input) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},tree_draw)
+    w.input_with(mut a,ev,tree_draw,tree_on)
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},tree_draw)
+}
+
+priv fn tree_key(mut a: TreeApp, mut w: ui.Scene<gallery.TreeDemoMsg>, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    tree_input(mut a,mut w,.Key { key,mods })
+}
+
+test "trees have one stop each, mirrored navigation, typed prefixes and range selection" {
+    for rtl in [false,true] {
+        let a = TreeApp { rtl }
+        let w = ui.Scene.new<gallery.TreeDemoMsg>(440.0,680.0)
+        let id = ui.key("root").child("devices")
+        let back = if rtl { ui.KeyIn.Right } else { ui.KeyIn.Left }
+        let next = if rtl { ui.KeyIn.Left } else { ui.KeyIn.Right }
+        tree_key(mut a,mut w,.Tab)
+        assert w.focused() == id
+        tree_key(mut a,mut w,back)
+        assert a.demo.devices.rows.len() == 3
+        tree_key(mut a,mut w,next)
+        tree_key(mut a,mut w,next)
+        assert a.demo.devices.focus_key() == "mic"
+        tree_key(mut a,mut w,.Space)
+        assert w.a11y.node(id) is .Some(n) && (n.flags & ui.SELECTED) != 0
+        tree_key(mut a,mut w,.Down,ui.Mods { shift: true })
+        assert a.demo.devices.focus_key() == "audio"
+        assert a.demo.devices.nodes[1].selected && !a.demo.devices.nodes[2].selected && a.demo.devices.nodes[3].selected
+        tree_key(mut a,mut w,.Space,ui.Mods { ctrl: true })
+        assert a.demo.devices.nodes[1].selected && !a.demo.devices.nodes[3].selected
+        tree_key(mut a,mut w,.Up)
+        assert a.demo.devices.focus_key() == "mic"
+        tree_key(mut a,mut w,back)
+        assert a.demo.devices.focus_key() == "studio"
+        tree_key(mut a,mut w,.End)
+        assert a.demo.devices.focus_key() == "backup"
+        tree_key(mut a,mut w,.Home)
+        assert a.demo.devices.focus_key() == "studio"
+        tree_input(mut a,mut w,.Commit { text: "*" })
+        assert a.demo.devices.rows.len() == 8
+        tree_input(mut a,mut w,.Commit { text: "RE" })
+        assert a.demo.devices.focus_key() == "remote"
+        tree_key(mut a,mut w,next)
+        assert a.demo.devices.rows[a.demo.devices.cursor].status is .Failed
+        tree_key(mut a,mut w,.Enter)
+        assert a.demo.devices.nodes[4].load is .Loading
+        tree_key(mut a,mut w,.Down)
+        assert a.demo.devices.focus_key() == "backup"
+        tree_key(mut a,mut w,.Tab)
+        assert w.focused() == ui.key("root").child("files")
+        tree_key(mut a,mut w,.Space)
+        tree_key(mut a,mut w,.Down)
+        tree_key(mut a,mut w,.Space,ui.Mods { ctrl: true })
+        tree_key(mut a,mut w,.Enter)
+        assert a.demo.activated == "src/mix2.blood"
+        let count = 0u64
+        for i in 0..a.demo.files.nodes.len() { if a.demo.files.nodes[i].selected { count += 1 } }
+        assert count == 1
+        tree_key(mut a,mut w,.Tab,ui.Mods { shift: true })
+        assert w.focused() == id
+    }
+}
+
+priv fn tree_click(mut a: TreeApp, mut w: ui.Scene<gallery.TreeDemoMsg>, row: u64, arrow: bool) {
+    let r = w.rect_of(ui.key("root").child("devices").index(row)) ?? ui.Rect.zero()
+    let x = if !arrow { r.w*0.5 } else if a.rtl { r.w-10.0 } else { 10.0f32 }
+    let y = r.y+r.h*0.5
+    tree_input(mut a,mut w,.Down { x,y })
+    tree_input(mut a,mut w,.Up { x,y })
+}
+
+test "tree pointer and semantics at 440 in every theme and density" {
+    for theme in [plasma.Palette {},plasma.Palette.light(),plasma.Palette.contrast()] {
+        for compact in [false,true] {
+            let a = TreeApp { palette: plasma.Palette { density: if compact { .Compact } else { .Regular },..theme.clone() },rtl: compact }
+            let w = ui.Scene.new<gallery.TreeDemoMsg>(440.0,680.0)
+            let id = ui.key("root").child("devices")
+            tree_input(mut a,mut w,.Focus(id))
+            assert w.a11y.node(id) is .Some(n) && (n.flags & ui.EXPANDED) != 0
+            let name = id.index(1).child("name")
+            assert std.text.contains(w.a11y.speak(name),"Microphone")
+            assert std.text.contains(w.a11y.speak(name),"Level 2, 1 of 3")
+            let file = ui.key("root").child("files").index(3).child("name")
+            assert std.text.contains(w.a11y.speak(file),"src/monitoring-configuration-defaults.blood")
+            assert a.demo.files.rows[3].name != "monitoring-configuration-defaults.blood"
+            assert w.rect_of(name) is .Some(r) && r.x >= 0.0 && r.x+r.w <= 440.0 && r.h <= a.palette.metrics().control
+            tree_click(mut a,mut w,2,false)
+            assert a.demo.devices.focus_key() == "studio" && !a.demo.devices.nodes[2].selected
+            tree_click(mut a,mut w,1,false)
+            assert a.demo.devices.nodes[1].selected && a.demo.activated == ""
+            tree_click(mut a,mut w,1,false)
+            assert a.demo.activated == "mic"
+            tree_click(mut a,mut w,0,true)
+            assert a.demo.devices.focus_key() == "studio" && !a.demo.devices.nodes[0].open
+            assert !a.demo.devices.nodes[0].selected && a.demo.devices.nodes[1].selected
+            tree_click(mut a,mut w,1,true)
+            assert a.demo.devices.rows[2].status is .Failed
+            tree_click(mut a,mut w,2,false)
+            assert a.demo.devices.rows[2].status is .Loading
+        }
+    }
+}
+
+test "refresh retains keys, restores hidden focus and drops unreachable branches" {
+    let a = TreeApp {}
+    let w = ui.Scene.new<gallery.TreeDemoMsg>(440.0,680.0)
+    tree_key(mut a,mut w,.Tab)
+    tree_key(mut a,mut w,.Down)
+    tree_key(mut a,mut w,.Space)
+    let mic = plasma.TreeNode { key: "mic",label: "Mic",parent: "studio" }
+    let root = plasma.TreeNode { key: "studio",label: "Studio" }
+    let other = plasma.TreeNode { key: "other",label: "Other",parent: "studio" }
+    a.demo.devices.refresh([other.clone(),mic.clone(),root.clone(),mic,plasma.TreeNode { key: "",label: "Empty" },
+        plasma.TreeNode { key: "a",parent: "b",label: "A" },plasma.TreeNode { key: "b",parent: "a",label: "B" },
+        plasma.TreeNode { key: "lost",parent: "missing",label: "Lost" }])
+    assert a.demo.devices.rows.len() == 3 && a.demo.devices.cursor == 2 && a.demo.devices.nodes[1].selected
+    a.demo.devices.nodes[2].open = false
+    a.demo.devices.flatten()
+    assert a.demo.devices.focus_key() == "studio"
+    tree_key(mut a,mut w,.Right)
+    tree_key(mut a,mut w,.End)
+    assert a.demo.devices.focus_key() == "mic"
+    a.demo.devices.refresh([root,other])
+    assert a.demo.devices.focus_key() == "other"
+    tree_key(mut a,mut w,.Enter)
+    assert a.demo.activated == "other"
+}
+
+test "file paths normalize duplicates and sort folders and numeric names" {
+    let a = TreeApp {}
+    let nodes = plasma.file_tree(["a10","a2","///","/z//f/","z/f","empty/","z/g","a2"],["","added","","","","","","modified"])
+    a.demo.files.refresh(nodes)
+    let w = ui.Scene.new<gallery.TreeDemoMsg>(440.0,680.0)
+    tree_input(mut a,mut w,.Focus(ui.key("root").child("files")))
+    tree_input(mut a,mut w,.Commit { text: "*" })
+    assert a.demo.files.nodes.len() == 6
+    let keys = ["empty","z","z/f","z/g","a2","a10"]
+    for i in 0..6u64 {
+        let j = a.demo.files.rows[i].node
+        assert a.demo.files.nodes[j].key == keys[i]
+        assert (a.demo.files.nodes[j].icon is .Folder) == (i < 3)
+    }
+    assert a.demo.files.rows[4].tail == "modified"
+}
+
+test "ten thousand nodes flatten independently of mounting the rows" {
+    let nodes: Vec<plasma.TreeNode> = []
+    for i in 0..10000u64 {
+        nodes.push(plasma.TreeNode { key: "n${i}",label: "Node",parent: if i == 0 { "" } else { "n0" } })
+    }
+    let a = TreeApp {}
+    a.demo.devices.refresh(nodes)
+    let w = ui.Scene.new<gallery.TreeDemoMsg>(440.0,680.0)
+    tree_key(mut a,mut w,.Tab)
+    // Expand via the real input route, inspect the flattened model before the next frame.
+    w.input_with(mut a,.Key { key: .Right },tree_draw,tree_on)
+    assert a.demo.devices.rows.len() == 10000 && a.demo.devices.rows[9999].node == 9999
+}
+
+test "retry accepts loaded children and typeahead refines the prefix" {
+    let a = TreeApp {}
+    let w = ui.Scene.new<gallery.TreeDemoMsg>(440.0,680.0)
+    tree_key(mut a,mut w,.Tab)
+    tree_input(mut a,mut w,.Commit { text: "r" })
+    tree_key(mut a,mut w,.Right)
+    tree_key(mut a,mut w,.Right)
+    tree_key(mut a,mut w,.Space)
+    assert a.demo.devices.focus_key() == "remote" && a.demo.devices.nodes[4].load is .Loading
+    a.demo.devices.refresh([plasma.TreeNode { key: "remote",label: "Remote" },
+        plasma.TreeNode { key: "one",parent: "remote",label: "Mixer" },
+        plasma.TreeNode { key: "two",parent: "remote",label: "Monitor" }])
+    tree_input(mut a,mut w,.Commit { text: "M" })
+    assert a.demo.devices.focus_key() == "one"
+    tree_input(mut a,mut w,.Commit { text: "o" })
+    assert a.demo.devices.focus_key() == "two"
+    tree_key(mut a,mut w,.Space)
+    tree_key(mut a,mut w,.Up)
+    tree_key(mut a,mut w,.Space,ui.Mods { shift: true })
+    assert a.demo.devices.nodes[1].selected && a.demo.devices.nodes[2].selected
+}

@@ -386,6 +386,8 @@ pub fn filter_layer(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEv
         return plasma.alert_repeat(ev) && (scene.focused() == alert_opener(false) || scene.focused() == alert_opener(true))
     }
     if s.shows_menus() { return filter_menus(mut s,mut scene,ev) }
+    if s.shows_nav() { return filter_nav(mut s,mut scene,ev) }
+    if s.shows_bars() { return filter_bars(mut s,mut scene,ev) }
     if s.shows_commands() { return filter_commands(mut s,mut scene,ev) }
     if s.page != FOCUS { return false }
     if s.focus.view.active { return filter_options(mut s,mut scene,ev) }

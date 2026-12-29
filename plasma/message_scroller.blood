@@ -1,0 +1,207 @@
+namespace plasma
+
+/// Keep larger archives in the application. Use first(count)..count to
+/// mount and measure at most 128 rows. Supply unique keys in order.
+pub const MESSAGE_PAGE: u64 = 128
+
+@derive(Copy)
+pub enum HistoryState { Available, Loading, Complete }
+
+@derive(Copy)
+pub enum MessageScrollEvent { Scroll(ScrollEvent), Latest }
+
+pub struct MessageScroller {
+    range: ScrollRange = ScrollRange {}
+    priv pending: f32 = 0.0
+    following: bool = true
+    unread: u64 = 0
+    history: HistoryState = .Available
+    priv anchor: ui.Id = ui.Id.none()
+    priv top: f32 = 0.0
+    priv focused: ui.Id = ui.Id.none()
+    priv moving: bool = false
+    priv requested: bool = false
+    priv earlier: bool = false
+    priv last: Option<u64> = .None
+    priv announcement: str = ""
+    priv jump: str = "Jump to latest"
+}
+
+pub fn MessageScroller.new() -> MessageScroller { MessageScroller {} }
+
+pub fn message_scroller_id(root: ui.Id) -> ui.Id { root.child("frame").child("area") }
+
+pub fn message_row_id(root: ui.Id, key: u64) -> ui.Id {
+    root.child("frame").child("inset").child("viewport").child("content").child("messages").index(key)
+}
+
+/// Call for a newly appended message, never for history. Repeated updates
+/// of the current tail do not change the live region or unread count.
+pub fn MessageScroller.incoming(mut s: MessageScroller, key: u64, label: str) -> bool {
+    if s.last == .Some(key) { return false }
+    s.last = .Some(key)
+    s.announcement = label.clone()
+    if !s.following {
+        s.unread += 1
+        s.jump = "Jump to latest (${s.unread})"
+    }
+    true
+}
+
+pub fn MessageScroller.handle(mut s: MessageScroller, event: MessageScrollEvent) {
+    match event {
+        .Latest => {
+            s.following = true
+            s.pending = s.range.limit()
+            s.moving = true
+        }
+        .Scroll(e) => {
+            if e is .Y(change) {
+                s.moving = true
+                s.pending = change.offset
+                s.following = change.offset >= s.range.limit()
+            }
+        }
+    }
+}
+
+/// Poll after settle. Set history to Available or Complete when the page arrives.
+pub fn MessageScroller.take_earlier(mut s: MessageScroller) -> bool {
+    if !s.earlier { return false }
+    s.earlier = false
+    true
+}
+
+/// Open a page, then call rows and finish in that order. Separating input
+/// from row composition lets the same application mapper drive both.
+pub fn MessageScroller.open<Msg>(s: MessageScroller, mut v: ui.View<Msg>, name: str,
+    width: f32, height: f32, p: Palette, send: |MessageScrollEvent| -> Msg) -> (ui.Group,ui.Group,ui.Group,ui.Group,ui.Group) {
+    let group = v.open_col(name,ui.Box { w: .Fixed(width),gap: p.metrics().stack })
+    let frame = v.open_stack("frame",ui.Box.fixed(width,height))
+    let action = scroll_action(mut v,p)
+    v.button_box("area","Conversation",.Fill,.Fill,action,send(.Scroll(.Focus)))
+    let range = s.range
+    let line = p.metrics().control
+    v.on_input { move ev =>
+        if ev.kind is .Key { key,.. } {
+            if scroll_key(key,ev.mods,range,.Vertical,false,line) is .Some(offset) {
+                return .Send(send(.Scroll(.Y(ScrollChange { offset }))))
+            }
+        }
+        .Pass
+    }
+    let clip = v.style(ui.Style { clip_children: true })
+    // Keep messages off the focus outline of the area behind them.
+    let inset = v.open_col("inset",ui.Box { h: .Fill,pad: ui.Insets.all(p.tokens.space.mini) })
+    let port = v.open_scroll("viewport",ui.Box { h: .Fill,style: clip })
+    let body = v.open_col("content",ui.Box {})
+    (move group,move frame,move inset,move port,move body)
+}
+
+/// Declare the boundary, then open the keyed list. Iterate from first()
+/// through count (exclusive), opening each message with View.open_col_ix.
+pub fn MessageScroller.rows<Msg>(s: MessageScroller, mut v: ui.View<Msg>, count: u64,
+    p: Palette) -> ui.Group {
+    let history = s.history
+    if history is .Loading { Marker { label: "Loading earlier messages" }.render(mut v,"loading",p) }
+    else if count == 0 { Marker { label: "No messages" }.render(mut v,"empty",p) }
+    else if history is .Complete && count <= MESSAGE_PAGE {
+        Marker { label: "Start of conversation" }.render(mut v,"start",p)
+    } else {
+        // Reserve the same line while idle so the loading indicator stays
+        // visible at the top without displacing the reader's anchor.
+        v.spacer("history",.Fill,.Fixed(p.metrics().control))
+    }
+    v.open_col("messages",ui.Box {})
+}
+
+pub fn MessageScroller.first(count: u64) -> u64 { count.saturating_sub(MESSAGE_PAGE) }
+
+pub fn MessageScroller.finish<Msg>(s: MessageScroller, mut v: ui.View<Msg>,
+    move groups: (ui.Group,ui.Group,ui.Group,ui.Group,ui.Group),width: f32,p: Palette,move latest: Msg) {
+    let (group,frame,inset,port,body) = move groups
+    v.end(move body)
+    v.end(move port)
+    v.end(move inset)
+    v.end(move frame)
+    let foot = v.open_stack("footer",ui.Box.fixed(width,p.metrics().control))
+    if !s.following { Button { size: .Small }.render(mut v,"jump",s.jump,p,move latest) }
+    if s.last is .Some(key) && s.announcement.len > 0 {
+        let live = v.open_stack_ix(key,ui.Box.fixed(1.0,1.0))
+        visually_hidden(mut v,"arrival",s.announcement)
+        v.describe_live_polite()
+        v.end(move live)
+    }
+    v.end(move foot)
+    v.end(move group)
+}
+
+/// Run after layout/input and step again when true. Save the first intersecting
+/// row's content coordinate, independent of the native wheel offset.
+pub fn MessageScroller.settle<Msg>(mut s: MessageScroller, mut w: ui.Scene<Msg>, root: ui.Id) -> bool {
+    let port = root.child("frame").child("inset").child("viewport")
+    let content = port.child("content")
+    let .Some(view) = w.slab.v.decl.find(port) else { return false }
+    let frame = w.slab.laid.target[view.to_u64()]
+    let .Some(node) = w.slab.v.decl.find(content.child("messages")) else { return false }
+    let .Some(body) = w.slab.v.decl.find(content) else { return false }
+    let origin = w.slab.laid.target[body.to_u64()].y
+    let dirty = false
+    if !s.focused.is_none() && w.slab.v.decl.find(s.focused) is .None && w.focused().is_none() {
+        dirty = w.eph.focus_to(message_scroller_id(root))
+    }
+    let focus_changed = w.focused() != s.focused
+    s.focused = ui.Id.none()
+    if w.slab.v.decl.find(w.focused()) is .Some(ix) {
+        if contains_focus(w,root,[],ix) { s.focused = w.focused() }
+    }
+    let prior = s.range
+    let was = s.following
+    let y = ScrollRange { viewport: frame.h,content: w.slab.laid.target[body.to_u64()].h,
+        offset: w.eph.scroll_at(port,w.now_ns).x }
+    s.range = y
+    let target = y.bound(if s.moving { s.pending } else { y.offset })
+    if !s.moving && y.offset != prior.offset {
+        s.following = y.offset >= y.limit()
+    }
+    s.moving = false
+    if s.following { target = y.limit() }
+    else if w.slab.v.decl.find(s.anchor) is .Some(ix) {
+        target = y.bound(target+(w.slab.laid.target[ix.to_u64()].y-origin-s.top))
+    }
+    if focus_changed && w.slab.v.decl.find(s.focused) is .Some(ix) {
+        if contains_focus(w,content,[],ix) {
+            let child = w.slab.laid.target[ix.to_u64()]
+            let start = child.y-origin
+            if start < target { target = y.bound(start) }
+            else if start+child.h > target+y.viewport { target = y.bound(start+child.h-y.viewport) }
+        }
+    }
+    if target != y.offset {
+        let _ = w.eph.scroll_by(port,target-y.offset,y.limit(),w.now_ns)
+        s.range.offset = target
+        dirty = true
+    }
+    s.following = target >= y.limit()
+    if s.following && s.unread > 0 { s.unread = 0; s.jump = "Jump to latest" }
+    s.anchor = ui.Id.none()
+    let i = node.to_u64()+1
+    while i < w.slab.v.decl.end[node.to_u64()].to_u64() {
+        let rect = w.slab.laid.target[i]
+        if rect.bottom()-origin > target {
+            s.anchor = w.slab.v.decl.id[i]
+            s.top = rect.y-origin
+            break
+        }
+        i = w.slab.v.decl.end[i].to_u64()
+    }
+    if target > 0.0 && !(s.history is .Loading) { s.requested = false }
+    if target == 0.0 && !s.requested && s.history is .Available {
+        s.requested = true
+        s.earlier = true
+        s.history = .Loading
+        dirty = true
+    }
+    if dirty || was != s.following { w.invalidate(); return true }
+    false
+}

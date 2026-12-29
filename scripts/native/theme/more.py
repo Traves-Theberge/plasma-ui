@@ -167,6 +167,243 @@ def scroll(p, capture):
             capture('moved')
 
 
+def status_bar(p, capture):
+    enabled = Atspi.StateType.ENABLED
+    capture('connected')
+    p.click('Mute mic')
+    p.focused('Unmute mic')
+    capture('muted')
+    p.click('Disconnect')
+    p.at('Reconnect')
+    assert not p.has('Unmute mic', enabled)
+    capture('lost')
+    p.click('Reconnect')
+    p.at('Disconnect')
+    assert p.has('Unmute mic', enabled)
+
+
+def say_status_bar(p, say):
+    assert Atspi.Component.grab_focus(p.at('Mute mic'))
+    assert 'mute mic' in say('action')
+    assert Atspi.Component.grab_focus(p.at('Disconnect'))
+    say('button')
+    assert 'beacn mic disconnected' in say('lost', 'space')
+
+
+def toolbar(p, capture):
+    opened, enabled = Atspi.StateType.EXPANDED, Atspi.StateType.ENABLED
+    box = Atspi.Role.CHECK_BOX
+    assert not p.has('Edit', enabled) and not p.has('Record', enabled)
+    capture('ready')
+    p.click('File')
+    p.at('New')
+    assert p.has('File', opened)
+    capture('menu')
+    # Arrows move between open menus and skip the disabled one.
+    p.h.control('Right')
+    p.at('Mixer')
+    p.absent('Export')
+    p.h.control('Escape')
+    p.absent('Mixer')
+    p.focused('View')
+    p.click('Use vertical toolbar')
+    p.at('Use horizontal toolbar')
+    p.click('Mute', box)
+    p.h.until(lambda: p.has('Mute', Atspi.StateType.CHECKED, box), 'mute')
+    capture('vertical')
+    p.click('Use horizontal toolbar')
+    p.at('Use vertical toolbar')
+
+
+def say_toolbar(p, say):
+    assert Atspi.Component.grab_focus(p.at('File'))
+    assert 'file' in say('menu')
+    assert 'view' in say('next', 'Right')
+    assert 'mixer' in say('open', 'Down')
+    assert 'view' in say('close', 'Escape')
+
+
+def tree(p, capture):
+    capture('ready')
+    p.h.control(*spot(p, 'Microphone'))
+    p.h.control('Down')
+    capture('moved')
+    p.h.control('Return')
+    p.h.until(lambda: any(n.get_name() == 'Opened audio' for n in p.h.tree(p.root)), 'opened')
+    p.h.control('Left')
+    p.h.control('Left')
+    p.absent('Microphone')
+    capture('closed')
+
+
+def spot(p, name):
+    """The middle of a passive label."""
+    item = next(n for n in p.h.tree(p.root) if n.get_name() == name)
+    box = Atspi.Component.get_extents(item, Atspi.CoordType.WINDOW)
+    return box.x+box.width//2, box.y+box.height//2
+
+
+def say_tree(p, say):
+    p.h.control(*spot(p, 'Microphone'))
+    words = say('row')
+    assert 'microphone' in words and 'level 2' in words
+    assert 'headphones' in say('next', 'Down')
+    assert 'collapsed' in say('close', 'Left', 'Left')
+
+
+def rows(p, capture):
+    toggle, row = Atspi.Role.TOGGLE_BUTTON, Atspi.Role.LIST_ITEM
+
+    def shown(name):
+        p.h.until(lambda: any(name in (n.get_name(), n.get_description()) for n in p.h.tree(p.root)), name)
+    shown('Track 2')
+    capture('ready')
+    p.click('Reveal track 500000')
+    shown('Track 500000')
+    capture('revealed')
+    p.click('Even', toggle)
+    shown('Track 500000')
+    p.click('Loading', toggle)
+    p.absent('Track 500000')
+    capture('loading')
+    p.click('Loading', toggle)
+    shown('Track 500000')
+
+
+def say_rows(p, say):
+    assert Atspi.Component.grab_focus(p.at('Loading', Atspi.Role.TOGGLE_BUTTON))
+    say('options')
+    words = say('list', 'Tab')
+    assert 'tracks' in words
+    words = say('next', 'Down')
+    assert 'track 2' in words and '1000000' in words
+
+
+def workspace(p, capture):
+    chosen = Atspi.StateType.SELECTED
+    assert p.has('Tracks', chosen) and not p.has('Live', Atspi.StateType.ENABLED)
+    capture('ready')
+    p.click('Mixer')
+    p.h.until(lambda: p.has('Mixer', chosen), 'mixer')
+    handle = p.at('Sources', Atspi.Role.SLIDER)
+    before = Atspi.Value.get_current_value(handle)
+    assert Atspi.Component.grab_focus(handle)
+    p.focused('Sources', Atspi.Role.SLIDER)
+    p.h.control('Right')
+
+    def moved(way):
+        return (Atspi.Value.get_current_value(p.at('Sources', Atspi.Role.SLIDER))-before)*way > 0
+    p.h.until(lambda: moved(1), 'wider')
+    p.h.control('Home')
+    p.h.until(lambda: moved(-1), 'collapsed')
+    capture('collapsed')
+    p.h.control('Return')
+    p.click('Toggle navigation')
+    p.click('Mixer')
+    capture('icons')
+    p.click('Toggle navigation')
+
+
+def say_workspace(p, say):
+    assert Atspi.Component.grab_focus(p.at('Tracks'))
+    words = say('entry')
+    assert 'tracks' in words
+    assert 'mixer' in say('next', 'Down')
+    assert Atspi.Component.grab_focus(p.at('Sources', Atspi.Role.SLIDER))
+    assert 'sources' in say('handle')
+    say('resize', 'Right')
+
+
+def navigation(p, capture):
+    opened = Atspi.StateType.EXPANDED
+    assert not p.has('Cloud', Atspi.StateType.ENABLED)
+    p.at('View albums')
+    capture('ready')
+    p.click('Browse')
+    p.at('All albums')
+    assert p.has('Browse', opened)
+    capture('panel')
+    p.h.control('Escape')
+    p.absent('All albums')
+    p.focused('Browse')
+    # Back returns focus to the control that opened the page.
+    p.click('Recent tracks')
+    p.focused('Return to Library')
+    capture('pushed')
+    p.click('Back to Library')
+    p.focused('Recent tracks')
+    p.click('Saved')
+    p.click('Saved albums')
+    p.focused('View tracks')
+    p.absent('Saved albums')
+    p.click('Start over')
+    p.at('View albums')
+
+
+def say_navigation(p, say):
+    assert Atspi.Component.grab_focus(p.at('Browse'))
+    assert 'browse' in say('trigger')
+    assert 'expanded' in say('open', 'space')
+    assert 'all albums' in say('enter', 'Tab')
+    assert 'browse' in say('close', 'Escape')
+    assert Atspi.Component.grab_focus(p.at('View albums'))
+    say('link')
+    assert 'view tracks' in say('push', 'space')
+    assert 'view albums' in say('back', 'Alt+Left')
+
+
+def code(p, capture):
+    capture('ready')
+    names = {n.get_name() for n in p.h.tree(p.root)}
+    assert {'added', 'removed'} <= names, names
+    p.click('Copy')
+    p.click('Next change')
+    p.h.until(lambda: any(n.get_name() == 'change 2 of 2' for n in p.h.tree(p.root)), 'change 2')
+    p.click('Expand')
+    p.at('Collapse')
+    capture('expanded')
+    p.click('Collapse')
+    p.at('Expand')
+    # The copied mark ends after two seconds. Idle is measured after that.
+    p.h.drain(2.2)
+
+
+def say_code(p, say):
+    p.click('Copy')
+    assert 'code copied' in say('copy')
+    assert Atspi.Component.grab_focus(p.at('Next change'))
+    assert 'next change' in say('button')
+    assert 'change 2 of 2' in say('next', 'space')
+
+
+def conversation(p, capture):
+    capture('ready')
+    name = 'Second take · Studio vocals · Café session final master.wav'
+    p.click(f'Retry {name}')
+    p.at(f'Open {name}')
+    p.click('Receive message')
+    p.at('Continue reply')
+    capture('received')
+    p.click('Continue reply')
+    p.h.until(lambda: not p.has('Continue reply', Atspi.StateType.ENABLED), 'complete')
+    assert Atspi.Component.grab_focus(p.at('Conversation'))
+    p.h.control('Home')
+    p.at('Jump to latest')
+    p.h.drain(.3)
+    capture('earlier')
+    p.click('Jump to latest')
+    p.absent('Jump to latest')
+
+
+def say_conversation(p, say):
+    assert Atspi.Component.grab_focus(p.at('Receive message'))
+    say('button')
+    assert 'new message' in say('receive', 'space')
+    assert 'reply complete' in say('finish', 'space')
+    assert Atspi.Component.grab_focus(p.at('Conversation'))
+    assert 'conversation' in say('list')
+
+
 def say_colors(p, say):
     p.at('Color swatches')
     assert Atspi.Component.grab_focus(p.at('Color swatches'))
@@ -215,10 +452,20 @@ def say_steps(p, say):
 PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say_interval),
          'Color Picker': (colors, say_colors), 'Rating': (rating, say_rating),
          'Pagination': (pages, say_pages), 'Breadcrumb': (path, say_path), 'Stepper': (steps, say_steps),
-         'Scroll Area': (scroll, say_scroll)}
+         'Scroll Area': (scroll, say_scroll), 'Status Bar': (status_bar, say_status_bar),
+         'Toolbar': (toolbar, say_toolbar), 'Tree': (tree, say_tree), 'Virtual List': (rows, say_rows),
+         'Workspace': (workspace, say_workspace),
+         'Navigation': (navigation, say_navigation),
+         'Code & Diff': (code, say_code),
+         'Conversation': (conversation, say_conversation)}
 
 
-def verify(h, mode):
+def verify(h, mode, only=()):
+    # Name pages to check just those while working on them.
+    unknown = [name for name in only if name not in PAGES]
+    assert not unknown, unknown
+    for name in [name for name in PAGES if only and name not in only]:
+        del PAGES[name]
     Atspi.init()
     try:
         theme = 'dark' if mode == 'speech' else mode
@@ -271,7 +518,7 @@ def windows(h, p, theme, proc, stats):
                 p.click('Compact density', toggle)
             tag = '-'.join((theme, 'narrow' if narrow else 'wide', 'compact' if compact else 'regular'))
             for name, (check, _) in PAGES.items():
-                slug = name.lower().replace(' ', '-')
+                slug = name.lower().replace(' & ', '-').replace(' ', '-')
                 out = h.out.parent/slug
                 out.mkdir(parents=True, exist_ok=True)
                 p.click(name)

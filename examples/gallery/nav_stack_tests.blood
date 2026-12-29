@@ -1,0 +1,96 @@
+namespace gallery.tests
+
+struct Wayfinding {
+    demo: gallery.NavigationDemo = gallery.NavigationDemo {}
+    layout: gallery.NavigationLayout = gallery.NavigationLayout { host: ui.key("nav"),width: 440.0,height: 540.0 }
+    palette: plasma.Palette = plasma.Palette {}
+}
+
+fn way_msg(e: gallery.NavigationMsg) -> gallery.NavigationMsg { e }
+fn way_draw(s: Wayfinding, mut v: ui.View<gallery.NavigationMsg>) {
+    s.demo.draw(mut v,"nav",s.layout,s.palette,way_msg)
+}
+
+fn way_update(mut s: Wayfinding, move e: gallery.NavigationMsg, move cmds: ui.Cmds<gallery.NavigationMsg>) -> ui.Cmds<gallery.NavigationMsg> {
+    s.demo.update(e,s.layout,s.palette,mut cmds)
+    move cmds
+}
+
+fn way_step(mut s: Wayfinding, mut w: ui.Scene<gallery.NavigationMsg>) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},way_draw)
+    if s.demo.settle(mut w,s.layout,s.palette) { let _ = w.step_with(s,mut sh,ui.OutlineText {},way_draw) }
+}
+
+fn way_input(mut s: Wayfinding, mut w: ui.Scene<gallery.NavigationMsg>, ev: ui.Input) {
+    w.input_with(mut s,ev,way_draw,way_update)
+    way_step(mut s,mut w)
+}
+
+fn way_click(mut s: Wayfinding, mut w: ui.Scene<gallery.NavigationMsg>, id: ui.Id) {
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.h > 0.0
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    way_input(mut s,mut w,.Down { x,y })
+    way_input(mut s,mut w,.Up { x,y })
+}
+
+test "stack mounts only the top, restores focus and scroll, and mirrors Back" {
+    for rtl in [false,true] {
+        let s = Wayfinding {}
+        s.layout.rtl = rtl
+        let w = ui.Scene.new<gallery.NavigationMsg>(440.0,540.0)
+        let pages = ui.key("nav").child("content").child("pages")
+        let viewport = pages.child("viewport")
+        let open = viewport.child("open")
+        let back = pages.child("header").child("back")
+        way_step(mut s,mut w)
+        assert w.a11y.node(back) is .None
+        way_input(mut s,mut w,.Focus(open))
+        way_input(mut s,mut w,.Wheel { x: 200.0,y: 300.0,dy: 12.0 })
+        let y = w.scroll_of(viewport)
+        assert y > 0.0
+        way_input(mut s,mut w,.Key { key: .Enter })
+        assert s.demo.stack.depth() == 2 && w.a11y.node(open) is .None && w.rect_of(open) is .None
+        assert std.text.contains(w.a11y.speak(back),"Back to Library")
+        assert w.focused() == viewport.child("play") && w.scroll_of(viewport) == 0.0
+        way_input(mut s,mut w,.Key { key: .Escape })
+        way_input(mut s,mut w,.Key { key: if rtl { .Left } else { .Right },mods: ui.Mods { opt: true } })
+        assert s.demo.stack.depth() == 2
+        way_input(mut s,mut w,.Key { key: if rtl { .Right } else { .Left },mods: ui.Mods { opt: true } })
+        assert w.focused() == open && w.scroll_of(viewport) == y
+        way_click(mut s,mut w,viewport.child("recent"))
+        assert s.demo.stack.current() == 2
+        way_click(mut s,mut w,back)
+        assert w.focused() == viewport.child("recent")
+        way_input(mut s,mut w,.Key { key: .Space })
+        s.demo.recent = false
+        way_click(mut s,mut w,back)
+        assert w.focused() == open && w.a11y.node(viewport.child("recent")) is .None
+    }
+}
+
+test "stack validates keys, unwinds iteratively, replaces and resets" {
+    let s = Wayfinding {}
+    let w = ui.Scene.new<gallery.NavigationMsg>(440.0,540.0)
+    way_step(mut s,mut w)
+    for a in [plasma.StackAction.Pop,.PopTo(1),.Push(0),.Push(99),.Replace(99),.Reset(99)] {
+        ui.dispatch_with(mut w,mut s,.Stack(a),way_draw,way_update)
+        assert s.demo.stack.depth() == 1 && s.demo.stack.current() == 0
+    }
+    let cmds = ui.Cmds.new<gallery.NavigationMsg>()
+    for i in 0..4096u64 {
+        s.demo.update(.Stack(.Push(1+i%2)),s.layout,s.palette,mut cmds)
+        let _ = cmds.pop()
+    }
+    assert s.demo.stack.depth() == 4097
+    ui.dispatch_with(mut w,mut s,.Stack(.PopTo(0)),way_draw,way_update)
+    way_step(mut s,mut w)
+    assert s.demo.stack.depth() == 1
+    let base = ui.key("nav").child("content")
+    way_click(mut s,mut w,base.child("albums"))
+    assert s.demo.stack.depth() == 1 && s.demo.stack.current() == 1
+    way_click(mut s,mut w,base.child("reset"))
+    assert s.demo.stack.depth() == 1 && s.demo.stack.current() == 0
+}

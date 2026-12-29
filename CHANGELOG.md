@@ -20,6 +20,11 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Accordion and Collapsible](docs/accordion.md), [Breadcrumb](docs/breadcrumb.md), [Pagination](docs/pagination.md) and [Stepper](docs/stepper.md).
 - [Range Slider](docs/range-slider.md), [Rating](docs/rating.md) and an inline [Color Picker](docs/color-picker.md) with alpha and contrast.
 - [Scroll Area](docs/scroll-area.md) on either or both axes, with [scrollbars](docs/scrollbar.md) and [edge fades](docs/scroll-fade.md).
+- [Toolbar and Menubar](docs/toolbar.md), [Navigation Menu](docs/navigation-menu.md), [Nav Stack](docs/nav-stack.md) and [Sidebar](docs/sidebar.md).
+- [Resizable](docs/resizable.md) split panes and a [Status Bar](docs/status-bar.md).
+- [Tree and File Tree](docs/tree.md), and a [Virtual List and List](docs/virtual-list.md) that draw only the rows in view.
+- [Code Block](docs/code-block.md) and [Diff](docs/diff.md) with copy, change navigation and split view.
+- [Messages](docs/messages.md) that follow the latest reply and keep your place while history loads, with [attachments](docs/attachment.md).
 - [History](docs/history.md) for undo and redo of application changes, with grouping, a size limit, shortcuts and buttons.
 - Form, choice, media, loading and content controls. The [API guide](docs/api.md) lists every source file.
 - [Component guides](docs/components/) with examples that are compiled by `./scripts/check-guides`.

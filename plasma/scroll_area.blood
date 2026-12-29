@@ -27,7 +27,8 @@ pub struct ScrollArea {
     y: ScrollRange = ScrollRange {}
     priv horizontal: Scrollbar = Scrollbar {}
     priv vertical: Scrollbar = Scrollbar {}
-    priv pending: bool = false
+    // New state wins over an offset the scene kept for the same viewport.
+    priv pending: bool = true
     priv last: ui.Id = ui.Id.none()
 }
 

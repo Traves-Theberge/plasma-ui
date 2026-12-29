@@ -1,0 +1,113 @@
+namespace plasma
+
+/// Keys belong to the application. Back labels are prelocalized destinations,
+/// e.g. "Back to Library". Keep the root and catalog stable across updates.
+pub struct NavPage { key: u64, title: str, back: str }
+
+@derive(Copy)
+pub enum StackAction { Push(u64), Pop, PopTo(u64), Replace(u64), Reset(u64) }
+
+@derive(Copy)
+priv struct NavFrame {
+    key: u64
+    focus: ui.Id = ui.Id.none()
+    offset: f32 = 0.0
+}
+
+pub struct NavStack {
+    priv top: NavFrame
+    priv history: Vec<NavFrame> = []
+    priv restoring: bool = false
+}
+
+pub fn NavStack.new(key: u64) -> NavStack { NavStack { top: NavFrame { key } } }
+pub fn NavStack.current(s: NavStack) -> u64 { s.top.key }
+pub fn NavStack.depth(s: NavStack) -> u64 { s.history.len()+1 }
+
+priv fn page_slot(pages: [NavPage], key: u64) -> u64 {
+    for i in 0..pages.len { if pages[i].key == key { return i } }
+    pages.len
+}
+
+/// Returns the proposed destination without changing history.
+pub fn NavStack.destination(s: NavStack, action: StackAction) -> Option<u64> {
+    match action {
+        .Pop => if s.history.len() == 0 { .None } else { .Some(s.history[s.history.len()-1].key) }
+        .PopTo(k) => .Some(k)
+        .Push(k) => .Some(k)
+        .Replace(k) => .Some(k)
+        .Reset(k) => .Some(k)
+    }
+}
+
+/// Supply enabled controls in the destination's new order, including Back
+/// where appropriate. Stale saved IDs fall back to the first live control.
+pub fn NavStack.handle<Msg>(mut s: NavStack, action: StackAction, pages: [NavPage],
+    targets: [FocusTarget], mut cmds: ui.Cmds<Msg>) -> bool {
+    let .Some(key) = s.destination(action) else { return false }
+    if page_slot(pages,key) == pages.len || (key == s.top.key && !(action is .Reset | .Pop)) { return false }
+    let frame = NavFrame { key }
+    match action {
+        .Push(_) => s.history.push(s.top)
+        .Pop | .PopTo(_) => {
+            let n = s.history.len()
+            while n > 0 && s.history[n-1].key != key { n -= 1 }
+            if n == 0 { return false }
+            frame = s.history[n-1]
+            s.history.truncate(n-1)
+        }
+        .Replace(_) => ()
+        .Reset(_) => s.history.truncate(0)
+    }
+    s.top = frame
+    s.restoring = true
+    let id = initial_target(targets,frame.focus)
+    if !id.is_none() { cmds.focus(id) }
+    true
+}
+
+/// Call after layout and input. The shared viewport is restored once, then
+/// tracked without moving it again until another transition.
+pub fn NavStack.settle<Msg>(mut s: NavStack, mut scene: ui.Scene<Msg>, root: ui.Id) -> bool {
+    let id = root.child("viewport")
+    let .Some(node) = scene.slab.v.decl.find(id) else { return false }
+    let i = node.to_u64()
+    let y = scene.eph.scroll_at(id,scene.now_ns).x
+    if !scene.focused().is_none() && scene.slab.v.decl.find(scene.focused()) is .Some(j) &&
+        contains_focus(scene,root,[],j) { s.top.focus = scene.focused() }
+    if s.restoring {
+        s.restoring = false
+        let h = ui.engine.scroll_viewport_h(scene.slab.v.decl,i,scene.slab.laid.target[i])
+        let content = ui.engine.content_h_laid(scene.slab.v.decl,i,scene.slab.laid.target)
+        let limit = std.num.max<f32>(0.0,content-h)
+        s.top.offset = std.num.min<f32>(s.top.offset,limit)
+        if y != s.top.offset && scene.eph.scroll_by(id,s.top.offset-y,limit,scene.now_ns) {
+            scene.invalidate()
+            return true
+        }
+    }
+    s.top.offset = y
+    false
+}
+
+/// Draw the title and its Back control first inside a column with a stable
+/// key. Option and the arrow pointing back also return.
+pub fn NavStack.header<Msg>(s: NavStack, mut v: ui.View<Msg>, pages: [NavPage], p: Palette, send: |StackAction| -> Msg) {
+    let i = page_slot(pages,s.current())
+    if i == pages.len { return }
+    let j = if s.depth() > 1 { page_slot(pages,s.history[s.depth()-2].key) } else { pages.len }
+    if j < pages.len { v.key(if v.rtl() { .Right } else { .Left },ui.Mods { opt: true },send(.Pop)) }
+    v.row("header",ui.Box { gap: p.metrics().gap,align: .Center,pad: ui.Insets.xy(p.tokens.space.stack,0.0) }) { mut v =>
+        if j < pages.len { button(mut v,"back",pages[j].back,.Normal,p,send(.Pop)) }
+        v.text_box("title",pages[i].title,.Fill,.Hug,type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text))
+        v.describe_heading()
+    }
+}
+
+/// Follow the header with the current page. Inline, so the page may read
+/// application state while the scene is being built.
+@inline
+pub fn NavStack.body<Msg>(s: NavStack, mut v: ui.View<Msg>, p: Palette, body: |mut ui.View<Msg>, move u64| -> ()) {
+    // Leave room for focus rings, which the viewport would clip.
+    v.scroll("viewport",ui.Box { h: .Fill,gap: p.metrics().gap,pad: ui.Insets.all(p.tokens.space.stack) }) { mut v => body(mut v,s.current()) }
+}

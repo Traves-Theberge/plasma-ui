@@ -1,0 +1,158 @@
+namespace gallery
+
+@derive(Copy)
+pub enum NavigationMsg {
+    Stack(plasma.StackAction)
+    Menu(plasma.NavigationEvent)
+    Leave(bool)
+}
+
+pub struct NavigationDemo {
+    stack: plasma.NavStack = plasma.NavStack.new(0)
+    menu: plasma.NavigationMenu = plasma.NavigationMenu.new()
+    layers: plasma.RootView = plasma.RootView.new(ui.key("navigation-demo"))
+    gesture: plasma.DismissGesture = plasma.DismissGesture.new()
+    recent: bool = true
+}
+
+/// Dimensions in the local stack's coordinates. Pass its full ID to update.
+@derive(Copy)
+pub struct NavigationLayout {
+    host: ui.Id
+    width: f32
+    height: f32
+    rtl: bool = false
+}
+
+priv fn navigation_pages() -> [plasma.NavPage;3] {
+    [plasma.NavPage { key: 0,title: "Library",back: "Back to Library" },
+     plasma.NavPage { key: 1,title: "Albums",back: "Back to Albums" },
+     plasma.NavPage { key: 2,title: "Tracks",back: "Back to Tracks" }]
+}
+
+priv fn navigation_items() -> [plasma.NavigationItem;4] {
+    [plasma.NavigationItem { key: "home",label: "Library" },
+     plasma.NavigationItem { key: "cloud",label: "Cloud",disabled: true },
+     plasma.NavigationItem { key: "browse",label: "Browse",panel: true },
+     plasma.NavigationItem { key: "saved",label: "Saved",panel: true }]
+}
+
+priv fn NavigationLayout.group(l: NavigationLayout) -> plasma.KeyGroup {
+    let base = l.host.child("content")
+    plasma.KeyGroup { before: base.child("reset"),after: base.child("albums"),
+        rtl: l.rtl,axis: if l.width < 400.0 { .Vertical } else { .Horizontal } }
+}
+
+priv fn NavigationLayout.offer(l: NavigationLayout, p: plasma.Palette, trigger: ui.Id) -> Option<plasma.Placed> {
+    let m = p.metrics()
+    let vertical = l.group().axis is .Vertical
+    let h = m.control+m.gap
+    // Side by side, the panel opens under its own trigger.
+    let cell = (l.width-3.0*m.gap)/4.0
+    let lead = (if trigger == l.host.child("content").child("menu").child("saved") { 3.0f32 } else { 2.0f32 })*(cell+m.gap)
+    let anchor = if vertical { ui.Rect.new(0.0,h,l.width,4.0*h-m.gap) }
+        else { ui.Rect.new(if l.rtl { l.width-cell-lead } else { lead },h,cell,m.control) }
+    let spec = plasma.Placement { direction: if l.rtl { .RightToLeft } else { .LeftToRight },gap: m.gap }
+    let size = ui.Size { w: 196.0,h: 2.0*h+m.gap }
+    let .Some(out) = spec.place(anchor,ui.Rect.new(0.0,0.0,l.width,l.height),size) else { return .None }
+    if out.rect.h < size.h { .None } else { .Some(out) }
+}
+
+pub fn NavigationDemo.update<Msg>(mut d: NavigationDemo, event: NavigationMsg, l: NavigationLayout,
+    p: plasma.Palette, mut cmds: ui.Cmds<Msg>) {
+    let base = l.host.child("content")
+    let action = plasma.StackAction.Reset(0)
+    match event {
+        .Leave(reverse) => {
+            let trigger = d.menu.trigger()
+            d.menu.close(l.host,mut d.layers)
+            cmds.focus(if reverse { trigger } else { l.group().after })
+            return
+        }
+        .Menu(e) => {
+            let items = navigation_items()
+            let trigger = match e { .Open(id) => id, .Nav(.Activate(id)) => id, _ => d.menu.trigger() }
+            if d.menu.handle(mut d.layers,mut cmds,l.host,base.child("menu"),items,l.group(),l.offer(p,trigger),e) is .None { return }
+        }
+        .Stack(a) => action = a
+    }
+    d.menu.close(l.host,mut d.layers)
+    let .Some(key) = d.stack.destination(action) else { return }
+    let body = base.child("pages").child("viewport")
+    let pages = navigation_pages()
+    let targets = [plasma.FocusTarget { id: body.child(if key == 0 { "open" } else if key == 1 { "play" } else { "finish" }) },
+        plasma.FocusTarget { id: body.child("recent"),disabled: key != 0 || !d.recent }]
+    let _ = d.stack.handle(action,pages,targets,mut cmds)
+}
+
+pub fn NavigationDemo.settle<Msg>(mut d: NavigationDemo, mut scene: ui.Scene<Msg>, l: NavigationLayout,
+    p: plasma.Palette) -> bool {
+    if !d.menu.trigger().is_none() && l.offer(p,d.menu.trigger()) is .None {
+        d.menu.close(l.host,mut d.layers)
+        scene.invalidate()
+        let _ = d.stack.settle(mut scene,l.host.child("content").child("pages"))
+        return true
+    }
+    d.stack.settle(mut scene,l.host.child("content").child("pages"))
+}
+
+/// Before host dispatch, consume Consume and dispatch Request as .Menu(.Dismiss(request)).
+pub fn NavigationDemo.host<Msg>(mut d: NavigationDemo, scene: ui.Scene<Msg>, l: NavigationLayout,
+    ev: ui.engine.HostEvent) -> plasma.DismissRoute {
+    d.menu.popup(l.host).host(mut d.gesture,d.layers,scene,ev,[l.host.child("content").child("menu")])
+}
+
+pub fn NavigationDemo.draw<Msg>(d: NavigationDemo, mut v: ui.View<Msg>, key: str, l: NavigationLayout,
+    p: plasma.Palette, send: fn(NavigationMsg) -> Msg) {
+    let m = p.metrics()
+    let style = plasma.direction_style(mut v,if l.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_stack(key,ui.Box { w: .Fixed(l.width),h: .Fixed(l.height),style })
+    defer v.end(move host)
+    let popup = d.menu.popup(l.host)
+    let group = l.group()
+    v.col("content",ui.Box { h: .Fill,gap: m.gap }) { mut v =>
+        plasma.button(mut v,"reset","Start over",.Quiet,p,send(.Stack(.Reset(0))))
+        plasma.group_entry(mut v,group,|nav| send(.Menu(.Nav(nav))))
+        let items = navigation_items()
+        let list = v.scope_id().child("menu")
+        let current = if d.stack.current() == 0 { list.child("home") } else { list.child("browse") }
+        d.menu.render(mut v,"menu","Music",items,group,current,popup.panel().child("first"),d.layers,p,|e| send(.Menu(e)))
+        plasma.button(mut v,"albums","Replace with albums",.Quiet,p,send(.Stack(.Replace(1))))
+        plasma.group_entry(mut v,group,|nav| send(.Menu(.Nav(nav))))
+        let pages = navigation_pages()
+        v.col("pages",ui.Box { h: .Fill,gap: m.gap }) { mut v =>
+            d.stack.header(mut v,pages,p,|a| send(.Stack(a)))
+            d.stack.body(mut v,p,{ mut v,move k =>
+                if k == 0 {
+                    plasma.button(mut v,"open","View albums",.Normal,p,send(.Stack(.Push(1))))
+                    if d.recent { plasma.button(mut v,"recent","Recent tracks",.Normal,p,send(.Stack(.Push(2)))) }
+                    let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+                    let recordings = ["Studio sessions","Late sets","Acoustic demos","Field recordings",
+                        "Festival archive","Radio sessions","Unplugged","Night mixes",
+                        "Rehearsals","Acoustic covers","Live concerts","Voice notes",
+                        "Sound checks","Instrumentals","Early takes","Final mixes"]
+                    for i in 0..16u64 {
+                        v.row_at("record",i,ui.Box { h: .Fixed(p.metrics().control) }) { mut v =>
+                            v.text("name",recordings[i],text)
+                        }
+                    }
+                } else if k == 1 { plasma.button(mut v,"play","View tracks",.Normal,p,send(.Stack(.Push(2)))) }
+                else { plasma.button(mut v,"finish","Return to Library",.Normal,p,send(.Stack(.PopTo(0)))) }
+            })
+        }
+    }
+    let saved = d.menu.trigger() == l.host.child("content").child("menu").child("saved")
+    let surface = v.style(ui.Style { bg: .Some(plasma.ink(p.surface)),border: .Some(plasma.ink(p.outline)),
+        border_w: p.tokens.interaction.stroke,radius: p.tokens.corners.panel })
+    let box = ui.Box { style: surface,pad: ui.Insets.all(m.gap),gap: m.gap }
+    let _ = popup.render(mut v,d.layers,"navigation-panel",l.offer(p,d.menu.trigger()),box,{ mut v,move layer,move _ =>
+        v.describe(0u8,if saved { "Saved" } else { "Browse" })
+        v.key(.Escape,ui.Mods {},send(.Menu(.Dismiss(layer.request(.Escape)))))
+        plasma.button_with(mut v,"first",if saved { "Saved albums" } else { "All albums" },
+            plasma.ButtonSpec { width: .Fill },p,send(.Stack(.Push(1))))
+        v.on_key(.Tab,ui.Mods { shift: true },send(.Leave(true)))
+        plasma.button_with(mut v,"last",if saved { "Saved tracks" } else { "All tracks" },
+            plasma.ButtonSpec { width: .Fill },p,send(.Stack(.Push(2))))
+        v.on_key(.Tab,ui.Mods {},send(.Leave(false)))
+    })
+}

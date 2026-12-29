@@ -1,0 +1,194 @@
+namespace gallery.tests
+
+test "virtual half open edges, overscan, zero viewport and large geometry" {
+    let rows = plasma.VirtualRows.uniform(1000000,31.0)
+    let mid = rows.range(310.0,62.0,2)
+    assert mid.at.first == 8 && mid.at.end == 14 && mid.at.anchor == 10
+    assert mid.leading == 248.0 && mid.trailing == 30999566.0
+    let partial = rows.range(310.5,62.0,0)
+    assert partial.at.first == 10 && partial.at.end == 13 && partial.at.top == -0.5
+    let end = rows.range(40000000.0,62.0,2)
+    assert end.at.first == 999996 && end.at.end == 1000000 && end.trailing == 0.0
+    assert rows.range(1.0,0.0).at.end == 0
+    assert plasma.VirtualRows.uniform(0,30.0).range(99.0,100.0).at.end == 0
+    let huge = plasma.VirtualRows.uniform(1,1000000000.0)
+    assert huge.range(999999999.0,41.0).offset == 999999959.0
+    assert huge.range(123.0,41.0).at.end == 1
+}
+
+priv fn virtual_track(i: u64) -> plasma.VirtualItem { plasma.VirtualItem { key: i+1 } }
+
+test "variable measured and estimated rows preserve key and inset across edits and clamp on shrink" {
+    let r = plasma.VirtualRows.variable([10.0,0.0,35.0,40.0],20.0)
+    assert r.seek(29.5) == 1 && r.seek(30.0) == 2
+    let window = r.range(12.0,53.0,0)
+    assert window.at.first == 1 && window.at.end == 3 && window.leading == 10.0 && window.trailing == 40.0
+    let s = plasma.VirtualList.new()
+    s.scroll(r,30.0,33.5,virtual_track)
+    let added = plasma.VirtualRows.variable([17.0,10.0,24.0,35.0,40.0],20.0)
+    s.sync(added,30.0,|i| plasma.VirtualItem { key: i },|k| k)
+    assert s.offset == 54.5
+    s.sync(r,30.0,virtual_track,|k| k-1)
+    assert s.offset == 33.5
+    let small = plasma.VirtualRows.uniform(2,20.0)
+    s.sync(small,30.0,virtual_track,|k| k-1)
+    assert s.offset == 10.0
+}
+
+priv struct Tracks {
+    demo: gallery.VirtualDemo = gallery.VirtualDemo {}
+    p: plasma.Palette = plasma.Palette {}
+}
+
+priv fn tracks_draw(s: Tracks, mut v: ui.View<gallery.VirtualDemoEvent>) {
+    v.col("root",ui.Box { w: .Fill }) { mut v => s.demo.render(mut v,s.p,|e| e) }
+}
+
+priv fn tracks_on(mut s: Tracks, move e: gallery.VirtualDemoEvent, move cmds: ui.Cmds<gallery.VirtualDemoEvent>) -> ui.Cmds<gallery.VirtualDemoEvent> {
+    s.demo.handle(e,s.p)
+    move cmds
+}
+
+priv fn tracks_step(s: Tracks, mut w: ui.Scene<gallery.VirtualDemoEvent>) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},tracks_draw)
+}
+
+priv fn tracks_input(mut s: Tracks, mut w: ui.Scene<gallery.VirtualDemoEvent>, e: ui.Input) {
+    w.input_with(mut s,e,tracks_draw,tracks_on)
+    tracks_step(s,mut w)
+}
+
+test "million tracks have one Tab stop, native positions, bounded layout and retained focus" {
+    for theme in 0..3u64 {
+        for compact in [true,false] {
+            let s = Tracks { p: gallery.State { theme,compact }.palette() }
+            let w = ui.Scene.new<gallery.VirtualDemoEvent>(480.0,500.0)
+            let id = ui.key("root").child("tracks")
+            tracks_step(s,mut w)
+            assert w.rect_of(id.index(7)) is .Some(_) && w.rect_of(id.index(8)) is .None
+            let .Some(node) = w.a11y.node(id.index(2)) else { assert false; return }
+            assert node.pos_in_set == 3 && node.set_size == 1000000 && node.value_len > 0
+            tracks_input(mut s,mut w,.Focus(id))
+            tracks_input(mut s,mut w,.Key { key: .Home })
+            assert w.focused() == id && s.demo.list.view.focused && s.demo.list.view.cursor == .Some(1)
+            tracks_input(mut s,mut w,.Key { key: .Down })
+            assert s.demo.list.view.cursor == .Some(2)
+            tracks_input(mut s,mut w,.Key { key: .Down })
+            assert s.demo.list.view.cursor == .Some(4)
+            tracks_input(mut s,mut w,.Key { key: .Up })
+            assert s.demo.list.view.cursor == .Some(2)
+            let box = w.rect_of(id) ?? ui.Rect.zero()
+            tracks_input(mut s,mut w,.Wheel { x: 40.0,y: box.y+15.0,dy: 1000.0 })
+            assert w.focused() == id && w.rect_of(id.index(2)) is .None && s.demo.list.view.cursor == .Some(2)
+            tracks_input(mut s,mut w,.Wheel { x: 40.0,y: box.y+15.0,dy: -1000.0 })
+            assert w.focused() == id && w.rect_of(id.index(2)) is .Some(_) && s.demo.list.view.cursor == .Some(2)
+            tracks_input(mut s,mut w,.Key { key: .PageDown })
+            assert s.demo.list.view.cursor == .Some(8)
+            tracks_input(mut s,mut w,.Key { key: .PageUp })
+            assert s.demo.list.view.cursor == .Some(2)
+            tracks_input(mut s,mut w,.Key { key: .End })
+            assert s.demo.list.view.cursor == .Some(999999) && w.rect_of(id.index(999999)) is .Some(_)
+            assert w.rect_of(id.index(999991)) is .None
+            ui.dispatch_with(mut w,mut s,.Reveal,tracks_draw,tracks_on)
+            tracks_step(s,mut w)
+            assert w.rect_of(id.index(500000)) is .Some(_) && w.focused() == id
+            tracks_input(mut s,mut w,.Key { key: .Tab })
+            assert w.focused() == ui.key("root").child("reveal")
+        }
+    }
+}
+
+test "keyed selection survives filtering and reorder and skips unavailable tracks" {
+    let s = Tracks {}
+    let w = ui.Scene.new<gallery.VirtualDemoEvent>(480.0,500.0)
+    let id = ui.key("root").child("tracks")
+    tracks_step(s,mut w)
+    tracks_input(mut s,mut w,.Focus(id))
+    tracks_input(mut s,mut w,.Key { key: .Home })
+    tracks_input(mut s,mut w,.Key { key: .Down,mods: ui.Mods { shift: true } })
+    tracks_input(mut s,mut w,.Key { key: .Down,mods: ui.Mods { shift: true } })
+    assert s.demo.list.selected.len() == 3 && !s.demo.list.selected.contains(3)
+    tracks_input(mut s,mut w,.Key { key: .Space,mods: ui.Mods { ctrl: true } })
+    assert s.demo.list.selected.len() == 2 && !s.demo.list.selected.contains(4)
+    for e in [gallery.VirtualDemoEvent.Filter,.Reverse,.Filter] {
+        ui.dispatch_with(mut w,mut s,e,tracks_draw,tracks_on)
+        tracks_step(s,mut w)
+        assert s.demo.list.selected.contains(1) && s.demo.list.selected.contains(2)
+    }
+    tracks_input(mut s,mut w,.Key { key: .End })
+    assert s.demo.list.view.cursor == .Some(1)
+    let disabled = w.rect_of(id.index(3)) ?? ui.Rect.zero()
+    tracks_input(mut s,mut w,.Down { x: 40.0,y: disabled.y+5.0 })
+    tracks_input(mut s,mut w,.Up { x: 40.0,y: disabled.y+5.0 })
+    assert s.demo.list.view.cursor == .Some(1)
+}
+
+test "single and none modes, empty and loading states" {
+    for single in [true,false] {
+        let s = Tracks {}
+        s.demo.list.mode = if single { .Single } else { .None }
+        let w = ui.Scene.new<gallery.VirtualDemoEvent>(480.0,500.0)
+        let id = ui.key("root").child("tracks")
+        tracks_step(s,mut w)
+        let row = w.rect_of(id.index(4)) ?? ui.Rect.zero()
+        tracks_input(mut s,mut w,.Down { x: 40.0,y: row.y+5.0 })
+        tracks_input(mut s,mut w,.Up { x: 40.0,y: row.y+5.0 })
+        assert s.demo.list.view.cursor == .Some(4) && s.demo.list.selected.contains(4) == single
+        tracks_input(mut s,mut w,.Key { key: .Up,mods: ui.Mods { shift: true } })
+        assert !s.demo.list.selected.contains(4) && s.demo.list.selected.contains(2) == single
+        s.demo.data.count = 0
+        w.invalidate()
+        tracks_step(s,mut w)
+        assert w.a11y.speak(id.child("status")) == "No items, text"
+        ui.dispatch_with(mut w,mut s,.Loading,tracks_draw,tracks_on)
+        tracks_step(s,mut w)
+        assert w.a11y.speak(id.child("status")) == "Loading, text"
+    }
+}
+
+priv struct MeasuredTracks {
+    rows: plasma.VirtualRows
+    view: plasma.VirtualList = plasma.VirtualList.new()
+}
+
+priv fn measured_draw(s: MeasuredTracks, mut v: ui.View<plasma.VirtualEvent>) {
+    let p = plasma.Palette {}
+    s.view.render(mut v,"measured","Tracks",s.rows,plasma.VirtualSpec { viewport: 60.0,overscan: 0 },
+        p,|e| e,virtual_track,|i| "Entry ${i}",|_k| false,{ mut v,_i,move _row,move text,move palette =>
+            plasma.typography(mut v,"label",text,.Body,palette)
+        })
+}
+
+priv fn measured_on(mut s: MeasuredTracks, move e: plasma.VirtualEvent, move cmds: ui.Cmds<plasma.VirtualEvent>) -> ui.Cmds<plasma.VirtualEvent> {
+    let _ = s.view.handle(s.rows,60.0,e,virtual_track,|k| k-1)
+    move cmds
+}
+
+test "variable list uses the measured bounds for wheel and pointer targeting" {
+    let s = MeasuredTracks { rows: plasma.VirtualRows.variable([30.0,50.0,0.0,60.0],40.0) }
+    let w = ui.Scene.new<plasma.VirtualEvent>(320.0,180.0)
+    let sh = ui.FakeShell {}
+    let id = ui.key("measured")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},measured_draw)
+    assert w.rect_of(id.index(3)) is .None
+    w.input_with(mut s,.Wheel { x: 12.0,y: 20.0,dy: 40.0 },measured_draw,measured_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},measured_draw)
+    let r = w.rect_of(id.index(3)) ?? ui.Rect.zero()
+    assert r.y == 40.0 && r.h == 40.0
+    w.input_with(mut s,.Down { x: 12.0,y: 42.0 },measured_draw,measured_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},measured_draw)
+    assert s.view.cursor == .Some(3) && s.view.offset == 60.0
+}
+
+// Removing the first visible row must not move the rows that remain.
+test "filtering keeps the first surviving row in place" {
+    let rows = plasma.VirtualRows.uniform(1000,20.0)
+    let half = plasma.VirtualRows.uniform(500,20.0)
+    let s = plasma.VirtualList.new()
+    s.scroll(rows,100.0,1005.0,|i| plasma.VirtualItem { key: i })
+    assert s.offset == 1005.0
+    // Row 50 is 5 points above the edge. Row 51 is the first odd one, 15 below.
+    s.sync(half,100.0,|i| plasma.VirtualItem { key: i*2+1 },|k| if k%2 == 1 { k/2 } else { 500u64 })
+    assert s.offset == 485.0
+}

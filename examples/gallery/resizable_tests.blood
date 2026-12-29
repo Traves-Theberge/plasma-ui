@@ -1,0 +1,146 @@
+namespace gallery.tests
+
+struct Desk {
+    demo: gallery.WorkspaceDemo = gallery.WorkspaceDemo {}
+    compact: bool = false
+    rtl: bool = false
+    theme: u64 = 0
+    root: plasma.RootView = plasma.RootView.new(ui.key("workspace-window"))
+}
+
+fn Desk.colors(s: Desk) -> plasma.Palette {
+    let p = if s.theme == 1 { plasma.Palette.light() } else if s.theme == 2 { plasma.Palette.contrast() } else { plasma.Palette {} }
+    if s.compact { p.density = .Compact }
+    move p
+}
+
+priv fn desk_send(e: gallery.WorkspaceEvent) -> gallery.WorkspaceEvent { e }
+
+fn desk_draw(s: Desk, mut v: ui.View<gallery.WorkspaceEvent>) {
+    let dir = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let p = s.colors()
+    v.stack("desk",ui.Box { w: .Fill,h: .Fill,style: dir }) { mut v =>
+        let width = v.width()
+        let height = v.height()
+        s.demo.draw(mut v,width,height,p,desk_send)
+        let _ = s.demo.hint(mut v,s.root,ui.key("desk"),p)
+    }
+}
+
+fn desk_on(mut s: Desk, move event: gallery.WorkspaceEvent, move cmds: ui.Cmds<gallery.WorkspaceEvent>) -> ui.Cmds<gallery.WorkspaceEvent> {
+    let p = s.colors()
+    s.demo.update(event,ui.key("desk"),440.0,280.0,p,mut cmds)
+    move cmds
+}
+
+fn desk_input(mut s: Desk, mut w: ui.Scene<gallery.WorkspaceEvent>, mut sh: ui.FakeShell, input: ui.Input) {
+    w.input_with(mut s,input,desk_draw,desk_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},desk_draw)
+}
+
+priv fn split_root() -> ui.Id { ui.key("desk").child("work").child("split") }
+
+test "split limits, arrows, collapse and nested vertical keys" {
+    for rtl in [false,true] {
+        for compact in [false,true] {
+            let s = Desk { rtl,compact }
+            let w = ui.Scene.new<gallery.WorkspaceEvent>(440.0,280.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},desk_draw)
+            let id = plasma.resize_id(split_root(),0)
+            let r = w.rect_of(id) ?? ui.Rect.zero()
+            assert r.w == plasma.MIN_TARGET && r.h == 280.0 && r.x >= 0.0 && r.x+r.w <= 440.0
+            assert std.text.starts_with(w.a11y.speak(id),"Sources")
+            let node = w.slab.v.decl.find(id) ?? 0u32
+            let range = false
+            for mark in w.slab.v.decl.marks.view_of() {
+                if mark.node == node && mark.extra == ui.engine.MARK_SLIDER {
+                    range = mark.aux0 == std.f32.to_bits(76.0f32) && mark.aux1 == std.f32.to_bits(0.0f32)
+                        && mark.aux2 == std.f32.to_bits(108.0f32)
+                }
+            }
+            assert range
+            desk_input(mut s,mut w,mut sh,.Focus(id))
+            desk_input(mut s,mut w,mut sh,.Key { key: .Right })
+            assert s.demo.panes[0].size == (if rtl { 72.0 } else { 80.0 })
+            desk_input(mut s,mut w,mut sh,.Key { key: .Left,mods: ui.Mods { shift: true } })
+            assert s.demo.panes[0].size == (if rtl { 104.0 } else { 52.0 })
+            desk_input(mut s,mut w,mut sh,.Key { key: .End })
+            assert s.demo.panes[0].size == 108.0 && s.demo.panes[1].size == 64.0
+            desk_input(mut s,mut w,mut sh,.Key { key: .Home })
+            assert s.demo.panes[0].collapsed && w.focused() == id
+            desk_input(mut s,mut w,mut sh,.Key { key: .Enter })
+            assert s.demo.panes[0].size == 108.0
+            desk_input(mut s,mut w,mut sh,.Key { key: .Enter })
+            assert s.demo.panes[0].size == 0.0
+            let nested = split_root().child("pane").index(1).child("body").child("rows")
+            desk_input(mut s,mut w,mut sh,.Focus(plasma.resize_id(nested,0)))
+            desk_input(mut s,mut w,mut sh,.Key { key: .Down })
+            assert s.demo.rows[0].size == 124.0
+            desk_input(mut s,mut w,mut sh,.Key { key: .Up })
+            assert s.demo.rows[0].size == 120.0
+        }
+    }
+}
+
+test "capture outside, cancellation and conservation through repeated drags" {
+    let s = Desk {}
+    let w = ui.Scene.new<gallery.WorkspaceEvent>(440.0,280.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},desk_draw)
+    let id = plasma.resize_id(split_root(),0)
+    for i in 0..48u64 {
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let x = r.x+12.0
+        let y = 12.0+(i%12).to_f32()*12.0
+        desk_input(mut s,mut w,mut sh,.Down { x,y })
+        assert s.demo.drag.active
+        let dest = if i < 2 { -20.0f32 } else { x+(i*37%149).to_f32()-72.0 }
+        desk_input(mut s,mut w,mut sh,.Move { x: dest,y })
+        if i < 2 {
+            assert s.demo.panes[0].collapsed
+            if i == 0 { desk_input(mut s,mut w,mut sh,.Cancel) }
+            else { desk_input(mut s,mut w,mut sh,.Key { key: .Escape }) }
+            assert s.demo.panes[0].size == 76.0 && s.demo.panes[1].size == 96.0
+        }
+        desk_input(mut s,mut w,mut sh,.Up { x: dest,y })
+        let a = s.demo.panes
+        assert !s.demo.drag.active && a[0].size+a[1].size == 172.0 && a[2].size == 72.0
+        assert a[1].size >= 64.0 && (a[0].collapsed || a[0].size >= 52.0)
+    }
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    for _i in 0..2u64 {
+        desk_input(mut s,mut w,mut sh,.Down { x: r.x+12.0,y: 200.0 })
+        desk_input(mut s,mut w,mut sh,.Up { x: r.x+12.0,y: 200.0 })
+    }
+    assert s.demo.panes[0].size == 76.0
+    let a = s.demo.panes
+    for length in [130.0f32,48.0,16.0,440.0,600.0] {
+        let hit = plasma.resize_fit(mut a,length)
+        assert a[0].size+a[1].size+a[2].size+hit*2.0 == length
+        if length == 130.0 { assert a[0].size == 26.0 && a[1].size == 32.0 && a[2].size == 24.0 }
+        if length >= 440.0 { assert a[0].size >= 52.0 && a[1].size >= 64.0 && a[2].size <= 200.0 }
+    }
+}
+
+test "split limits on trailing collapse and resizing the scene through a deficit" {
+    let s = Desk {}
+    let w = ui.Scene.new<gallery.WorkspaceEvent>(440.0,280.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},desk_draw)
+    let id = plasma.resize_id(split_root(),1)
+    desk_input(mut s,mut w,mut sh,.Focus(id))
+    desk_input(mut s,mut w,mut sh,.Key { key: .Enter })
+    assert s.demo.panes[2].collapsed && s.demo.panes[1].size == 168.0
+    desk_input(mut s,mut w,mut sh,.Key { key: .Enter })
+    assert !s.demo.panes[2].collapsed && s.demo.panes[2].size == 72.0
+    for width in [278.0f32,440.0,660.0] {
+        let p = s.colors()
+        s.demo.fit(width,280.0,p)
+        desk_input(mut s,mut w,mut sh,.Resize { width,height: 280.0 })
+        let last = w.rect_of(split_root().child("pane").index(2).child("body")) ?? ui.Rect.zero()
+        assert last.right() == width && last.w == s.demo.panes[2].size && w.focused() == id
+        if width == 278.0 { assert last.w == 24.0 }
+        if width == 660.0 { assert last.w == 200.0 }
+    }
+}

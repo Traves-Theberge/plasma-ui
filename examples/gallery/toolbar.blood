@@ -1,0 +1,93 @@
+namespace gallery
+
+@derive(Copy)
+pub enum BarsEvent { Tools(plasma.BarEvent), Titles(plasma.BarEvent), Rotate, Reset }
+
+pub struct BarsDemo {
+    tools: plasma.Bar
+    titles: plasma.Bar
+    strip: plasma.BarState = plasma.BarState.new()
+    bar: plasma.BarState = plasma.BarState.new()
+    extent: f32 = 320.0
+    last: str = "Ready"
+}
+
+/// Draw directly inside parent. Host is the full-window stack for layer().
+pub fn BarsDemo.new(host: ui.Id, parent: ui.Id, rtl: bool = false) -> BarsDemo {
+    let rotate = parent.child("rotate")
+    let reset = parent.child("reset")
+    let titles = plasma.menubar(host,parent,"titles","Project menus",plasma.KeyGroup { before: reset,after: rotate,rtl },72.0)
+    titles.heading("File",[plasma.MenuEntry { label: "New" },plasma.MenuEntry { label: "Export",kind: .Submenu },
+        plasma.MenuEntry { label: "Audio",depth: 1 },plasma.MenuEntry { label: "Video",depth: 1 }])
+    titles.heading("Edit",[plasma.MenuEntry { label: "Undo" }],true)
+    titles.heading("View",[plasma.MenuEntry { label: "Mixer" },plasma.MenuEntry { label: "Tracks" }])
+    titles.heading("Help",[plasma.MenuEntry { label: "Shortcuts" }])
+    let tools = plasma.toolbar(host,parent,"tools","Transport",plasma.KeyGroup { before: rotate,after: reset,rtl },84.0)
+    tools.tool(plasma.MenuEntry { label: "Add track" },plasma.ToolFace { icon: "+" })
+    tools.tool(plasma.MenuEntry { label: "Record",disabled: true })
+    tools.tool(plasma.MenuEntry { kind: .Rule })
+    tools.tool(plasma.MenuEntry { label: "Loop",kind: .Check(true) })
+    tools.tool(plasma.MenuEntry { label: "Mute",kind: .Check(false) })
+    tools.tool(plasma.MenuEntry { label: "Guide" },plasma.ToolFace { link: true })
+    BarsDemo { tools: move tools,titles: move titles }
+}
+
+pub fn BarsDemo.count(d: BarsDemo, p: plasma.Palette) -> u64 { d.tools.visible(d.extent,p) }
+
+pub fn BarsDemo.handle<Msg>(mut d: BarsDemo, mut root: plasma.RootView, mut cmds: ui.Cmds<Msg>,
+    p: plasma.Palette, event: BarsEvent, send: |BarsEvent| -> Msg) {
+    match event {
+        .Rotate => d.tools.group.axis = if d.tools.group.axis is .Vertical { .Horizontal } else { .Vertical }
+        .Reset => {
+            d.tools.items[3].kind = .Check(true)
+            d.tools.items[4].kind = .Check(false)
+            d.last = "Ready"
+        }
+        .Titles(e) => {
+            if d.titles.handle(mut d.bar,mut root,mut cmds,d.titles.items.len(),e,{ ev => send(.Titles(ev)) }) is .Some(hit) &&
+                hit.entry is .Some(j) { d.last = d.titles.panels[hit.item][j].label.clone() }
+        }
+        .Tools(e) => {
+            let count = d.count(p)
+            if d.tools.handle(mut d.strip,mut root,mut cmds,count,e,{ ev => send(.Tools(ev)) }) is .Some(hit) {
+                let i = hit.item
+                if d.tools.items[i].kind is .Check(on) { d.tools.items[i].kind = .Check(!on) }
+                d.last = d.tools.items[i].label.clone()
+            }
+        }
+    }
+}
+
+pub fn BarsDemo.render<Msg>(d: BarsDemo, mut v: ui.View<Msg>, p: plasma.Palette, send: |BarsEvent| -> Msg) {
+    d.titles.render(mut v,d.bar,d.titles.items.len(),p,{ e => send(.Titles(e)) })
+    plasma.button(mut v,"rotate",if d.tools.group.axis is .Vertical { "Use horizontal toolbar" } else { "Use vertical toolbar" },.Normal,p,send(.Rotate))
+    plasma.group_entry(mut v,d.titles.group,{ nav => send(.Titles(.Nav(nav))) })
+    plasma.group_entry(mut v,d.tools.group,{ nav => send(.Tools(.Nav(nav))) })
+    d.tools.render(mut v,d.strip,d.count(p),p,{ e => send(.Tools(e)) })
+    plasma.button(mut v,"reset","Reset transport",.Quiet,p,send(.Reset))
+    plasma.group_entry(mut v,d.tools.group,{ nav => send(.Tools(.Nav(nav))) })
+    plasma.group_entry(mut v,d.titles.group,{ nav => send(.Titles(.Nav(nav))) })
+    v.text("last",d.last,plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.muted))
+}
+
+pub fn BarsDemo.layer<Msg>(d: BarsDemo, mut v: ui.View<Msg>, root: plasma.RootView, p: plasma.Palette, send: |BarsEvent| -> Msg) {
+    d.titles.layer(mut v,d.bar,root,p,{ e => send(.Titles(e)) })
+    d.tools.layer(mut v,d.strip,root,p,{ e => send(.Tools(e)) })
+}
+
+pub fn BarsDemo.settle<Msg>(mut d: BarsDemo, root: plasma.RootView, mut w: ui.Scene<Msg>, p: plasma.Palette) -> Option<BarsEvent> {
+    let count = d.count(p)
+    if d.titles.settle(mut d.bar,root,mut w,d.titles.items.len()) is .Some(e) { return .Some(.Titles(e)) }
+    if d.tools.settle(mut d.strip,root,mut w,count) is .Some(e) { return .Some(.Tools(e)) }
+    .None
+}
+
+pub fn BarsDemo.filter<Msg>(mut d: BarsDemo, root: plasma.RootView, w: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> plasma.DismissRoute {
+    if d.bar.menu.current() is .Some(_) { d.titles.filter(mut d.bar,root,w,ev) }
+    else { d.tools.filter(mut d.strip,root,w,ev) }
+}
+
+pub fn BarsDemo.dismiss(d: BarsDemo, r: plasma.DismissRequest) -> BarsEvent {
+    if d.bar.menu.current() is .Some(_) { .Titles(.Panel(.Dismiss(r))) }
+    else { .Tools(.Panel(.Dismiss(r))) }
+}

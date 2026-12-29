@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Invoke under the shared lock after building the plain and accessible examples.
 set -euo pipefail
+# Give parallel runs separate PLASMA_SERVER numbers, ten or more apart.
+# xvfb-run -a can hand two simultaneous starts the same display.
 cd "$(dirname "$0")/../../.."
 # Keep each layer and toggle idle measurement on a fresh registry. When two
 # launches shared the same bus we saw intermittent AT-SPI dispatch
@@ -37,5 +39,5 @@ env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$tmp" XDG_RUNTIME_DIR="$tmp" \
     XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" \
     PLASMA_PRIVATE_ATSPI=1 PLASMA_PRIVATE_XVFB=1 ATSPI_LIBEXEC="${ATSPI_LIBEXEC:-/usr/libexec}" \
     GSETTINGS_BACKEND=memory GIO_USE_VFS=local XDG_SESSION_TYPE=x11 \
-    xvfb-run -a -s '-screen 0 1280x1024x24 -dpi 96 -nolisten tcp' \
+    xvfb-run -a -n "${PLASMA_SERVER:-99}" -s '-screen 0 1280x1024x24 -dpi 96 -nolisten tcp' \
     dbus-run-session --config-file="$tmp/bus.conf" -- scripts/native/atspi/session --theme "$@"

@@ -21,16 +21,29 @@ pub struct Button {
 pub fn button_id(root: ui.Id) -> ui.Id { root.child("control") }
 
 pub fn Button.render<Msg>(b: Button, mut v: ui.View<Msg>, key: str, label: str, p: Palette, move msg: Msg) {
-    button_face(b,mut v,key,label,label,false,p,move msg)
+    button_face(b,mut v,key,label,"",label,false,p,move msg)
+}
+
+/// For an action repeated on several items. The item's name is read after
+/// the label but not drawn, so "Retry" is announced as "Retry take two".
+pub fn Button.render_for<Msg>(b: Button, mut v: ui.View<Msg>, key: str, label: str, item: str, p: Palette, move msg: Msg) {
+    button_face(b,mut v,key,label,item,label,false,p,move msg)
 }
 
 /// Supply the action name separately from a single decorative text glyph.
 pub fn Button.icon<Msg>(b: Button, mut v: ui.View<Msg>, key: str, name: str, symbol: str, p: Palette, move msg: Msg) {
     if std.text.trim_start_view(name).len() == 0 { return }
-    button_face(b,mut v,key,name,symbol,true,p,move msg)
+    button_face(b,mut v,key,name,"",symbol,true,p,move msg)
 }
 
-priv fn button_face<Msg>(b: Button, mut v: ui.View<Msg>, key: str, name: str, symbol: str,
+// Extend the label just declared, without building a string each redraw.
+fn name_suffix<Msg>(mut v: ui.View<Msg>, suffix: str) {
+    std.buf.push_str(mut v.decl.bytes.items,suffix)
+    let i = v.decl.len()-1
+    v.decl.text_len[i] = v.decl.bytes.len().to_u32()-v.decl.text_at[i]
+}
+
+priv fn button_face<Msg>(b: Button, mut v: ui.View<Msg>, key: str, name: str, item: str, symbol: str,
     square: bool, p: Palette, move msg: Msg) {
     let m = p.metrics()
     let h = m.height(match b.size {
@@ -60,6 +73,10 @@ priv fn button_face<Msg>(b: Button, mut v: ui.View<Msg>, key: str, name: str, sy
             font: ui.Font.sized(0.0,0u8), color: .Some(ui.Color.clear()), pad: ui.Insets.zero()
         })
         v.button_box("control",name,.Fill,.Fill,style,move msg)
+        if item.len > 0 {
+            name_suffix(mut v," ")
+            name_suffix(mut v,item)
+        }
         let fallback = b.loading && std.text.trim_start_view(b.loading_label).len() == 0
         if b.loading && !fallback { v.describe(ui.DISABLED,b.loading_label) }
         else if blocked { v.describe(ui.DISABLED,if b.loading { "Working" } else { "" }) }

@@ -36,7 +36,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     }
     if msg is .More(_) {
         if s.page == SLIDER && s.root.depth() == 0 {
-            if move msg is .More(event) { s.more.handle(move event,mut cmds) }
+            let p = s.palette()
+            if move msg is .More(event) { s.more.handle(mut s.root,p,move event,mut cmds) }
         }
         return move cmds
     }
@@ -192,6 +193,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
     needs { AppearanceHost, ui.WindowHost, plasma.typeset.Host } {
     schedule.invalidate(appearance.sync(mut state,mut window))
     schedule.invalidate(settle_share(mut state,now,{ text => window.clipboard_write(text) }))
+    schedule.invalidate(settle_code(mut state,now,{ text => window.clipboard_write(text) }))
     if !schedule.visible() { return false }
     if state.notifications.active { schedule.invalidate(notification_tick(mut state.notifications,scene,now)) }
     if state.surfaces.active { schedule.invalidate(surface_tick(mut state,scene,now)) }
@@ -210,7 +212,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
 pub fn poll_delay(state: State, appearance: Appearance, timer: DemoClock,
     schedule: plasma.WindowSchedule, now: u64) -> u64 {
     let visual = state.motion.slide.wakeup().join(state.motion.knob.wakeup()).join(timer.interval.wakeup()).join(timer.alert.wakeup()).join(state.surfaces.wakeup())
-        .join(state.notifications.queue.wakeup()).join(state.loading.clock.wakeup()).join(state.inputs.share_wakeup())
+        .join(state.notifications.queue.wakeup()).join(state.loading.clock.wakeup()).join(state.inputs.share_wakeup()).join(state.more.code.block.copy.wakeup())
     appearance.wait_ms(schedule.wakeup(visual).wait_ms(now,IDLE_MS))
 }
 
@@ -259,7 +261,7 @@ pub fn main() -> u8 {
             }
             let after = std.perf.now_ns()
             let wait = poll_delay(state,appearance,timer,schedule,after)
-            if state.inputs.active || state.notifications.active || state.surfaces.active || state.page == 8 || state.shows_menus() || state.shows_commands() || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
+            if state.inputs.active || state.notifications.active || state.surfaces.active || state.page == 8 || state.shows_menus() || state.shows_bars() || state.shows_nav() || state.shows_commands() || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
                 let count = window.poll_window(wait,mut events,mut scene,ui.OutlineText {})
                 for i in 0..count {
                     if state.inputs.active && filter_inputs(mut state,mut scene,window,events[i]) { continue }

@@ -26,8 +26,8 @@ test "Back returns focus to the opened example, then to More, and Reset keeps th
     assert !s.more.active
 }
 
-// The Scroll Area example maps its messages through View.scope, which costs three
-// allocations per redraw. The control itself allocates nothing.
+// The Scroll Area, Code Block and Diff map their messages through View.scope,
+// which allocates on every redraw. Nothing else here does.
 test "warm redraws use no Blood heap outside a mapped scope" {
     for page in gallery.MORE_PAGES {
         let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true, page } }
@@ -44,6 +44,30 @@ test "warm redraws use no Blood heap outside a mapped scope" {
             let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
         }
         let used = std.perf.heap_allocs()-before
-        assert used == if page == .Scroll { 300 } else { 0 }
+        assert used == if page == .Scroll { 300 } else if page == .Code { 200 } else { 0 }
+    }
+}
+
+// Leaving the page or resetting it with a menu open must not leave the menu
+// registered, or it would block input on the page behind it.
+test "a toolbar menu opens above the page and goes away with it" {
+    for leave in 0..3u64 {
+        let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true, page: .Bars } }
+        let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+        let sh = ui.FakeShell {}
+        for _ in 0..3u64 {
+            w.invalidate()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            gallery.settle_more(mut s,mut w)
+        }
+        let first = s.more.bars.titles.id(0)
+        assert w.rect_of(first) is .Some(_)
+        ui.dispatch_with(mut w,mut s,.More(.Bars(.Titles(.Nav(.Activate(first))))),gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        gallery.settle_more(mut s,mut w)
+        assert s.root.overlay_count() == 1
+        ui.dispatch_with(mut w,mut s,if leave == 0 { .More(.Back) } else if leave == 1 { .Page(3) } else { .Reset },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.root.overlay_count() == 0
     }
 }

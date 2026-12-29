@@ -1,0 +1,40 @@
+namespace gallery
+
+@derive(Copy)
+pub enum StatusBarEvent { Act(u64), Connect }
+
+/// The application owns the connection and mute state.
+@derive(Copy)
+pub struct StatusBarDemo {
+    connected: bool = true
+    muted: bool = false
+}
+
+const STATUS_MUTE: u64 = 4
+
+fn StatusBarDemo.handle(mut s: StatusBarDemo, event: StatusBarEvent) {
+    match event {
+        .Connect => s.connected = !s.connected
+        .Act(i) => if i == STATUS_MUTE && s.connected { s.muted = !s.muted }
+    }
+}
+
+/// Said once when the link changes. The bar itself stays silent.
+fn StatusBarDemo.feedback(s: StatusBarDemo) -> str { if s.connected { "" } else { "BEACN Mic disconnected" } }
+
+fn StatusBarDemo.view<Msg>(s: StatusBarDemo, mut v: ui.View<Msg>, p: plasma.Palette, width: f32,
+    send: |StatusBarEvent| -> Msg) {
+    let items = [
+        plasma.StatusItem { key: "link",text: if s.connected { "BEACN Mic connected" } else { "BEACN Mic disconnected" },
+            tone: .Some(if s.connected { .Success } else { .Error }) },
+        plasma.StatusItem { key: "rate",text: "48 kHz",side: .Trailing,optional: true,disabled: !s.connected },
+        plasma.StatusItem { key: "latency",text: "Latency 6 ms",side: .Trailing,optional: true,disabled: !s.connected },
+        plasma.StatusItem { key: "profile",text: "Profile Evening stream",optional: true },
+        plasma.StatusItem { key: "mute",text: if s.muted { "Unmute mic" } else { "Mute mic" },side: .Trailing,
+            action: true,disabled: !s.connected }
+    ]
+    v.col("window",ui.Box { w: .Fill,gap: p.metrics().gap }) { mut v =>
+        plasma.button(mut v,"connect",if s.connected { "Disconnect" } else { "Reconnect" },.Normal,p,send(.Connect))
+        plasma.status_bar(mut v,"bar","Device status",items,width,p,|i| send(.Act(i)))
+    }
+}

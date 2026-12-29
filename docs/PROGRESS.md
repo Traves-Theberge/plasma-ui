@@ -4,26 +4,26 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **19 of 36 milestones complete** · **85 of 153 capabilities verified** · 22 partial · 46 missing
+**Measured on 2026-12-28** · **21 of 36 milestones complete** · **104 of 153 capabilities verified** · 21 partial · 28 missing
 
-**In progress** · [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) · 0 of 4 checks complete for Virtualization
+**In progress** · [8.4 Tasks, tools and results](PARITY.md#84-tasks-tools-and-results) · 0 of 4 checks complete for Task
 
-**Up next** · Virtual List → List → Drag and drop → Tabs
+**Up next** · Drag and drop → Tabs → Menu → Dropdown Menu
 
 **[On hold](#on-hold)** · Slider, Text and font metrics
 
 <!-- /summary -->
 
-## Now · Virtualization
+## Now · Task
 
-**Goal** · Give long collections one tested way to draw only the rows in view.
+**Goal** · Show one unit of work with its progress, details, failure and retry.
 
-- [ ] Agree the contract for keyed ranges, overscan, variable heights and focus retention.
-- [ ] Test ranges, changes above the view, focus on a row that leaves and very long lists.
+- [ ] Agree the shared step states and who owns timing, retry and disclosure.
+- [ ] Test each state, keyboard disclosure, retry, long text and right-to-left layout.
 - [ ] Check it in private windows across themes and densities, with a screen reader.
 - [ ] Measure redraw and idle costs and verify the Input Overlay consumer.
 
-**What follows** · Virtual List and List, which complete milestone 5.1.
+**What follows** · Plan, Tool, Queue, Reasoning, Chain of Thought and Confirmation, which share the same step states.
 
 ## On hold
 
@@ -60,6 +60,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-28 | Virtualization and 18 more capabilities passed together in the working tree, covering bars, trees, lists, resizable panes, navigation, code, diffs and conversations. The audit moved from 85 HAVE / 22 PARTIAL / 46 MISSING to 104 / 21 / 28 and from 19 to 21 of 36 milestones. Scroll Area no longer adopts an old scroll position when its state is replaced. All 486 gallery tests, 48 private windows, Orca and Input Overlay passed. | [Checks and costs](workspace-checks.md), [captures](screenshots/README.md#workspace-examples) |
 | 2026-12-28 | Ten capabilities passed together in the working tree: Rating, Color Picker, Scroll Area, Scrollbar, Scroll Fade, Collapsible, Accordion, Breadcrumb, Pagination and Stepper. The audit moved from 75 HAVE / 22 PARTIAL / 56 MISSING to 85 / 22 / 46, still with 19 of 36 milestones complete. Slider gained a two-thumb interval and is on hold for assistive value setting. All 440 gallery tests, 12 private window combinations, Orca and Input Overlay passed. | [Checks and costs](example-checks.md), [captures](screenshots/README.md#examples-behind-more) |
 | 2026-12-28 | Clipboard closed milestone 4.3 in the working tree. The audit moved from 74 HAVE / 22 PARTIAL / 57 MISSING to 75 / 22 / 56 and from 18 to 19 of 36 milestones. All 398 gallery tests, 12 private window combinations, Orca, the bridge and Input Overlay passed. The copy button shows success for two seconds and keeps a refusal until the next result. Button can now show a vector icon. | [Contract, checks and costs](copy-button.md), [captures](screenshots/README.md#copy-button) |
 | 2026-12-28 | Clipboard integration passed in the working tree. The audit moved from 73 HAVE / 23 PARTIAL / 57 MISSING to 74 / 22 / 57. Milestone 4.3 is at 4 of 5, with 18 of 36 milestones complete. All 394 gallery tests, 12 private window combinations with a real clipboard, X11, the bridge and Input Overlay passed. Session notes can copy, cut and paste, and no longer draws blank past its 64th line. | [Behavior, limits, checks and costs](clipboard.md), [captures](screenshots/README.md#clipboard) |
@@ -243,10 +244,10 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 5/5 | 16/16 | 0 | 0 |
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 3/4 | 16/17 | 1 | 0 |
-| [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 8/22 | 7 | 7 |
-| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 10 | 8 |
-| [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 0/14 | 2 | 12 |
-| [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 0/4 | 0/20 | 1 | 19 |
+| [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 2/4 | 16/22 | 6 | 0 |
+| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 3/18 | 10 | 5 |
+| [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 7/14 | 2 | 5 |
+| [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 0/4 | 1/20 | 1 | 18 |
 
 | Milestone | Status | Verified | Next capability |
 |---|---|---:|---|
@@ -271,21 +272,21 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) | Complete | 4/4 | — |
 | [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) | Complete | 5/5 | — |
 | [4.4 Value pickers](PARITY.md#44-value-pickers) | On hold | 2/3 | — |
-| [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) | **In progress** | 3/6 | Virtualization |
-| [5.2 Collection interactions](PARITY.md#52-collection-interactions) | Planned | 2/5 | Drag and drop |
-| [5.3 Menus](PARITY.md#53-menus) | Planned | 0/5 | Menu |
-| [5.4 Navigation and wayfinding](PARITY.md#54-navigation-and-wayfinding) | Planned | 3/6 | Navigation Menu |
+| [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) | Complete | 6/6 | — |
+| [5.2 Collection interactions](PARITY.md#52-collection-interactions) | Planned | 3/5 | Drag and drop |
+| [5.3 Menus](PARITY.md#53-menus) | Planned | 1/5 | Menu |
+| [5.4 Navigation and wayfinding](PARITY.md#54-navigation-and-wayfinding) | Complete | 6/6 | — |
 | [6.1 Search and selection](PARITY.md#61-search-and-selection) | Planned | 0/4 | Select |
 | [6.2 Date entry and settings](PARITY.md#62-date-entry-and-settings) | Planned | 0/5 | Calendar |
-| [6.3 Tables and trees](PARITY.md#63-tables-and-trees) | Planned | 0/3 | Table |
-| [6.4 Desktop workspaces](PARITY.md#64-desktop-workspaces) | Planned | 0/6 | Resizable |
+| [6.3 Tables and trees](PARITY.md#63-tables-and-trees) | Planned | 1/3 | Table |
+| [6.4 Desktop workspaces](PARITY.md#64-desktop-workspaces) | Planned | 2/6 | Dock |
 | [7.1 Charts and galleries](PARITY.md#71-charts-and-galleries) | Planned | 0/3 | Chart |
-| [7.2 Editors and code](PARITY.md#72-editors-and-code) | Planned | 0/4 | Editor |
-| [7.3 Messages and media](PARITY.md#73-messages-and-media) | Planned | 0/7 | Attachment |
+| [7.2 Editors and code](PARITY.md#72-editors-and-code) | Planned | 2/4 | Editor |
+| [7.3 Messages and media](PARITY.md#73-messages-and-media) | Planned | 5/7 | Speech |
 | [8.1 Conversation workflows](PARITY.md#81-conversation-workflows) | Planned | 0/5 | Chain of Thought |
-| [8.2 Context and prompts](PARITY.md#82-context-and-prompts) | Planned | 0/5 | File Tree |
+| [8.2 Context and prompts](PARITY.md#82-context-and-prompts) | Planned | 1/5 | Inline Citation |
 | [8.3 Agent activity and sources](PARITY.md#83-agent-activity-and-sources) | Planned | 0/5 | Queue |
-| [8.4 Tasks, tools and results](PARITY.md#84-tasks-tools-and-results) | Planned | 0/5 | Suggestion |
+| [8.4 Tasks, tools and results](PARITY.md#84-tasks-tools-and-results) | **In progress** | 0/5 | Task |
 
 <!-- /map -->
 

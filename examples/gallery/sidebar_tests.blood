@@ -1,0 +1,78 @@
+namespace gallery.tests
+
+test "sidebar roves, skips disabled items, searches and keeps inner focus in icon mode" {
+    for compact in [true,false] {
+        for theme in 0..3u64 {
+            let s = Desk { compact,theme }
+            let w = ui.Scene.new<gallery.WorkspaceEvent>(440.0,280.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},desk_draw)
+            let root = gallery.workspace_sidebar(ui.key("desk"))
+            let toggle = root.child("toggle").child("action")
+            let tracks = plasma.sidebar_id(root,"tracks")
+            let mix = plasma.sidebar_id(root,"mix")
+            let live = plasma.sidebar_id(root,"live")
+            let local = plasma.sidebar_id(root,"local")
+            let files = plasma.sidebar_id(root,"files")
+            assert std.text.starts_with(w.a11y.speak(toggle),"Toggle navigation")
+            assert std.text.starts_with(w.a11y.speak(tracks),"Tracks")
+            assert w.a11y.node(toggle) is .Some(n) && (n.flags & ui.EXPANDED) != 0
+            assert w.a11y.node(tracks) is .Some(n) && (n.flags & ui.SELECTED) != 0
+            assert w.a11y.node(live) is .Some(n) && (n.flags & ui.DISABLED) != 0
+            desk_input(mut s,mut w,mut sh,.Focus(toggle))
+            desk_input(mut s,mut w,mut sh,.Key { key: .Tab })
+            assert w.focused() == tracks
+            desk_input(mut s,mut w,mut sh,.Key { key: .Down })
+            assert w.focused() == mix && s.demo.current == 1
+            desk_input(mut s,mut w,mut sh,.Key { key: .Enter })
+            assert s.demo.current == 2
+            desk_input(mut s,mut w,mut sh,.Key { key: .Down })
+            assert w.focused() == local
+            desk_input(mut s,mut w,mut sh,.Key { key: .End })
+            assert w.focused() == files
+            desk_input(mut s,mut w,mut sh,.Key { key: .Up })
+            desk_input(mut s,mut w,mut sh,.Key { key: .Enter })
+            assert !s.demo.open && w.rect_of(files) is .None && w.focused() == local
+            desk_input(mut s,mut w,mut sh,.Key { key: .Home })
+            assert w.focused() == tracks
+            desk_input(mut s,mut w,mut sh,.Commit { text: "m" })
+            assert w.focused() == mix
+            ui.dispatch_with(mut w,mut s,.Toggle,desk_draw,desk_on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},desk_draw)
+            assert w.a11y.node(toggle) is .Some(n) && (n.flags & ui.EXPANDED) == 0
+            assert w.focused() == mix && s.demo.side.icons && std.text.starts_with(w.a11y.speak(mix),"Mixer")
+            assert w.rect_of(ui.key("desk").child("workspace-tip").child("panel")) is .Some
+            desk_input(mut s,mut w,mut sh,.Key { key: .Escape })
+            assert w.rect_of(ui.key("desk").child("workspace-tip")) is .None
+            desk_input(mut s,mut w,mut sh,.Key { key: .Tab })
+            assert w.focused() == root.child("edge").child("action") && std.text.starts_with(w.a11y.speak(w.focused()),"Switch side")
+            desk_input(mut s,mut w,mut sh,.Key { key: .Tab,mods: ui.Mods { shift: true } })
+            assert w.focused() == mix
+            desk_input(mut s,mut w,mut sh,.Key { key: .Escape })
+            assert w.rect_of(ui.key("desk").child("workspace-tip")) is .None
+            let r = w.rect_of(live) ?? ui.Rect.zero()
+            desk_input(mut s,mut w,mut sh,.Move { x: r.x+10.0,y: r.y+10.0 })
+            assert w.rect_of(ui.key("desk").child("workspace-tip").child("panel")) is .Some
+            desk_input(mut s,mut w,mut sh,.Activate { id: live })
+            assert s.demo.current == 2 && w.focused() != live
+        }
+    }
+}
+
+test "sidebar logical edge mirrors and narrow offers request a sheet" {
+    for rtl in [true,false] {
+        let s = Desk { rtl }
+        let sh = ui.FakeShell {}
+        let w = ui.Scene.new<gallery.WorkspaceEvent>(440.0,280.0)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},desk_draw)
+        let root = gallery.workspace_sidebar(ui.key("desk"))
+        let r = w.rect_of(root) ?? ui.Rect.zero()
+        assert r.w == 148.0 && r.x == (if rtl { 292.0 } else { 0.0 })
+        desk_input(mut s,mut w,mut sh,.Activate { id: root.child("edge") })
+        let after = w.rect_of(root) ?? ui.Rect.zero()
+        assert after.x == (if rtl { 0.0 } else { 292.0 })
+        assert s.demo.side.overlay(399.0) && !s.demo.side.overlay(400.0)
+        let sheet = s.demo.side.sheet("Workspace",if rtl { .RightToLeft } else { .LeftToRight },s.colors())
+        assert sheet.edge is .End
+    }
+}

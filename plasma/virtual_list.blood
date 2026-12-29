@@ -1,0 +1,277 @@
+namespace plasma
+
+/// Logical points. Keep variable prefixes in the model and rebuild on data
+/// changes only. Uniform geometry needs no backing storage.
+pub struct VirtualRows {
+    priv count: u64 = 0
+    priv step: f64 = 0.0
+    priv ends: Vec<f64> = []
+}
+
+pub fn VirtualRows.uniform(count: u64, height: f32) -> VirtualRows {
+    VirtualRows { count,step: std.num.max<f32>(1.0,scroll_length(height)).to_f64() }
+}
+
+/// Nonpositive or nonfinite measurements use the estimate.
+pub fn VirtualRows.variable(heights: [f32], estimate: f32) -> VirtualRows {
+    let r = VirtualRows { count: heights.len }
+    let total = 0.0f64
+    for h in heights {
+        let size = if scroll_length(h) > 0.0 { h } else { scroll_length(estimate) }
+        total += std.num.max<f32>(1.0,size).to_f64()
+        r.ends.push(total)
+    }
+    move r
+}
+
+pub fn VirtualRows.len(r: VirtualRows) -> u64 { r.count }
+
+pub fn VirtualRows.top(r: VirtualRows, index: u64) -> f64 {
+    let n = std.num.min<u64>(index,r.count)
+    if n == 0 { 0.0 } else if r.step > 0.0 { n.to_f64()*r.step } else { r.ends[n-1] }
+}
+
+/// First row whose bottom is strictly after y, or count at the end.
+pub fn VirtualRows.seek(r: VirtualRows, y: f64) -> u64 {
+    if y <= 0.0 || r.count == 0 { return 0 }
+    if y >= r.top(r.count) { return r.count }
+    if r.step > 0.0 { return (y/r.step).to_u64() }
+    let lo = 0u64
+    let hi = r.count
+    while lo < hi {
+        let mid = lo+(hi-lo)/2
+        if r.ends[mid] <= y { lo = mid+1 } else { hi = mid }
+    }
+    lo
+}
+
+pub struct VirtualRange {
+    at: ui.ListAt
+    offset: f64
+    leading: f64
+    trailing: f64
+}
+
+priv fn VirtualRows.bound(r: VirtualRows, offset: f64, viewport: f32) -> f64 {
+    if scroll_length(viewport) == 0.0 || !(offset > 0.0) { return 0.0 }
+    std.num.max<f64>(0.0,std.num.min<f64>(offset,r.top(r.count)-viewport.to_f64()))
+}
+
+/// Half-open draw interval at.first..at.end. Overscan is in rows on each side.
+pub fn VirtualRows.range(r: VirtualRows, offset: f64, viewport: f32, overscan: u64 = 1) -> VirtualRange {
+    let y = r.bound(offset,viewport)
+    let total = r.top(r.count)
+    if r.count == 0 || scroll_length(viewport) == 0.0 {
+        return VirtualRange { at: ui.ListAt { count: r.count,..ui.ListAt.none() },offset: y,leading: 0.0,trailing: total }
+    }
+    let anchor = std.num.min<u64>(r.count-1,r.seek(y))
+    let first = anchor.saturating_sub(overscan)
+    let edge = y+viewport.to_f64()
+    let end = r.seek(edge)
+    if end < r.count && r.top(end) < edge { end += 1 }
+    end += std.num.min<u64>(overscan,r.count-end)
+    let at = ui.ListAt { first,end,anchor,top: (r.top(anchor)-y).to_f32(),sticky: .None,count: r.count }
+    VirtualRange { at,offset: y,leading: r.top(first),trailing: total-r.top(end) }
+}
+
+/// Keys are unique across rows and headings. index(key) returns count if absent.
+@derive(Copy)
+pub struct VirtualItem {
+    key: u64
+    disabled: bool = false
+    heading: bool = false
+}
+
+fn VirtualItem.enabled(item: VirtualItem) -> bool { !item.disabled && !item.heading }
+
+@derive(Copy)
+pub enum VirtualEvent {
+    Focus(bool)
+    Wheel(f32)
+    Press(f32,ui.Mods)
+    Key(ui.KeyIn,ui.Mods)
+}
+
+pub struct VirtualList {
+    offset: f64 = 0.0
+    cursor: Option<u64> = .None
+    focused: bool = false
+    // Say the list's name on arrival, then only the rows.
+    priv arrived: bool = false
+    // The first visible row and the ones after it, with their distance from
+    // the top edge. Filtering may remove the first few.
+    priv anchors: [Option<u64>;8] = [.None;8]
+    priv tops: [f64;8] = [0.0;8]
+}
+
+pub fn VirtualList.new() -> VirtualList { VirtualList {} }
+
+/// Call at initialization and after changing order, heights or viewport.
+/// Keeps the first visible row that still exists in place. If none of the
+/// first eight survive, the previous absolute position stays.
+pub fn VirtualList.sync(mut s: VirtualList, r: VirtualRows, viewport: f32,
+    item: |u64| -> VirtualItem, index: |u64| -> u64) {
+    for n in 0..8u64 {
+        let .Some(k) = s.anchors[n] else { break }
+        let i = index(k)
+        if i >= r.count { continue }
+        let height = r.top(i+1)-r.top(i)
+        s.offset = r.top(i)-(if s.tops[n] > -height { s.tops[n] } else { 1.0-height })
+        break
+    }
+    s.scroll(r,viewport,s.offset,item)
+}
+
+pub fn VirtualList.scroll(mut s: VirtualList, r: VirtualRows, viewport: f32, offset: f64, item: |u64| -> VirtualItem) {
+    s.offset = r.bound(offset,viewport)
+    let first = r.seek(s.offset)
+    for n in 0..8u64 {
+        let i = first+n
+        s.anchors[n] = if i < r.count { .Some(item(i).key) } else { .None }
+        s.tops[n] = r.top(i)-s.offset
+    }
+}
+
+/// Reveal without changing selection or keyboard focus.
+pub fn VirtualList.reveal(mut s: VirtualList, r: VirtualRows, viewport: f32, key: u64,
+    item: |u64| -> VirtualItem, index: |u64| -> u64) {
+    let i = index(key)
+    if i >= r.count { return }
+    let top = r.top(i)
+    let bottom = r.top(i+1)
+    let y = if top < s.offset || bottom-top >= viewport.to_f64() { top }
+        else { std.num.max<f64>(s.offset,bottom-viewport.to_f64()) }
+    s.scroll(r,viewport,y,item)
+}
+
+priv fn VirtualRows.enabled_at(r: VirtualRows, start: u64, forward: bool, item: |u64| -> VirtualItem) -> u64 {
+    let i = start
+    while i < r.count {
+        if item(i).enabled() { return i }
+        if forward { i += 1 } else if i > 0 { i -= 1 } else { break }
+    }
+    r.count
+}
+
+/// Returns the destination index for activation or movement. Wheel never
+/// changes the cursor. Native focus stays on the stable list container.
+pub fn VirtualList.handle(mut s: VirtualList, r: VirtualRows, viewport: f32, event: VirtualEvent,
+    item: |u64| -> VirtualItem, index: |u64| -> u64) -> Option<u64> {
+    let current = if s.cursor is .Some(k) { index(k) } else { r.count }
+    let i = current
+    if !(event is .Wheel) { s.arrived = event is .Focus(true) }
+    match event {
+        .Focus(on) => {
+            s.focused = on
+            if on && (current >= r.count || !item(current).enabled()) {
+                let first = r.enabled_at(r.seek(s.offset),true,item)
+                s.cursor = if first < r.count { .Some(item(first).key) } else { .None }
+            }
+            return .None
+        }
+        .Wheel(dy) => { s.scroll(r,viewport,s.offset+dy.to_f64(),item); return .None }
+        .Press(y,_) => {
+            if y < 0.0 || y >= viewport { return .None }
+            i = r.seek(s.offset+y.to_f64())
+        }
+        .Key(key,_) => {
+            if r.count == 0 { return .None }
+            let last = r.count-1
+            let forward = key is .Down | .Home | .PageDown
+            i = match key {
+                .Home => 0
+                .End => last
+                .Space | .Enter => current
+                .Up | .Down | .PageUp | .PageDown => {
+                    if current >= r.count { r.seek(s.offset) }
+                    else if key is .Up { current.saturating_sub(1) }
+                    else if key is .Down { std.num.min<u64>(last,current+1) }
+                    else if forward { std.num.min<u64>(last,std.num.max<u64>(current+1,r.seek(r.top(current)+viewport.to_f64()))) }
+                    else { std.num.min<u64>(current.saturating_sub(1),r.seek(r.top(current)-viewport.to_f64())) }
+                }
+                _ => return .None
+            }
+            if !(key is .Space | .Enter) {
+                let target = r.enabled_at(i,forward,item)
+                if target == r.count && key is .PageDown | .PageUp { i = r.enabled_at(i,!forward,item) }
+                else { i = target }
+            }
+        }
+    }
+    if i >= r.count || !item(i).enabled() { return .None }
+    let k = item(i).key
+    s.cursor = .Some(k)
+    s.reveal(r,viewport,k,item,index)
+    .Some(i)
+}
+
+priv fn virtual_input<Msg>(move ev: ui.InputEvent, offset: f64, limit: f64, send: |VirtualEvent| -> Msg) -> ui.Reply<Msg> {
+    match ev.kind {
+        .Focus => .Send(send(.Focus(true)))
+        .Blur => .Send(send(.Focus(false)))
+        .Wheel { dy,.. } => {
+            if std.f32.is_finite(dy) && ((dy > 0.0 && offset < limit) || (dy < 0.0 && offset > 0.0)) {
+                return .Send(send(.Wheel(dy)))
+            }
+            .Pass
+        }
+        .Down { button: .Left,.. } => .Send(send(.Press(ev.y,ev.mods)))
+        .Key { key,.. } => {
+            if !ev.mods.cmd && !ev.mods.opt && key is .Up | .Down | .PageDown | .PageUp | .Home | .End | .Space | .Enter {
+                return .Send(send(.Key(key,ev.mods)))
+            }
+            .Pass
+        }
+        _ => .Pass
+    }
+}
+
+@derive(Copy)
+pub struct VirtualSpec {
+    viewport: f32
+    overscan: u64 = 1
+    selectable: bool = false
+}
+
+/// Use noninteractive content. The row's accessible value names the item,
+/// and Blood supplies native ListItem position and set size from ListAt.
+@inline
+pub fn VirtualList.render<Msg>(s: VirtualList, mut v: ui.View<Msg>, key: str, label: str,
+    r: VirtualRows, spec: VirtualSpec, p: Palette, send: |VirtualEvent| -> Msg,
+    item: |u64| -> VirtualItem, name: |u64| -> str, selected: |u64| -> bool,
+    body: |mut ui.View<Msg>,u64,move VirtualItem,move str,move Palette| -> ()) {
+    if scroll_length(spec.viewport) == 0.0 { return }
+    let window = r.range(s.offset,spec.viewport,spec.overscan)
+    let at = window.at
+    let limit = r.top(r.count)-spec.viewport.to_f64()
+    let surface = v.style(ui.Style { bg: .Some(ink(p.surface)),clip_children: true })
+    let list = v.open_list(key,ui.Box { w: .Fill,h: .Fixed(spec.viewport),style: surface },at)
+    let current = r.count
+    for i in at.first..at.end {
+        let row = item(i)
+        let active = s.focused && s.cursor == .Some(row.key) && row.enabled()
+        if active { current = i }
+        let chosen = spec.selectable && !row.heading && selected(row.key)
+        let fill = if chosen { p.selected_fill() } else { ink(p.surface) }
+        let style = v.style(ui.Style { bg: .Some(fill),clip_children: true,radius: p.tokens.corners.row,
+            border_w: p.tokens.interaction.stroke,border: .Some(if active { ink(p.focus) } else { fill }) })
+        let group = v.open_row_ix(row.key,ui.Box { w: .Fill,h: .Fixed((r.top(i+1)-r.top(i)).to_f32()),
+            align: .Center,pad: ui.Insets.xy(p.tokens.space.inset,0.0),style })
+        let flags = if chosen { ui.SELECTABLE | ui.SELECTED } else if spec.selectable && !row.heading { ui.SELECTABLE } else { 0u8 }
+        let text = name(i)
+        v.describe(if row.disabled { flags | ui.DISABLED } else { flags },text)
+        if row.heading { v.describe_heading() }
+        let palette = p
+        body(mut v,i,move row,move text,move palette)
+        v.end(move group)
+    }
+    v.end(move list)
+    v.describe_pane_title(label)
+    // Focus stays on the list, so its own value has to name the current row.
+    if current < r.count {
+        let on = spec.selectable && selected(item(current).key)
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { 0u8 },if s.arrived { "${label}, ${name(current)}, ${current+1} / ${r.count}" }
+            else { "${name(current)}, ${current+1} / ${r.count}" })
+    } else { v.describe(0u8,label) }
+    v.on_input(|move ev| virtual_input(move ev,window.offset,limit,send))
+}

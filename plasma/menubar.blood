@@ -1,0 +1,206 @@
+namespace plasma
+
+/// Horizontal menu headings. Choose a width that fits the longest title.
+pub fn menubar(host: ui.Id, parent: ui.Id, move key: str, move name: str, group: KeyGroup, width: f32) -> Bar {
+    Bar { host,parent,key: move key,name: move name,group: KeyGroup { axis: .Horizontal,..group },width,menus: true }
+}
+
+pub fn Bar.heading(mut b: Bar, move label: str, move entries: Vec<MenuEntry>, disabled: bool = false) {
+    if !b.menus || std.text.trim_start_view(label).len() == 0 { return }
+    let live = false
+    for item in entries {
+        if item.depth == 0 && !item.disabled && !(item.kind is .Rule | .Heading) { live = true }
+    }
+    b.items.push(MenuEntry { label: move label,disabled: disabled || !live })
+    b.panels.push(move entries)
+}
+
+pub fn Bar.entries(b: Bar, s: BarState) -> [MenuEntry] {
+    if b.menus && s.active < b.panels.len() { return b.panels[s.active].view_of() }
+    b.items.view_of()[std.num.min<u64>(s.start,b.items.len())..b.items.len()]
+}
+
+pub fn Bar.panel(b: Bar, i: u64) -> Menu {
+    let label = if i < b.items.len() { b.items[i].label.clone() } else { b.more.clone() }
+    Menu.new(b.host,b.id(i),"${b.key}-panel",move label)
+}
+
+fn Bar.popup(b: Bar, i: u64) -> Popup { Popup.new(b.host,b.id(i),"${b.key}-panel") }
+
+/// The open panel owns its own typeahead. Closed headings use the same
+/// repeated-letter and timed prefix convention without registering a popup.
+fn Bar.find_title(b: Bar, mut s: BarState, from: u64, ch: u32, at: u64) -> u64 {
+    let c = std.text.Char.check(ch) ?? return from
+    let letter = ""
+    letter.push_char(c)
+    let lower = std.text.lower(letter)
+    if at < s.at || at-s.at > 700_000_000 { s.typed = "" }
+    s.at = at
+    if lower != s.typed { s.typed.push(lower) }
+    let n = b.items.len()
+    let i = if s.typed == lower { (from+1)%n } else { from }
+    for _step in 0..n {
+        if b.enabled(i,n) && std.text.starts_with(std.text.lower(b.items[i].label),s.typed) { return i }
+        i = (i+1)%n
+    }
+    from
+}
+
+fn Bar.send_panel<Msg>(b: Bar, mut s: BarState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    event: MenuEvent, send: |BarEvent| -> Msg) -> Option<BarPick> {
+    let i = s.active
+    let entries = b.entries(s)
+    let parent = [FocusTarget { id: b.id(i) }]
+    // Menu normally delays an aimed hover. Bars switch immediately and
+    // never schedule an aim timer, including on a nested panel.
+    let immediate = if event is .Aim(j) { MenuEvent.Hover(j) } else { event }
+    let pick = b.panel(i).handle(mut s.menu,mut root,mut cmds,entries,immediate,parent,b.group.rtl,
+        { e => send(.Deferred(e)) })
+    if pick is .Some(j) {
+        if b.menus { return .Some(BarPick { item: i,entry: .Some(j) }) }
+        s.cursor = j+s.start
+        return .Some(BarPick { item: s.cursor })
+    }
+    .None
+}
+
+fn Bar.open_at<Msg>(b: Bar, mut s: BarState, mut root: RootView, mut cmds: ui.Cmds<Msg>, count: u64,
+    i: u64, send: |BarEvent| -> Msg) {
+    if !b.enabled(i,count) { return }
+    if b.popup(s.active).layer(root) is .Some(old) {
+        if i == s.active {
+            let _ = b.send_panel(mut s,mut root,mut cmds,.Dismiss(old.request(.Close)),send)
+            return
+        }
+        if !root.forget_overlay(old) { return }
+        s.menu = MenuState.new()
+    }
+    s.active = i
+    s.start = count
+    if b.menus { s.cursor = i }
+    let show = MenuOpen { request: b.popup(i).request(root) }
+    let _ = b.send_panel(mut s,mut root,mut cmds,.Show(show),send)
+}
+
+/// Returns a tool index or a (heading, menu entry) pair on activation only.
+pub fn Bar.handle<Msg>(b: Bar, mut s: BarState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    count: u64, event: BarEvent, send: |BarEvent| -> Msg) -> Option<BarPick> {
+    let n = b.items.len()
+    if !(event is .Type) { s.typed = "" }
+    match event {
+        .Deferred(e) => if e is .Settled(_) { return b.send_panel(mut s,mut root,mut cmds,e,send) }
+        .Panel(e) => {
+            let i = s.active
+            if s.menu.current() is .None || e is .Show { return .None }
+            if b.menus && e is .Key { from,key } && (key is .Left | .Right) && s.menu.current() == .Some(from) {
+                let items = b.entries(s)
+                if from >= items.len { return .None }
+                let inward = (key is .Right) != b.group.rtl
+                let child = items[from].kind is .Submenu && from+1 < items.len &&
+                    items[from+1].depth == items[from].depth+1 && items[from].depth+1 < MENU_LEVELS
+                if (inward && !child) || (!inward && items[from].depth == 0) {
+                    let next = b.next(count,i,key)
+                    if next != i { b.open_at(mut s,mut root,mut cmds,count,next,send) }
+                    return .None
+                }
+            }
+            let pick = b.send_panel(mut s,mut root,mut cmds,e,send)
+            if !b.menus && count == n && s.menu.current() is .None {
+                // More vanished while the menu owned focus. Its normal
+                // return target no longer exists in this scene.
+                cmds.focus(b.stop(s,count))
+            }
+            return pick
+        }
+        .Hover(i) => if b.menus && s.menu.current() is .Some(_) && s.active != i {
+            b.open_at(mut s,mut root,mut cmds,count,i,send)
+        }
+        .Type { from,ch,at } => if b.menus && b.enabled(from,count) && s.menu.current() is .None {
+            s.cursor = b.find_title(mut s,from,ch,at)
+            cmds.focus(b.id(s.cursor))
+        }
+        .Nav(nav) => {
+            if nav is .Enter(reverse) {
+                let id = b.stop(s,count)
+                if !id.is_none() { cmds.focus(id) }
+                else { cmds.focus(if reverse { b.group.before } else { b.group.after }) }
+                return .None
+            }
+            let source = match nav {
+                .Activate(id) => id
+                .Move { from,.. } | .Exit { from,.. } => from
+                _ => ui.Id.none()
+            }
+            for i in 0..n+1 {
+                if !b.enabled(i,count) || b.id(i) != source { continue }
+                if nav is .Exit { reverse,.. } {
+                    cmds.focus(if reverse { b.group.before } else { b.group.after })
+                } else if nav is .Move { key,.. } {
+                    s.cursor = b.next(count,i,key)
+                    cmds.focus(b.id(s.cursor))
+                } else if b.menus || i == n {
+                    b.open_at(mut s,mut root,mut cmds,count,i,send)
+                } else {
+                    s.cursor = i
+                    cmds.focus(source)
+                    return .Some(BarPick { item: i })
+                }
+                break
+            }
+        }
+    }
+    .None
+}
+
+/// Draw last in the host stack. Menu owns panel focus, submenus and placement.
+pub fn Bar.layer<Msg>(b: Bar, mut v: ui.View<Msg>, s: BarState, root: RootView, p: Palette, send: |BarEvent| -> Msg) {
+    if s.menu.current() is .None { return }
+    let _ = b.panel(s.active).render(mut v,s.menu,root,b.entries(s),p,Labels {},{ e => send(.Panel(e)) })
+}
+
+/// Call before ordinary input. Send Request(r) back as Panel(Dismiss(r)).
+pub fn Bar.filter<Msg>(b: Bar, mut s: BarState, root: RootView, scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> DismissRoute {
+    if s.menu.current() is .None { return .Pass }
+    if b.menus && ev.input(0.0,0.0) is .Some(.Down { x,y }) {
+        for i in 0..b.items.len() {
+            if b.enabled(i,b.items.len()) && scene.rect_of(b.id(i)) is .Some(r) && r.contains(x,y) { return .Pass }
+        }
+    }
+    b.panel(s.active).host(mut s.menu,root,scene,ev)
+}
+
+/// After input and each committed step. A shrinking strip hands its live
+/// focus to More. Keep the logical cursor for expansion and later Tab entry.
+pub fn Bar.settle<Msg>(b: Bar, mut s: BarState, root: RootView, mut scene: ui.Scene<Msg>, count: u64) -> Option<BarEvent> {
+    if s.menu.current() is .Some(_) {
+        let i = s.active
+        if !b.menus && count != s.start && b.popup(i).layer(root) is .Some(layer) {
+            return .Some(.Panel(.Dismiss(layer.request(.Close))))
+        }
+        let entries = b.entries(s)
+        if b.panel(i).settle(mut s.menu,root,mut scene,entries) is .Some(e) { return .Some(.Panel(e)) }
+        return .None
+    }
+    let focus = scene.focused()
+    let n = b.items.len()
+    for i in 0..n+1 {
+        if b.enabled(i,count) && b.id(i) == focus {
+            if i < n || s.cursor < count { s.cursor = i }
+            s.owned = true
+            s.stop = focus
+            return .None
+        }
+    }
+    let repair = s.owned && (focus.is_none() || focus == s.stop) && b.stop(s,count) != s.stop
+    s.owned = false
+    if repair { .Some(.Nav(.Enter(false))) } else { .None }
+}
+
+/// Before removing the bar, drop the menu registration. Supply surviving
+/// focus targets from the surrounding page.
+pub fn Bar.unmount<Msg>(b: Bar, mut s: BarState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    scene: ui.Scene<Msg>, parent: [FocusTarget]) {
+    b.panel(s.active).unmount(mut s.menu,mut root,mut cmds,scene,parent)
+    s.owned = false
+    s.typed = ""
+}

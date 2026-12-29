@@ -1,0 +1,76 @@
+namespace gallery
+
+@derive(Copy)
+priv struct StatusApp { demo: StatusBarDemo = StatusBarDemo {}, width: f32 = 800.0, compact: bool = false }
+
+priv fn status_draw(s: StatusApp, mut v: ui.View<StatusBarEvent>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    s.demo.view(mut v,p,s.width,|e| e)
+}
+
+priv fn status_on(mut s: StatusApp, move e: StatusBarEvent, move cmds: ui.Cmds<StatusBarEvent>) -> ui.Cmds<StatusBarEvent> {
+    s.demo.handle(e)
+    move cmds
+}
+
+priv fn status_part(key: str) -> ui.Id { ui.key("window").child("bar").child("items").child(key) }
+
+test "optional readouts leave last first while text and actions stay" {
+    for compact in [false,true] {
+        let before = 4u64
+        let edge = plasma.Palette { density: if compact { .Compact } else { .Regular } }.metrics().gap-0.01
+        for width in [800.0f32,440.0,360.0,300.0] {
+            let s = StatusApp { width,compact }
+            let w = ui.Scene.new<StatusBarEvent>(width,120.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},status_draw)
+            let shown = 0u64
+            let gone = false
+            for key in ["rate","latency","profile"] {
+                if w.rect_of(status_part(key)) is .Some(r) {
+                    assert !gone && r.x >= edge && r.x+r.w <= width-edge
+                    shown += 1
+                } else { gone = true }
+            }
+            assert shown <= before
+            if width == 800.0 { assert shown == 3 }
+            before = shown
+            assert w.rect_of(status_part("link")) is .Some(_)
+            let r = w.rect_of(plasma.status_item_id(ui.key("window").child("bar"),"mute")) ?? ui.Rect.zero()
+            assert r.w > 0.0 && r.x+r.w <= width-edge
+        }
+        assert before < 3
+    }
+}
+
+test "only actions take focus and a lost device disables them" {
+    let s = StatusApp {}
+    let w = ui.Scene.new<StatusBarEvent>(800.0,120.0)
+    let sh = ui.FakeShell {}
+    let mute = plasma.status_item_id(ui.key("window").child("bar"),"mute")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},status_draw)
+    for _ in 0..2u64 { w.input_with(mut s,.Key { key: .Tab },status_draw,status_on) }
+    assert w.focused() == mute && w.a11y.speak(mute) == "Mute mic, button"
+    w.input_with(mut s,.Key { key: .Enter },status_draw,status_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},status_draw)
+    assert s.demo.muted && w.focused() == mute && w.a11y.speak(mute) == "Unmute mic, button"
+    assert s.demo.feedback() == ""
+    ui.dispatch_with(mut w,mut s,.Connect,status_draw,status_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},status_draw)
+    let r = w.rect_of(mute) ?? ui.Rect.zero()
+    w.input_with(mut s,.Down { x: r.x+4.0,y: r.y+4.0 },status_draw,status_on)
+    w.input_with(mut s,.Up { x: r.x+4.0,y: r.y+4.0 },status_draw,status_on)
+    assert s.demo.muted && !s.demo.connected && s.demo.feedback() == "BEACN Mic disconnected"
+    assert plasma.status_item_id(ui.Id.none(),"mute").is_none()
+}
+
+priv fn status_blank(_s: StatusApp, mut v: ui.View<StatusBarEvent>) {
+    plasma.status_bar(mut v,"bar"," ",[],200.0,plasma.Palette {},|i| .Act(i))
+}
+
+test "a bar without a name draws nothing" {
+    let w = ui.Scene.new<StatusBarEvent>(200.0,60.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(StatusApp {},mut sh,ui.OutlineText {},status_blank)
+    assert w.rect_of(ui.key("bar")) is .None
+}

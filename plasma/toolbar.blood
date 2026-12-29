@@ -1,0 +1,177 @@
+namespace plasma
+
+/// Optional presentation for an action or check. The entry label remains
+/// the accessible name and is also the overflow menu's visible label.
+pub struct ToolFace { icon: str = "", link: bool = false }
+
+/// Keep this model in the application. Populate once in logical order.
+/// Give each bar a distinct key in its portal host. Width is per button.
+pub struct Bar {
+    host: ui.Id
+    parent: ui.Id
+    key: str
+    name: str
+    group: KeyGroup
+    width: f32
+    more: str = "More actions"
+    items: Vec<MenuEntry> = []
+    faces: Vec<ToolFace> = []
+    panels: Vec<Vec<MenuEntry>> = []
+    menus: bool = false
+}
+
+pub fn toolbar(host: ui.Id, parent: ui.Id, move key: str, move name: str, group: KeyGroup,
+    width: f32, move more: str = "More actions") -> Bar {
+    Bar { host,parent,key: move key,name: move name,group,width,more: move more }
+}
+
+/// A flat action, check or rule. Actions, including links, return their index.
+pub fn Bar.tool(mut b: Bar, move item: MenuEntry, move face: ToolFace = ToolFace {}) {
+    if b.menus || item.depth != 0 || !(item.kind is .Rule | .Action | .Check(_)) { return }
+    if !(item.kind is .Rule) && std.text.trim_start_view(item.label).len() == 0 { return }
+    b.items.push(move item)
+    b.faces.push(move face)
+}
+
+@derive(Copy)
+pub enum BarEvent {
+    Nav(NavEvent), Deferred(MenuEvent), Hover(u64), Type { from: u64,ch: u32,at: u64 }, Panel(MenuEvent)
+}
+
+@derive(Copy)
+pub struct BarPick { item: u64, entry: Option<u64> = .None }
+
+pub struct BarState {
+    menu: MenuState = MenuState.new()
+    active: u64 = 0
+    start: u64 = 0
+    cursor: u64 = 0
+    priv typed: str = ""
+    priv at: u64 = 0
+    priv owned: bool = false
+    priv stop: ui.Id = ui.Id.none()
+}
+
+pub fn BarState.new() -> BarState { BarState {} }
+
+pub fn Bar.id(b: Bar, i: u64) -> ui.Id {
+    b.parent.child(b.key).child("slot").index(i).child("control")
+}
+
+fn Bar.size(b: Bar, i: u64, p: Palette) -> f32 {
+    if i < b.items.len() && b.items[i].kind is .Rule { return p.tokens.space.inset }
+    if b.group.axis is .Vertical { p.metrics().control }
+    else if i == b.items.len() || (!b.menus && b.faces[i].icon.len > 0) { p.metrics().control }
+    else { std.num.max<f32>(MIN_TARGET,b.width) }
+}
+
+/// Available length along the main axis, including room for More.
+pub fn Bar.visible(b: Bar, extent: f32, p: Palette) -> u64 {
+    let n = b.items.len()
+    if b.menus { return n }
+    let used = 0.0f32
+    let fit = 0u64
+    for i in 0..n {
+        used += b.size(i,p)
+        if used > extent { return fit }
+        if used+b.size(n,p) <= extent && !(b.items[i].kind is .Rule) { fit = i+1 }
+    }
+    n
+}
+
+fn Bar.enabled(b: Bar, i: u64, count: u64) -> bool {
+    if i == b.items.len() { return count < i }
+    i < count && !b.items[i].disabled && !(b.items[i].kind is .Rule)
+}
+
+fn Bar.next(b: Bar, count: u64, from: u64, key: ui.KeyIn) -> u64 {
+    let n = b.items.len()
+    let forward = key is .Home | .Down || (key is .Right && !b.group.rtl) || (key is .Left && b.group.rtl)
+    let i = if key is .Home { n } else if key is .End { 0u64 } else { from }
+    for _step in 0..n+1 {
+        i = if forward { if i == n { 0u64 } else { i+1 } } else if i == 0 { n } else { i-1 }
+        if b.enabled(i,count) { return i }
+    }
+    n+1
+}
+
+pub fn Bar.stop(b: Bar, s: BarState, count: u64) -> ui.Id {
+    let n = b.items.len()
+    if s.cursor >= count && count < n { return b.id(n) }
+    if b.enabled(s.cursor,count) { return b.id(s.cursor) }
+    let i = b.next(count,0,.Home)
+    if i <= n { b.id(i) } else { ui.Id.none() }
+}
+
+/// Draw under parent. Use group_entry on both adjacent leaves. Pass the
+/// same visible count to handle and settle until the next layout.
+pub fn Bar.render<Msg>(b: Bar, mut v: ui.View<Msg>, s: BarState, count: u64, p: Palette, send: |BarEvent| -> Msg) {
+    if b.parent != v.scope_id() || b.key.len == 0 || std.text.trim_start_view(b.name).len() == 0 ||
+        std.text.trim_start_view(b.more).len() == 0 { return }
+    let vertical = b.group.axis is .Vertical
+    let rail = v.style(ui.Style { direction: if b.group.rtl { .RightToLeft } else { .LeftToRight },
+        bg: .Some(ink(p.surface)),radius: p.tokens.corners.control })
+    let box = ui.Box { style: rail,w: if vertical { .Fixed(b.width) } else { .Fill } }
+    let strip = if vertical { v.open_col(b.key,box) } else { v.open_row(b.key,box) }
+    defer v.end(move strip)
+    v.describe(0u8,b.name)
+    let n = b.items.len()
+    for i in 0..n+1 {
+        if i >= count && i < n || i == n && count >= n { continue }
+        let h = p.metrics().control
+        let w = if vertical { b.width } else { b.size(i,p) }
+        let rule = i < n && b.items[i].kind is .Rule
+        let slot = v.open_stack_at("slot",i,ui.Box { w: .Fixed(w),h: .Fixed(if vertical { b.size(i,p) } else { h }) })
+        defer v.end(move slot)
+        if rule {
+            let line = v.style(ui.Style { bg: .Some(ink(p.border)) })
+            let stroke = p.tokens.interaction.stroke
+            v.row("divider",ui.Box { h: .Fill,align: .Center,justify: .Center }) { mut v =>
+                v.decorative()
+                v.rect("line",ui.Box { style: line,w: if vertical { .Fill } else { .Fixed(stroke) },
+                    h: if vertical { .Fixed(stroke) } else { .Fill } })
+            }
+            continue
+        }
+        let off = !b.enabled(i,count)
+        let on = i < n && b.items[i].kind is .Check(true)
+        let link = i < n && !b.menus && b.faces[i].link
+        let open = s.menu.current() is .Some(_) && s.active == i
+        let fg = if off { p.disabled_ink() } else if on || link { p.accent } else { p.text }
+        let fill = if open || on { p.selected_fill() } else { ink(p.surface) }
+        let style = v.style(ui.Style { bg: .Some(fill),hover_bg: .Some(if off { fill } else { ink(p.hover) }),
+            color: .Some(ui.Color.clear()),radius: p.tokens.corners.control,border_w: p.tokens.interaction.stroke,
+            border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus)) })
+        let from = b.id(i)
+        let act = BarEvent.Nav(.Activate(from))
+        if i == n { v.button_box("control",b.more,.Fill,.Fill,style,send(act)) }
+        else { v.button_box("control",b.items[i].label,.Fill,.Fill,style,send(act)) }
+        if i < n && b.items[i].kind is .Check(_) { v.describe_switch(on) }
+        v.describe(if off { ui.DISABLED } else if open { ui.EXPANDED } else { 0u8 },
+            if i < n && b.items[i].kind is .Check(false) { Labels {}.unchecked } else { "" })
+        if !off {
+            group_keys(mut v,b.group,{ ev => send(.Nav(ev)) })
+            if b.menus || i == n && !vertical { v.on_key(.Down,ui.Mods {},send(act)) }
+            if b.menus {
+                let hover = !open && s.menu.current() is .Some(_)
+                v.on_input(|move e| match e.kind {
+                    .Move => if hover { .Send(send(.Hover(i))) } else { .Pass }
+                    .Text { text } => {
+                        let c = std.text.decode_char(text,0)
+                        if c.len == 0 || c.c < 33 { .Pass } else { .Send(send(.Type { from: i,ch: c.c,at: e.time_ns })) }
+                    }
+                    _ => .Pass
+                })
+            }
+        }
+        let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
+        v.col(if link { "plasma-link-face" } else { "face" },ui.Box { h: .Fill,align: .Center,justify: .Center }) { mut v =>
+            v.decorative()
+            if i == n { v.text("label","…",text) }
+            else if !b.menus && b.faces[i].icon.len > 0 { v.text("label",b.faces[i].icon,text) }
+            else { v.text("label",b.items[i].label,text) }
+            if link { v.rect("underline",ui.Box { w: .Fixed(w-p.tokens.space.inset),h: .Fixed(p.tokens.interaction.stroke),
+                style: v.style(ui.Style { bg: .Some(ink(fg)) }) }) }
+        }
+    }
+}
