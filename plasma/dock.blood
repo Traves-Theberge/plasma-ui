@@ -1,0 +1,447 @@
+namespace plasma
+
+/// Logical rectangles, mirrored by Blood. Reserve at least 224 by 144 points.
+pub struct DockFrame {
+    priv boxes: [ui.Rect;8] = [ui.Rect { x: 0.0,y: 0.0,w: 0.0,h: 0.0 };8]
+    priv limits: [DockLimits;8] = [DockLimits {};8]
+    priv min_w: [f32;8] = [0.0f32;8]
+    priv min_h: [f32;8] = [0.0f32;8]
+    priv width: f32 = 0.0
+    priv height: f32 = 0.0
+    priv compact: bool = false
+}
+
+@derive(Copy)
+struct DockLimits {
+    span: f32 = 1.0
+    low: f32 = 1.0
+    high: f32 = 99.0
+}
+
+priv fn dock_limits(span: f32, first: f32, last: f32) -> DockLimits {
+    DockLimits { span,low: first*100.0/span,high: (span-last)*100.0/span }
+}
+
+priv fn DockFrame.measure(mut f: DockFrame, d: DockLayout, i: u64) {
+    let n = d.nodes[i]
+    if n.a == 0 {
+        f.min_w[i] = 224.0
+        f.min_h[i] = 144.0
+        return
+    }
+    f.measure(d,n.a)
+    f.measure(d,n.b)
+    if d.cuts[i].column {
+        f.min_w[i] = std.num.max<f32>(f.min_w[n.a],f.min_w[n.b])
+        f.min_h[i] = f.min_h[n.a]+24.0+f.min_h[n.b]
+    } else {
+        f.min_w[i] = f.min_w[n.a]+24.0+f.min_w[n.b]
+        f.min_h[i] = std.num.max<f32>(f.min_h[n.a],f.min_h[n.b])
+    }
+}
+
+priv fn DockFrame.fit(mut f: DockFrame, d: DockLayout, i: u64, r: ui.Rect) {
+    let n = d.nodes[i]
+    if n.a == 0 { f.boxes[i] = r; return }
+    let k = d.cuts[i].percent.to_f32()/100.0
+    if d.cuts[i].column {
+        let h = r.h-24.0
+        f.limits[i] = dock_limits(h,f.min_h[n.a],f.min_h[n.b])
+        let a = std.num.max<f32>(f.min_h[n.a],std.num.min<f32>(h-f.min_h[n.b],h*k))
+        f.boxes[i] = ui.Rect.new(r.x,r.y+a,r.w,24.0)
+        f.fit(d,n.a,ui.Rect.new(r.x,r.y,r.w,a))
+        f.fit(d,n.b,ui.Rect.new(r.x,r.y+a+24.0,r.w,h-a))
+    } else {
+        let w = r.w-24.0
+        f.limits[i] = dock_limits(w,f.min_w[n.a],f.min_w[n.b])
+        let a = std.num.max<f32>(f.min_w[n.a],std.num.min<f32>(w-f.min_w[n.b],w*k))
+        f.boxes[i] = ui.Rect.new(r.x+a,r.y,24.0,r.h)
+        f.fit(d,n.a,ui.Rect.new(r.x,r.y,a,r.h))
+        f.fit(d,n.b,ui.Rect.new(r.x+a+24.0,r.y,w-a,r.h))
+    }
+}
+
+pub fn DockLayout.frame(d: DockLayout, width: f32, height: f32) -> DockFrame {
+    let f = DockFrame { width,height }
+    f.measure(d,d.root)
+    f.compact = width < f.min_w[d.root] || height < f.min_h[d.root]
+    let r = ui.Rect.new(0.0,0.0,width,height)
+    if f.compact { f.boxes[d.current] = r } else { f.fit(d,d.root,r) }
+    move f
+}
+
+@derive(Copy)
+pub enum DockEvent {
+    Select(u64), Close(u64), Reopen(u64), Move(u64), Cycle(bool), Cancel,
+    Pointer(u64,DragInput,f32,f32,u64), Adjust(u64,ResizeEvent,f32,f32)
+}
+
+pub struct DockEdit {
+    detail: str = ""
+    priv drag: DragSession = DragSession {}
+    priv source: u64 = 0
+    priv target: u64 = 0
+    priv site: DockSite = .Tab(0)
+    priv rev: u64 = 0
+    priv split: u64 = 0
+    priv origin: f32 = 0.0
+    priv initial: u64 = 0
+}
+
+pub fn DockEdit.new() -> DockEdit { DockEdit {} }
+pub fn DockEdit.cancel(mut s: DockEdit) { s = DockEdit {} }
+
+priv fn DockEdit.preview(mut s: DockEdit, d: DockLayout, g: u64, site: DockSite) {
+    s.target = g
+    s.site = site
+    let title = d.catalog[d.find(d.selected(g))].title
+    s.detail = match site {
+        .Tab(i) => "${title}, tab ${i+1}"
+        .Leading => "Before ${title}"
+        .Trailing => "After ${title}"
+        .Above => "Above ${title}"
+        .Below => "Below ${title}"
+    }
+}
+
+priv fn dock_site(k: u64) -> DockSite {
+    match k%9 {
+        5 => .Leading
+        6 => .Trailing
+        7 => .Above
+        8 => .Below
+        _ => .Tab(k%9)
+    }
+}
+
+priv fn DockEdit.cycle(mut s: DockEdit, d: DockLayout, forward: bool) {
+    let offset = match s.site { .Tab(i) => i,.Leading => 5u64,.Trailing => 6,.Above => 7,.Below => 8 }
+    let k = s.target*9+offset
+    for _ in 0..72u64 {
+        k = (k+if forward { 1u64 } else { 71u64 })%72
+        let site = dock_site(k)
+        if d.accepts(s.source,k/9,site) { s.preview(d,k/9,site); return }
+    }
+}
+
+priv fn DockEdit.hit(mut s: DockEdit, d: DockLayout, f: DockFrame, x: f32, y: f32) {
+    s.target = 0
+    s.detail = ""
+    for i in 1u64..8u64 {
+        let r = f.boxes[i]
+        let n = d.nodes[i]
+        if n.count == 0 || x < r.x || x >= r.right() || y < r.y || y >= r.bottom() { continue }
+        let at = n.count
+        if d.group_of(s.source) == i { at -= 1 }
+        let site = DockSite.Tab(at)
+        if y < r.y+40.0 {
+            let pitch = (r.w-6.0)/n.count.to_f32()
+            let slot = (x-r.x)/pitch
+            if d.group_of(s.source) != i { slot += 0.5 }
+            site = .Tab(std.num.min<u64>(at,slot.to_u64()))
+        } else if x < r.x+36.0 { site = .Leading }
+        else if x > r.right()-36.0 { site = .Trailing }
+        else if y < r.y+68.0 { site = .Above }
+        else if y > r.bottom()-36.0 { site = .Below }
+        if d.accepts(s.source,i,site) { s.preview(d,i,site) }
+        return
+    }
+}
+
+pub fn dock_control(root: ui.Id, group: u64, key: str) -> ui.Id {
+    root.child("slot").index(group).child("pane").child("tools").child(key).child("action")
+}
+
+pub fn dock_tab(root: ui.Id, group: u64, id: u64) -> ui.Id {
+    root.child("slot").index(group).child("pane").child("tabs").child("tab").index(id).child("action")
+}
+
+pub fn dock_handle(root: ui.Id, split: u64) -> ui.Id {
+    root.child("slot").index(split).child("handle").child("action")
+}
+
+priv fn DockEdit.adjust(mut s: DockEdit, mut d: DockLayout, i: u64, e: ResizeEvent, low: f32, high: f32) {
+    if i >= 8 || d.nodes[i].a == 0 { return }
+    let value = std.num.max<f32>(low,std.num.min<f32>(high,d.cuts[i].percent.to_f32()))
+    match e {
+        .Start(x) => {
+            s.cancel()
+            s.split = i
+            s.origin = x-value
+            s.initial = d.cuts[i].percent
+            s.rev = d.serial
+            return
+        }
+        .Motion(x) | .Finish(x) => {
+            if s.split != i { return }
+            value = x-s.origin
+            if e is .Finish { s.cancel() }
+        }
+        .Cancel => {
+            if s.split != i { return }
+            value = s.initial.to_f32()
+            s.cancel()
+        }
+        .Step(delta) => value += delta
+        .Reset => value = 50.0
+        _ => return
+    }
+    if !std.f32.is_finite(value) { return }
+    if !(e is .Cancel) { value = std.num.max<f32>(low,std.num.min<f32>(high,value)) }
+    let _ = d.resize(i,std.num.max<f32>(1.0,std.num.min<f32>(99.0,value+0.5)).to_u64())
+    s.rev = d.serial
+}
+
+/// Pass the same root used by open. Cancel on unmount or external replacement.
+pub fn DockEdit.handle<Msg>(mut s: DockEdit, mut d: DockLayout, e: DockEvent, root: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    if (s.source != 0 || s.split != 0) && s.rev != d.serial { s.cancel(); return }
+    match e {
+        .Cancel => { s.cancel(); return }
+        .Adjust(i,event,low,high) => { s.adjust(mut d,i,event,low,high); return }
+        .Select(id) => { s.cancel(); if !d.activate(id) { return } }
+        .Close(id) => {
+            s.cancel()
+            let g = d.group_of(id)
+            if !d.close(id) { return }
+            if d.selected(g) != 0 { let _ = d.activate(d.selected(g)) }
+        }
+        .Reopen(id) => { s.cancel(); if !d.reopen(id) { return } }
+        .Cycle(forward) => {
+            if s.source != 0 && !s.drag.active { s.cycle(d,forward) }
+            return
+        }
+        .Move(id) => {
+            if s.source == id && id != 0 && !s.drag.active {
+                let _ = d.place(id,s.target,s.site)
+                s.cancel()
+            } else {
+                s.cancel()
+                if !d.accepts(id,d.group_of(id),.Tab(0)) { return }
+                s.source = id
+                s.rev = d.serial
+                s.cycle(d,true)
+                return
+            }
+        }
+        .Pointer(id,input,width,height,rev) => {
+            if rev != d.serial || d.group_of(id) == 0 { s.cancel(); return }
+            if input.kind is .Press { s.cancel(); s.source = id; s.rev = rev }
+            else if !s.drag.active || s.source != id { return }
+            let action = s.drag.route(input,rev,.Some(id),.Some(id))
+            if action is .Cancel { s.cancel(); return }
+            if s.drag.moved || action is .Drop {
+                s.hit(d,d.frame(width,height),input.point.x,input.point.y)
+            }
+            if !(input.kind is .Release) { return }
+            if action is .Drop { let _ = d.place(id,s.target,s.site) }
+            else { let _ = d.activate(id) }
+            s.cancel()
+        }
+    }
+    let id = d.selected(d.current)
+    if id != 0 { cmds.focus(dock_tab(root,d.current,id)) }
+    else { cmds.focus(root.child("empty").child("reopen").child("action")) }
+}
+
+priv fn dock_face<Msg>(mut v: ui.View<Msg>, p: Palette, selected: bool, disabled: bool) -> ui.StyleId {
+    v.style(ui.Style { focus_for: v.scope_id().child("action"),
+        font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),
+        bg: .Some(if selected { p.selected_fill() } else { ink(p.control) }),
+        hover_bg: .Some(ink(if disabled { p.control } else { p.hover })),
+        border: .Some(if selected { ink(p.accent) } else { ui.Color.clear() }),
+        border_w: p.tokens.interaction.stroke,radius: p.tokens.corners.control,pad: ui.Insets.zero() })
+}
+
+priv fn dock_label<Msg>(mut v: ui.View<Msg>, text: str, title: str, disabled: bool, p: Palette) {
+    let row = v.open_row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,justify: .Center,gap: 4.0 })
+    v.decorative()
+    let style = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,if disabled { p.disabled_ink() } else { p.text })
+    v.text("label",text,style)
+    if title.len > 0 { v.text("title",title,style) }
+    v.end(move row)
+}
+
+priv fn dock_tool<Msg>(mut v: ui.View<Msg>, key: str, label: str, title: str, e: DockEvent,
+    off: bool, moving: bool, detail: str, p: Palette, send: |DockEvent| -> Msg) {
+    let wrap = v.open_stack(key,ui.Box { w: .Fill,h: .Fill })
+    defer v.end(move wrap)
+    let style = dock_face(mut v,p,moving,off)
+    v.button_box("action",label,.Fill,.Fill,style,send(e))
+    name_suffix(mut v,title)
+    v.describe(if off { ui.DISABLED } else if moving { ui.SELECTABLE | ui.SELECTED } else { 0u8 },detail)
+    if moving {
+        let rtl = v.rtl()
+        v.on_key(.Right,ui.Mods {},send(.Cycle(!rtl)))
+        v.on_key(.Left,ui.Mods {},send(.Cycle(rtl)))
+        v.on_key(.Down,ui.Mods {},send(.Cycle(true)))
+        v.on_key(.Up,ui.Mods {},send(.Cycle(false)))
+        v.on_key(.Escape,ui.Mods {},send(.Cancel))
+        v.on_input(|move event| match event.kind { .Blur => .Send(send(.Cancel)), _ => .Pass })
+    }
+    // Move and Close act on the selected tab, whose title sits just above.
+    dock_label(mut v,label[0..label.len-1],if e is .Select(_) { title } else { "" },off,p)
+}
+
+priv fn DockFrame.tabs<Msg>(f: DockFrame, mut v: ui.View<Msg>, d: DockLayout, i: u64,
+    s: DockEdit, p: Palette, send: |DockEvent| -> Msg) {
+    let n = d.nodes[i]
+    let r = f.boxes[i]
+    let pitch = (r.w-6.0)/n.count.to_f32()
+    let tabs = v.open_row("tabs",ui.Box { w: .Fill,h: .Fixed(p.metrics().control),gap: 6.0 })
+    let rtl = v.rtl()
+    let width = f.width
+    let height = f.height
+    let rev = d.serial
+    for j in 0..n.count {
+        let id = n.tabs[j]
+        let panel = d.catalog[d.find(id)]
+        let wrap = v.open_stack_at("tab",id,ui.Box { w: .Fill,h: .Fill })
+        defer v.end(move wrap)
+        let style = dock_face(mut v,p,n.active == id,false)
+        v.button_box("action",panel.title,.Fill,.Fill,style,send(.Select(id)))
+        let dragging = s.drag.active && s.source == id
+        v.describe(if n.active == id { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },
+            if panel.locked { "Locked" } else if dragging { s.detail } else { "" })
+        let prev = n.tabs[(j+n.count-1)%n.count]
+        let next = n.tabs[(j+1)%n.count]
+        v.on_key(.Left,ui.Mods {},send(.Select(if rtl { next } else { prev })))
+        v.on_key(.Right,ui.Mods {},send(.Select(if rtl { prev } else { next })))
+        if !panel.locked {
+            let left = r.x+6.0+j.to_f32()*pitch
+            let top = r.y+6.0
+            v.on_input(|move event| {
+                let x = left+if rtl { event.rect.w-event.x } else { event.x }
+                let y = top+event.y
+                if drag_input(move event,dragging) is .Some(input) {
+                    if input.kind is .Middle | .Wheel { return .Pass }
+                    let local = DragInput { point: ui.canvas.Pt.new(x,y),..input }
+                    return .Send(send(.Pointer(id,local,width,height,rev)))
+                }
+                .Pass
+            })
+        }
+        dock_label(mut v,panel.title,"",false,p)
+    }
+    v.end(move tabs)
+    let tools = v.open_row("tools",ui.Box { w: .Fill,h: .Fixed(p.metrics().control),gap: 6.0 })
+    let panel = d.catalog[d.find(n.active)]
+    let moving = !s.drag.active && s.source == n.active
+    dock_tool(mut v,"move","Move ",panel.title,.Move(n.active),panel.locked,moving,
+        if moving { s.detail } else { "" },p,send)
+    dock_tool(mut v,"close","Close ",panel.title,.Close(n.active),panel.locked,false,"",p,send)
+    if f.compact {
+        for step in 1u64..8u64 {
+            let id = d.selected((i+step)%8)
+            if id == 0 { continue }
+            dock_tool(mut v,"next","Show ",d.catalog[d.find(id)].title,.Select(id),false,false,"",p,send)
+            break
+        }
+    }
+    v.end(move tools)
+}
+
+priv fn DockFrame.divider<Msg>(f: DockFrame, mut v: ui.View<Msg>, d: DockLayout, i: u64, s: DockEdit,
+    p: Palette, send: |DockEvent| -> Msg) {
+    let low = f.limits[i].low
+    let high = f.limits[i].high
+    let scale = 100.0/f.limits[i].span
+    let value = std.num.max<f32>(low,std.num.min<f32>(high,d.cuts[i].percent.to_f32()))
+    let col = d.cuts[i].column
+    let rtl = v.rtl()
+    let active = s.split == i
+    let group = v.open_stack("handle",ui.Box { w: .Fill,h: .Fill,align: .Center,justify: .Center })
+    defer v.end(move group)
+    let style = v.style(ui.Style { focus_for: v.scope_id().child("action"),font: ui.Font.sized(0.0,0u8),
+        color: .Some(ui.Color.clear()),hover_bg: .Some(ink(p.hover)),pad: ui.Insets.zero() })
+    let leaf = d.nodes[i].a
+    while d.nodes[leaf].a != 0 { leaf = d.nodes[leaf].b }
+    v.button_box("action","Resize after ",.Fill,.Fill,style,send(.Adjust(i,.Reset,low,high)))
+    name_suffix(mut v,d.catalog[d.find(d.selected(leaf))].title)
+    v.describe_u64(0u8,(value+0.5).to_u64())
+    v.describe_range(value,low,high,true,true)
+    v.on_input(|move e| {
+        let pos = if col { e.y+e.rect.y } else if rtl { -(e.x+e.rect.x) } else { e.x+e.rect.x }
+        let event = match e.kind {
+            .Down { button: .Left,.. } => ResizeEvent.Start(pos*scale)
+            .Move => if active { ResizeEvent.Motion(pos*scale) } else { return .Pass }
+            .Up { button: .Left } => if active { ResizeEvent.Finish(pos*scale) } else { return .Pass }
+            .Cancel | .Blur | .Key { key: .Escape,.. } => if active { ResizeEvent.Cancel } else { return .Pass }
+            .Key { key,.. } => match key {
+                .Up | .Down => if col { ResizeEvent.Step(if key is .Up { -2.0 } else { 2.0 }) } else { return .Pass }
+                .Left | .Right => if !col { ResizeEvent.Step(if (key is .Right) != rtl { 2.0 } else { -2.0 }) } else { return .Pass }
+                _ => return .Pass
+            }
+            _ => return .Pass
+        }
+        .Send(send(.Adjust(i,event,low,high)))
+    })
+    let line = v.style(ui.Style { bg: .Some(ink(if active { p.focus } else { p.field_edge })) })
+    v.rect("line",ui.Box { w: if col { .Fill } else { .Fixed(2.0) },h: if col { .Fixed(2.0) } else { .Fill },style: line })
+    v.decorative()
+}
+
+priv fn DockFrame.pad(f: DockFrame, r: ui.Rect) -> ui.Insets {
+    ui.Insets { top: r.y,left: r.x,right: f.width-r.right(),bottom: f.height-r.bottom() }
+}
+
+pub fn DockFrame.open<Msg>(f: DockFrame, mut v: ui.View<Msg>, key: str, d: DockLayout,
+    s: DockEdit, p: Palette, send: |DockEvent| -> Msg) -> ui.Group {
+    let root = v.open_stack(key,ui.Box.fixed(f.width,f.height))
+    if d.selected(d.current) == 0 && d.catalog.len() > 0 {
+        let row = v.open_row("empty",ui.Box { w: .Fill,h: .Fixed(44.0),pad: ui.Insets.all(6.0) })
+        dock_tool(mut v,"reopen","Reopen ",d.catalog[0].title,.Reopen(d.catalog[0].id),false,false,"",p,send)
+        v.end(move row)
+    }
+    for i in 1u64..8u64 {
+        let r = f.boxes[i]
+        if r.w <= 0.0 { continue }
+        let slot = v.open_col_at("slot",i,ui.Box { w: .Fill,h: .Fill,pad: f.pad(r) })
+        defer v.end(move slot)
+        if d.nodes[i].a != 0 { f.divider(mut v,d,i,s,p,send); continue }
+        if d.selected(i) == 0 { continue }
+        let face = v.style(ui.Style { bg: .Some(ink(p.surface)),border_w: if s.target == i { 2.0 } else { 1.0 },
+            border: .Some(ink(if s.target == i { p.focus } else { p.outline })),radius: p.tokens.corners.control })
+        let pane = v.open_col("pane",ui.Box { w: .Fill,h: .Fill,style: face,gap: 6.0,pad: ui.Insets.all(6.0) })
+        f.tabs(mut v,d,i,s,p,send)
+        v.end(move pane)
+    }
+    if s.target != 0 && s.target < 8 && s.rev == d.serial {
+        let r = f.boxes[s.target]
+        if r.w > 0.0 {
+            let mark = match s.site {
+                .Leading => ui.Rect.new(r.x,r.y,4.0,r.h)
+                .Trailing => ui.Rect.new(r.right()-4.0,r.y,4.0,r.h)
+                .Above => ui.Rect.new(r.x,r.y,r.w,4.0)
+                .Below => ui.Rect.new(r.x,r.bottom()-4.0,r.w,4.0)
+                .Tab(j) => {
+                    let count = d.nodes[s.target].count
+                    if d.group_of(s.source) != s.target { count += 1 }
+                    let pitch = r.w/count.to_f32()
+                    ui.Rect.new(r.x+j.to_f32()*pitch+4.0,r.y,pitch-8.0,4.0)
+                }
+            }
+            let preview = v.open_col("preview",ui.Box { w: .Fill,h: .Fill,pad: f.pad(mark) })
+            let line = v.style(ui.Style { bg: .Some(ink(p.focus)) })
+            v.rect("line",ui.Box { w: .Fill,h: .Fill,style: line })
+            v.decorative()
+            v.end(move preview)
+        }
+    }
+    move root
+}
+
+/// Iterate group slots 1..8, use selected(i) for the panel ID, end both
+/// returned groups after drawing the body, then end the root from open.
+pub fn DockFrame.body<Msg>(f: DockFrame, mut v: ui.View<Msg>, d: DockLayout, i: u64,
+    p: Palette) -> Option<(ui.Group,ui.Group,ui.Rect)> {
+    let id = d.selected(i)
+    if id == 0 || f.boxes[i].w <= 0.0 { return .None }
+    let r = f.boxes[i]
+    let head = 2.0*p.metrics().control+18.0
+    let b = ui.Rect.new(r.x+8.0,r.y+head,r.w-16.0,r.h-head-8.0)
+    let slot = v.open_col_at("content",id,ui.Box { w: .Fill,h: .Fill,pad: f.pad(b) })
+    let style = v.style(ui.Style { clip_children: true })
+    let body = v.open_col("body",ui.Box { w: .Fill,h: .Fill,style })
+    v.describe_pane_title(d.catalog[d.find(id)].title)
+    .Some((move slot,move body,b))
+}

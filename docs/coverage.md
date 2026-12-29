@@ -62,6 +62,10 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | [Confirmation and Retry](api.md#alert-dialog) (`main` only) | `AlertDialog`, `AlertState` | HAVE |
 | [Hover surfaces and side panels](surfaces.md) (working tree) | `Tooltip`, `HoverCard`, `Sheet`, `Drawer` | HAVE |
 | [Charts](components/chart.md) and [plot helpers](components/plot.md) (working tree) | `Chart`, `PlotLinear`, `PlotBand`, `PlotMark` | HAVE |
+| [Dock](components/dock.md), [editor](components/editor.md) and [text view](components/text-view.md) (working tree) | `DockLayout`, `Editor`, `TextView` | HAVE |
+| [Command palette](api.md#command-palette) and [command pages](components/command-pages.md) (working tree) | `CommandPalette`, `CommandPages` | HAVE |
+| [Title bar](components/title-bar.md) (working tree) | `TitleBar` | PARTIAL |
+| [Moving items between lists](components/item-transfer.md) (working tree) | `ItemTransfer` | PARTIAL |
 | Activity strip | `activity` | PARTIAL |
 | Focus trap, scopes and return | `focus_trap`, `FocusTrap`, `FocusScopes` | HAVE |
 | Arrow-key groups and shortcuts | `KeyGroup`, `RovingFocus`, `shortcuts` | HAVE |
@@ -85,9 +89,9 @@ This sorts the MISSING rows by whether Blood 0.0.24 or 0.0.25 offers a counterpa
 
 **Compose or build yourself:**
 
-- **Both revisions, desktop apps:** table, data table, dock, context menu, command palette and title bar.
+- **Earlier revision only, desktop apps:** table, data table, dock, context menu, command palette and title bar. `main` has all six, some of them PARTIAL.
 - **Both revisions, input:** one-time code, password reveal, date picker, calendar and time field.
-- **Both revisions, content:** text view.
+- **Earlier revision only, content:** text view.
 - **Both revisions, chat and AI:** prompt input, reasoning, tool calls, sources, tasks and the rest of roadmap phase 8 except confirmation.
 - **Earlier revision only:** tree, resizable panes, sidebar, toolbar, menubar, status bar, code block, diff, messages, breadcrumb, pagination, stepper, collapsible, color picker, rating, scroll area, number input, input group, shimmer, aspect ratio, group box, description list, item, link, tag, accessible icon, visually hidden, button group, hover card, sheet, toggle, popup, placement, portal, root view, slot, direction, localization and drag and drop.
 

@@ -7,6 +7,7 @@ pub struct CommandsDemo {
     pinned: bool = false
     copies: u64 = 0
     note: str = "Nothing run yet"
+    ran: str = ""
 }
 
 pub enum CommandsEvent { Toggle, Open, Send(plasma.CommandEvent) }
@@ -44,18 +45,27 @@ fn CommandsDemo.handle(mut demo: CommandsDemo, mut root: plasma.RootView, move e
         .Toggle => if root.depth() == 0 { demo = CommandsDemo { active: !demo.active } }
         .Open => if demo.active {
             let list = command_list(demo)
+            demo.ran = ""
             let _ = demo.palette.open(mut root,mut cmds,list.view_of(),opener,parent)
         }
         .Send(action) => {
             let picked = demo.palette.handle(mut root,mut cmds,plasma.CommandSpec {},move action,parent)
             if picked is .Some(i) {
                 demo.note = command_list(demo)[i].label.clone()
+                demo.ran = demo.note.clone()
                 if i == COPY { demo.copies += 1 }
                 if i == PIN { demo.pinned = !demo.pinned }
                 if i == WIDE { demo.wide = !demo.wide }
             }
         }
     }
+}
+
+/// The highlighted command while the palette is open, then the one that ran.
+fn CommandsDemo.feedback(demo: CommandsDemo) -> str {
+    let list = command_list(demo)
+    let said = demo.palette.announcement(list.view_of(),plasma.CommandSpec {},plasma.Labels {})
+    if said.len != 0 { move said } else { demo.ran.clone() }
 }
 
 fn commands_example(demo: CommandsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {

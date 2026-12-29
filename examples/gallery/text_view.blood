@@ -1,0 +1,56 @@
+namespace gallery
+
+priv fn text_view_notes() -> plasma.TextView {
+    plasma.TextView.new("# Sound check\n**Voice** first, then *music*.\n- [x] Connect mic\n  - Check `gain`\n> Leave room for peaks.\n| Track | Peak |\n| --- | --- |\n| Voice | -6 dB |\n[Mix guide](https://example.org/mix)",.Markdown)
+}
+
+pub struct TextViewDemo {
+    notes: plasma.TextView = text_view_notes()
+    pending: Option<str> = .None
+    tried_italic: bool = false
+    notice: str = "Select text to copy."
+}
+
+@derive(Copy)
+pub enum TextViewDemoEvent { Notes(plasma.TextViewEvent) }
+
+pub fn TextViewDemo.handle(mut d: TextViewDemo, event: TextViewDemoEvent) {
+    match event {
+        .Notes(e) => match d.notes.handle(e) {
+            .Open(i) => if d.notes.url(i) is .Some(url) { d.notice = url.clone() }
+            .Copy => d.pending = .Some(d.notes.selected())
+            .Changed => d.notice = "Select text to copy."
+            .None => ()
+        }
+    }
+}
+
+pub fn TextViewDemo.prepare(mut d: TextViewDemo, mut window: ui.Window, width: f32,
+    p: plasma.Palette) -> bool needs { ui.WindowHost } {
+    if !d.tried_italic {
+        d.tried_italic = true
+        // FACE_USER itself belongs to the gallery's direction example.
+        let slot = ui.FACE_USER+1u8
+        if window.font(slot,"NotoSans-Italic",ui.FACE_REGULAR) ||
+            window.font(slot,"LiberationSans-Italic",ui.FACE_REGULAR) {
+            d.notes.italic_face = slot
+        }
+    }
+    let host = window.host_text()
+    let changed = d.notes.fit(width-12.0,window.ui_scale(),p,{ font,bytes,at,n => host.line(font,bytes,at,n) })
+    if d.pending is .Some(text) {
+        d.notice = if window.clipboard_write(text) { "Copied" } else { "Clipboard unavailable" }
+        d.pending = .None
+        changed = true
+    }
+    changed
+}
+
+pub fn TextViewDemo.draw<Msg>(d: TextViewDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(TextViewDemoEvent) -> Msg) {
+    let root = v.open_col("text-view",ui.Box { w: .Fixed(width),gap: 12.0,pad: ui.Insets.all(6.0) })
+    d.notes.render(mut v,"notes",width-12.0,p,{ e => send(.Notes(e)) })
+    plasma.rule(mut v,"divider",p)
+    plasma.typography(mut v,"notice",d.notice,.Caption,p)
+    v.end(move root)
+}

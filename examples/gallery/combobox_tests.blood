@@ -76,7 +76,7 @@ test "combobox keeps the editor focused and skips offline results" {
         combo_load(mut w,mut a,keys)
         assert a.demo.box.active() == 42
         assert w.a11y.node(field) is .Some(n) && (n.flags & ui.EXPANDED) != 0
-        assert std.text.contains(w.a11y.speak(field),"Voice, Live, not selected, 1 of 4")
+        assert std.text.contains(a.demo.box.notice(),"Voice, Live, not selected, 1 of 4")
         let panel = plasma.combo_popup(tracks()).panel()
         assert w.a11y.node(panel) is .Some(n) && n.role is .Group
         assert std.text.contains(w.a11y.speak(panel),"Find tracks")
@@ -118,6 +118,25 @@ test "combobox keeps the editor focused and skips offline results" {
         combo_press(mut w,mut a,plasma.combo_option(tracks(),61),keys)
         assert a.demo.box.selected(61) && a.demo.box.query() == "Piano"
     }
+}
+
+test "select all replaces a combobox query longer than what is announced" {
+    let a = ComboApp {}
+    let w = ui.Scene.new<ComboMsg>(270.0,400.0)
+    combo_step(mut w,mut a)
+    combo_input(mut w,mut a,.Focus(track_field()))
+    let long = "no track has a name anywhere near as long as this one, not even the quiet ones"
+    combo_input(mut w,mut a,.Commit { text: long.clone() })
+    for loaded in [false,true] {
+        if loaded { combo_load(mut w,mut a,true) }
+        assert a.demo.box.notice().len < long.len
+        combo_input(mut w,mut a,.Key { key: .Char { ch: 'a' },mods: ui.Mods { cmd: true } })
+        combo_input(mut w,mut a,.Commit { text: long.clone() })
+        assert a.demo.box.query() == long
+    }
+    combo_input(mut w,mut a,.Key { key: .Char { ch: 'a' },mods: ui.Mods { cmd: true } })
+    combo_input(mut w,mut a,.Commit { text: "dr" })
+    assert a.demo.box.query() == "dr"
 }
 
 test "combobox late results retry creation and empty Backspace" {

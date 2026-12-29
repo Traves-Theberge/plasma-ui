@@ -387,6 +387,7 @@ pub fn filter_layer(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEv
     }
     if s.shows_menus() { return filter_menus(mut s,mut scene,ev) }
     if s.shows_nav() { return filter_nav(mut s,mut scene,ev) }
+    if s.shows_palette() { return filter_palette(mut s,mut scene,ev) }
     if s.shows_picker() { return filter_pickers(mut s,mut scene,ev) }
     if s.shows_bars() { return filter_bars(mut s,mut scene,ev) }
     if s.shows_commands() { return filter_commands(mut s,mut scene,ev) }

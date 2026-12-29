@@ -1014,6 +1014,213 @@ def say_grid_layout(p, say):
     say('cancel', 'Escape')
 
 
+def transfer(p, capture):
+    label = Atspi.Role.LABEL
+    status = lambda text: p.at(text, label)
+    place = lambda name: p.at(name).get_extents(Atspi.CoordType.WINDOW)
+    home = place('Move Intro')
+    capture('ready')
+    # Pick up and put down by keyboard, then bring it back to the top.
+    assert Atspi.Component.grab_focus(p.at('Move Intro'))
+    p.focused('Move Intro')
+    p.h.control('Return')
+    p.h.control('Right')
+    status('Move Intro to Set, position 1 of 2')
+    capture('keyboard')
+    p.h.control('Return')
+    status('Moved Intro to Set, position 1')
+    p.focused('Move Intro')
+    for key in ('Return', 'Left', 'Home', 'Return'):
+        p.h.control(key)
+    status('Moved Intro to Shelf, position 1')
+    p.h.until(lambda: place('Move Intro').y == home.y, 'returned')
+    # Notes refuse tracks, so there is no list past Set.
+    p.h.control('Return')
+    p.h.control('Escape')
+    status('Move cancelled')
+    p.focused('Move Intro')
+    if p.narrow:
+        return
+    x, y = home.x+home.width//2, home.y+home.height//2
+    outro, lyrics = place('Move Outro'), place('Move Lyrics')
+    p.h.control('hold', x, y)
+    p.h.control('motion', x+30, y+6)
+    p.h.control('motion', outro.x+40, outro.y+outro.height+4)
+    status('Move Intro to Set, position 2 of 2')
+    capture('pointer')
+    p.h.control('motion', lyrics.x+40, lyrics.y+10)
+    status("Notes can't take Intro")
+    capture('refused')
+    p.h.control('release')
+    status('Move cancelled')
+    assert place('Move Intro').x == home.x
+
+
+def say_transfer(p, say):
+    assert Atspi.Component.grab_focus(p.at('Move Drums'))
+    assert 'move drums' in say('item')
+    assert 'position 2 of 3' in say('pick up', 'Return')
+    assert 'set, position 2 of 2' in say('next list', 'Right')
+    say('cancel', 'Escape')
+
+
+def title_bar(p, capture):
+    label, toggle = Atspi.Role.LABEL, Atspi.Role.CHECK_BOX
+    p.at('Active window', label)
+    capture('ready')
+    p.click('Maximize window')
+    p.at('Maximized', label)
+    capture('maximized')
+    p.click('Restore window')
+    p.at('Active window', label)
+    p.click('Active window', toggle)
+    p.at('Inactive window', label)
+    capture('inactive')
+    p.click('Active window', toggle)
+    p.click('Swap control sides')
+    capture('swapped')
+    p.click('Swap control sides')
+    p.click('Full screen', toggle)
+    p.at('Full screen', label)
+    p.click('Full screen', toggle)
+    p.click('Minimize window')
+    p.focused('Show window')
+    p.h.control('Return')
+    p.focused('Minimize window')
+    p.click('Close window')
+    p.focused('Reopen window')
+    p.h.control('Return')
+    p.focused('Close window')
+
+
+def say_title_bar(p, say):
+    assert Atspi.Component.grab_focus(p.at('Minimize window'))
+    assert 'minimize window' in say('minimize')
+    assert 'maximize window' in say('next', 'Tab')
+    assert 'close window' in say('last', 'Tab')
+    assert 'reopen window' in say('closed', 'Return')
+
+
+def dock(p, capture):
+    place = lambda name: p.at(name).get_extents(Atspi.CoordType.WINDOW)
+    home = place('Move Mix')
+    capture('ready')
+    assert Atspi.Component.grab_focus(p.at('Move Mix'))
+    p.focused('Move Mix')
+    p.h.control('Return')
+    p.h.control('Right')
+    capture('moving')
+    p.h.control('Escape')
+    p.focused('Move Mix')
+    assert place('Move Mix').x == home.x
+    p.click('Close Mix')
+    p.at('Reopen Mix')
+    capture('closed')
+    p.click('Reopen Mix')
+    p.at('Close Mix')
+    p.absent('Reopen Mix')
+
+
+def say_dock(p, say):
+    assert Atspi.Component.grab_focus(p.at('Move Mix'))
+    assert 'move mix' in say('move')
+    assert 'mix' in say('pick up', 'Return')
+    say('next', 'Right')
+    say('cancel', 'Escape')
+    assert 'close mix' in say('tool', 'Tab')
+
+
+def text_view(p, capture):
+    label = Atspi.Role.LABEL
+    p.at('Select text to copy.', label)
+    capture('ready')
+    p.click('Mix guide, link 1', Atspi.Role.LINK)
+    p.at('https://example.org/mix', label)
+    capture('link')
+    # Copy a heading by keyboard through the private clipboard.
+    p.click('Sound check', Atspi.Role.HEADING)
+    p.h.control('Ctrl+a')
+    capture('selected')
+    p.h.control('Ctrl+c')
+    p.at('Copied', label)
+
+
+def say_text_view(p, say):
+    p.click('Sound check', Atspi.Role.HEADING)
+    assert 'sound check' in say('heading')
+    assert 'voice first' in say('text', 'Tab')
+
+
+def editor(p, capture):
+    entry = Atspi.Role.ENTRY
+    field = lambda: next(n for n in p.h.tree(p.root) if n.get_role() == entry and n.get_name().startswith('Mixer code'))
+    text = lambda: Atspi.Text.get_text(field(), 0, -1)
+    enabled = Atspi.StateType.ENABLED
+    before = text()
+    assert before.startswith('fn mix()'), repr(before)
+    capture('ready')
+    p.click('Find gain')
+    p.h.until(lambda: field().get_state_set().contains(Atspi.StateType.FOCUSED), 'editor focus')
+    capture('found')
+    p.h.control('x')
+    p.h.until(lambda: 'let x = 2' in text(), 'typed')
+    capture('typed')
+    p.click('Undo')
+    p.h.until(lambda: text() == before, 'undone')
+    p.h.until(lambda: p.has('Redo', enabled), 'redo')
+    p.click('Read only')
+    p.h.control('x')
+    p.h.drain(.2)
+    assert text() == before
+    p.click('Enable edits')
+    p.at('Read only')
+    # Tab indents, so Escape lets the next Tab leave.
+    p.h.control('Escape')
+    p.h.control('Tab')
+    p.focused('Read only')
+
+
+def say_editor(p, say):
+    p.click('Find gain')
+    assert 'mixer code' in say('find')
+    say('down', 'Down')
+
+
+def command_pages(p, capture):
+    entry, enabled = Atspi.Role.ENTRY, Atspi.StateType.ENABLED
+    p.click('Search commands')
+    p.focused('Search commands', entry)
+    p.at('Audio output')
+    capture('open')
+    p.h.control('Down')
+    p.h.control('Return')
+    p.focused('Find a device', entry)
+    p.at('Speakers')
+    assert not p.has('Headset', enabled)
+    capture('nested')
+    p.h.control('BackSpace')
+    p.focused('Search commands', entry)
+    p.at('Audio output')
+    for key in 'fail':
+        p.h.control(key)
+    p.at('Retry')
+    capture('failed')
+    p.h.control('Return')
+    p.at('Start recording')
+    p.click('Mute audio')
+    p.focused('Search commands')
+    p.at('Mute audio', Atspi.Role.LABEL)
+
+
+def say_command_pages(p, say):
+    assert Atspi.Component.grab_focus(p.at('Search commands'))
+    say('opener')
+    assert 'mute audio' in say('open', 'Return')
+    assert 'opens page' in say('next', 'Down')
+    assert 'speakers' in say('nested', 'Return')
+    say('close', 'Escape')
+
+
 PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say_interval),
          'Color Picker': (colors, say_colors), 'Rating': (rating, say_rating),
          'Pagination': (pages, say_pages), 'Breadcrumb': (path, say_path), 'Stepper': (steps, say_steps),
@@ -1030,7 +1237,10 @@ PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say
          'Grid Layout': (grid_layout, say_grid_layout),
          'Time Field': (time_field, say_time_field),
          'Select': (select, say_select), 'Combobox': (combobox, say_combobox),
-         'Date Picker': (date_picker, say_date_picker), 'Chart': (chart, say_chart)}
+         'Date Picker': (date_picker, say_date_picker), 'Chart': (chart, say_chart),
+         'Drag & Drop': (transfer, say_transfer), 'Title Bar': (title_bar, say_title_bar),
+         'Dock': (dock, say_dock), 'Text View': (text_view, say_text_view), 'Editor': (editor, say_editor),
+         'Command Pages': (command_pages, say_command_pages)}
 
 
 # Every page as listed in the window, kept when only some are checked.

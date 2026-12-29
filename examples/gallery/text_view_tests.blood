@@ -1,0 +1,195 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum TextViewMsg { Demo(gallery.TextViewDemoEvent) }
+
+struct TextViewApp {
+    demo: gallery.TextViewDemo = gallery.TextViewDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+}
+
+priv fn text_view_send(e: gallery.TextViewDemoEvent) -> TextViewMsg { .Demo(e) }
+
+priv fn text_view_draw(a: TextViewApp, mut v: ui.View<TextViewMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    a.demo.draw(mut v,270.0,a.theme.palette(),text_view_send)
+    v.end(move host)
+}
+
+priv fn text_view_on(mut a: TextViewApp, move msg: TextViewMsg, move cmds: ui.Cmds<TextViewMsg>) -> ui.Cmds<TextViewMsg> {
+    match move msg { .Demo(e) => a.demo.handle(e) }
+    move cmds
+}
+
+priv fn text_view_step(mut w: ui.Scene<TextViewMsg>, a: TextViewApp) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},text_view_draw)
+}
+
+priv fn text_view_input(mut w: ui.Scene<TextViewMsg>, mut a: TextViewApp, e: ui.Input) {
+    w.input_with(mut a,e,text_view_draw,text_view_on)
+    text_view_step(mut w,a)
+}
+
+priv fn text_view_id(i: u64) -> ui.Id {
+    ui.key("host").child("text-view").child("notes").child("row").index(i).child("block").index(i).child("select")
+}
+
+test "text view filters active content, preserves unknown text and rejects unsafe destinations" {
+    let d = plasma.TextView.new("<H2>Notes</H2><SCRIPT>alert(1)</SCRIPT><style>body</style><iframe>bad</iframe><object>bad</object><!-- > <a href='https://hidden'>hidden</a> --><custom>safe &amp; sound</custom><p><a onclick='href=https://bad' href='javascript:evil'>bad</a><a href='data:text/html,x'>no</a><a href='mailto:crew@example.org'>crew</a></p><img src='file:///etc/private' alt='mix'>",.Html)
+    assert d.len() == 4 && !d.truncated
+    assert d.text(0) == "Notes" && d.text(1) == "safe & sound"
+    assert d.text(2) == "badnocrew" && d.text(3) == "[Image: mix]"
+    assert d.url(0) == .Some("mailto:crew@example.org") && d.url(1) is .None
+    assert d.handle(.Activate(1)) == .None
+    d.replace("<ol><li>One<ul><li>Two</li></ul></li></ol><table><tr><th>A</th><td>B</td></tr></table><pre>hi</pre>",.Html)
+    assert d.text(0) == "1. One" && d.text(1) == "- Two" && d.text(4) == "hi"
+    d.replace("## Mix\n1. **One**\n  - [x] ~~Two~~\n~~~\na\nb\n~~~\n---\n![alt](file:x) [go](http://example.org) [bad](file:x)",.Markdown)
+    assert d.len() == 6 && d.text(2) == "[x] Two" && d.text(3) == "a\nb"
+    assert d.text(5) == "[Image: alt] go bad" && d.url(0) == .Some("http://example.org") && d.url(1) is .None
+    d.replace("## Mix\n1. **One**\nmore",.Markdown)
+    assert d.len() == 3 && d.text(2) == "more" && d.url(0) is .None
+}
+
+test "text view bounds hostile and unfinished input" {
+    let s = ""
+    for _ in 0..300u64 { s.push("ok\n") }
+    let d = plasma.TextView.new(s,.Markdown)
+    assert d.truncated && d.len() == 256
+    s = ""
+    for _ in 0..2000u64 { s.push("👩‍🚀") }
+    d.replace(s,.Markdown)
+    assert d.truncated && d.text(0).len <= 16384
+    for bad in ["<a href='x","<script>unclosed","<i><i><i><i><i><i><i><i><i><i><i><i><i><i><i><i><i>"] {
+        d.replace(bad,.Html)
+        assert d.truncated && d.url(0) is .None
+    }
+    for bad in ["[","![é](","**👨‍👩‍👧","|","~","_","[bad](https://x y)"] {
+        d.replace(bad,.Markdown)
+        assert d.url(0) is .None
+    }
+}
+
+test "text view pointer and keyboard select, copy, follow links and return focus" {
+    provide { ui.WindowHost } {
+        let window = ui.Window.headless(.Dark)
+        for keyboard in [false,true] {
+            let a = TextViewApp {}
+            let w = ui.Scene.new<TextViewMsg>(270.0,400.0)
+            assert a.demo.prepare(mut window,270.0,a.theme.palette())
+            text_view_step(mut w,a)
+            assert w.a11y.node(text_view_id(0).child("read")) is .Some(n) && n.role is .Heading
+            let id = text_view_id(1)
+            let last = text_view_id(9)
+            let link = last.child("lines").child("line").index(0).child("runs").child("part").index(0).child("control")
+            assert w.a11y.node(link) is .Some(n) && n.role is .Button && (n.flags & ui.DISABLED) == 0
+            assert std.text.contains(w.a11y.speak(link),"Mix guide, link 1")
+            if keyboard {
+                text_view_input(mut w,mut a,.Focus(id))
+                text_view_input(mut w,mut a,.Key { key: .Right,mods: ui.Mods { shift: true } })
+                assert a.demo.notes.selected() == "V"
+            } else {
+                let r = w.rect_of(id) ?? ui.Rect.zero()
+                let y = r.y+5.0
+                text_view_input(mut w,mut a,.Move { x: r.x+1.0,y })
+                text_view_input(mut w,mut a,.Down { x: r.x+1.0,y })
+                text_view_input(mut w,mut a,.Move { x: r.x+40.0,y })
+                text_view_input(mut w,mut a,.Up { x: r.x+40.0,y })
+                assert a.demo.notes.selected().len > 1
+            }
+            let cmd = ui.Mods { cmd: true }
+            text_view_input(mut w,mut a,.Key { key: .Char(97u32),mods: cmd })
+            text_view_input(mut w,mut a,.Key { key: .Char(99u32),mods: cmd })
+            assert a.demo.pending == .Some("Voice first, then music.")
+            if keyboard {
+                text_view_input(mut w,mut a,.Focus(last))
+                text_view_input(mut w,mut a,.Key { key: .Tab })
+                assert w.focused() == link
+                text_view_input(mut w,mut a,.Key { key: .Enter })
+            } else {
+                let r = w.rect_of(link) ?? ui.Rect.zero()
+                let x = r.x+5.0
+                let y = r.y+5.0
+                text_view_input(mut w,mut a,.Move { x,y })
+                text_view_input(mut w,mut a,.Down { x,y })
+                text_view_input(mut w,mut a,.Up { x,y })
+            }
+            assert a.demo.notice == "https://example.org/mix"
+            text_view_input(mut w,mut a,.Key { key: .Tab,mods: ui.Mods { shift: true } })
+            assert w.focused() == last
+            a.demo.notes.disabled = true
+            w.invalidate()
+            text_view_step(mut w,a)
+            assert w.a11y.node(link) is .Some(n) && (n.flags & ui.DISABLED) != 0
+            assert a.demo.notes.handle(.Activate(0)) == .None
+        }
+    }
+}
+
+test "text view fits 270 points across themes and densities and allocates nothing on warm redraws" {
+    provide { ui.WindowHost } {
+        let window = ui.Window.headless(.Dark)
+        for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+            for density in [plasma.Density.Regular,.Compact] {
+                for rtl in [false,true] {
+                    let a = TextViewApp { theme: plasma.Theme { mode,density },rtl }
+                    if rtl { a.demo.notes.replace("<h2>السلام</h2><p>שלום</p><p>é👩‍🚀</p><p><em>mix</em> <del>old</del></p>",.Html) }
+                    let w = ui.Scene.new<TextViewMsg>(270.0,400.0)
+                    assert a.demo.prepare(mut window,270.0,a.theme.palette())
+                    for _ in 0..10u64 { w.invalidate(); text_view_step(mut w,a) }
+                    for id in w.slab.v.decl.id {
+                        let r = w.rect_of(id) ?? ui.Rect.zero()
+                        assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                    }
+                    if rtl {
+                        let run = text_view_id(1).child("lines").child("line").index(0).child("runs").child("part").index(0)
+                        let r = w.rect_of(run) ?? ui.Rect.zero()
+                        assert r.x > 135.0
+                    }
+                    let before = std.perf.heap_allocs()
+                    for _ in 0..100u64 { w.invalidate(); text_view_step(mut w,a) }
+                    assert std.perf.heap_allocs() == before
+                }
+            }
+        }
+    }
+}
+
+test "text view reflows wrapped HTML links, preserves distinct names and skips disabled input" {
+    provide { ui.WindowHost } {
+        let window = ui.Window.headless(.Dark)
+        let a = TextViewApp {}
+        let w = ui.Scene.new<TextViewMsg>(270.0,400.0)
+        assert a.demo.prepare(mut window,270.0,a.theme.palette())
+        text_view_step(mut w,a)
+        a.demo.notes.replace("<p><a href='HTTPS://example.org'>Read more about the studio mixer and the available input channels</a></p><p><a href='http://example.org'>Read more</a></p><hr><pre>a\nb\nc</pre><table><tr><td>VeryLongUnbrokenWordToWrap</td><td>Track</td></tr></table>",.Html)
+        assert a.demo.prepare(mut window,270.0,a.theme.palette())
+        w.invalidate()
+        text_view_step(mut w,a)
+        let lines = text_view_id(0).child("lines").child("line")
+        let first = lines.index(0).child("runs").child("part").index(0).child("control")
+        let next = lines.index(1).child("runs").child("part").index(0).child("control")
+        let other = text_view_id(1).child("lines").child("line").index(0).child("runs").child("part").index(0).child("control")
+        assert std.text.contains(w.a11y.speak(first),"link 1")
+        assert std.text.contains(w.a11y.speak(next),"link 1, part 2")
+        assert std.text.contains(w.a11y.speak(other),"Read more, link 2")
+        for id in w.slab.v.decl.id {
+            let r = w.rect_of(id) ?? ui.Rect.zero()
+            assert r.x >= 0.0 && r.right() <= 270.0
+        }
+        a.demo.notes.disabled = true
+        w.invalidate()
+        text_view_step(mut w,a)
+        let r = w.rect_of(first) ?? ui.Rect.zero()
+        let x = r.x+4.0
+        let y = r.y+4.0
+        text_view_input(mut w,mut a,.Move { x,y })
+        text_view_input(mut w,mut a,.Down { x,y })
+        text_view_input(mut w,mut a,.Up { x,y })
+        text_view_input(mut w,mut a,.Focus(first))
+        text_view_input(mut w,mut a,.Key { key: .Enter })
+        assert a.demo.notice == "Select text to copy."
+    }
+}

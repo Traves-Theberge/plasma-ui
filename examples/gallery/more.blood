@@ -1,7 +1,7 @@
 namespace gallery
 
 @derive(Copy, Eq)
-pub enum MorePage { Index, Sections, Interval, Colors, Rating, Pages, Path, Steps, Scroll, Status, Bars, Tree, List, Workspace, Nav, Code, Chat, Agent, Results, Prompt, Talk, Prefs, Slides, Survey, Board, Clock, Choice, Find, Dates, Charts }
+pub enum MorePage { Index, Sections, Interval, Colors, Rating, Pages, Path, Steps, Scroll, Status, Bars, Tree, List, Workspace, Nav, Code, Chat, Agent, Results, Prompt, Talk, Prefs, Slides, Survey, Board, Clock, Choice, Find, Dates, Charts, Moves, Frame, Dock, Reader, Source, Palette }
 
 pub enum MoreEvent {
     Show, Back, Open(MorePage), Land
@@ -11,10 +11,11 @@ pub enum MoreEvent {
     Nav(NavigationMsg), Code(CodeDemoEvent), Chat(ConversationEvent)
     Agent(AgentEvent), Results(ResultsEvent), Prompt(PromptEvent), Talk(plasma.ChatEvent)
     Prefs(SettingsDemoEvent), Slides(plasma.CarouselEvent), Survey(SurveyEvent), Board(GridLayoutEvent), Clock(TimeDemoEvent)
-    Choice(SelectMenuDemoEvent), Find(ComboDemoEvent), Dates(DateRangeDemoEvent), Charts(ChartDemoEvent)
+    Choice(SelectMenuDemoEvent), Find(ComboDemoEvent), Dates(DateRangeDemoEvent), Charts(ChartDemoEvent), Moves(TransferDemoEvent)
+    Frame(TitleBarDemoEvent), Dock(DockDemoEvent), Reader(TextViewDemoEvent), Source(EditorDemoEvent), Palette(CommandPagesDemoEvent)
 }
 
-const MORE_PAGES: [MorePage;29] = [.Sections,.Interval,.Colors,.Rating,.Pages,.Path,.Steps,.Scroll,.Status,.Bars,.Tree,.List,.Workspace,.Nav,.Code,.Chat,.Agent,.Results,.Prompt,.Talk,.Prefs,.Slides,.Survey,.Board,.Clock,.Choice,.Find,.Dates,.Charts]
+const MORE_PAGES: [MorePage;35] = [.Sections,.Interval,.Colors,.Rating,.Pages,.Path,.Steps,.Scroll,.Status,.Bars,.Tree,.List,.Workspace,.Nav,.Code,.Chat,.Agent,.Results,.Prompt,.Talk,.Prefs,.Slides,.Survey,.Board,.Clock,.Choice,.Find,.Dates,.Charts,.Moves,.Frame,.Dock,.Reader,.Source,.Palette]
 
 /// Further components behind Slider & Toggle, one at a time.
 pub struct MoreDemo {
@@ -53,6 +54,12 @@ pub struct MoreDemo {
     find: ComboDemo = ComboDemo.new(true)
     dates: DateRangeDemo = DateRangeDemo {}
     charts: ChartDemo = ChartDemo {}
+    moves: TransferDemo = TransferDemo {}
+    frame: TitleBarDemo = TitleBarDemo {}
+    dock: DockDemo = DockDemo {}
+    reader: TextViewDemo = TextViewDemo {}
+    source: EditorDemo = EditorDemo {}
+    command: CommandPagesDemo = CommandPagesDemo.new()
 }
 
 fn more_link() -> ui.Id {
@@ -70,7 +77,8 @@ priv fn more_key(page: MorePage) -> str {
         .Rating => "rating", .Pages => "pages", .Path => "path", .Steps => "steps", .Scroll => "scroll"
         .Status => "status", .Bars => "bars", .Tree => "tree", .List => "list", .Workspace => "workspace", .Nav => "nav", .Code => "code", .Chat => "chat"
         .Agent => "agent", .Results => "results", .Prompt => "prompt", .Talk => "talk", .Prefs => "settings", .Slides => "carousel", .Survey => "questionnaire", .Board => "grid-layout", .Clock => "time"
-        .Choice => "select", .Find => "combobox", .Dates => "date-picker", .Charts => "chart"
+        .Choice => "select", .Find => "combobox", .Dates => "date-picker", .Charts => "chart", .Moves => "drag"
+        .Frame => "title-bar", .Dock => "dock", .Reader => "text-view", .Source => "editor", .Palette => "command-pages"
     }
  }
 
@@ -80,7 +88,8 @@ fn more_title(page: MorePage) -> str {
         .Rating => "Rating", .Pages => "Pagination", .Path => "Breadcrumb", .Steps => "Stepper", .Scroll => "Scroll Area"
         .Status => "Status Bar", .Bars => "Toolbar", .Tree => "Tree", .List => "Virtual List", .Workspace => "Workspace", .Nav => "Navigation", .Code => "Code & Diff", .Chat => "Conversation"
         .Agent => "Agent Steps", .Results => "Results", .Prompt => "Prompt", .Talk => "Chat", .Prefs => "Settings", .Slides => "Carousel", .Survey => "Questionnaire", .Board => "Grid Layout", .Clock => "Time Field"
-        .Choice => "Select", .Find => "Combobox", .Dates => "Date Picker", .Charts => "Chart"
+        .Choice => "Select", .Find => "Combobox", .Dates => "Date Picker", .Charts => "Chart", .Moves => "Drag & Drop"
+        .Frame => "Title Bar", .Dock => "Dock", .Reader => "Text View", .Source => "Editor", .Palette => "Command Pages"
     }
  }
 
@@ -124,6 +133,12 @@ fn MoreDemo.handle(mut d: MoreDemo, mut root: plasma.RootView, p: plasma.Palette
         .Find(e) => if d.page == .Find { d.find.handle(mut root,more_root(),mut cmds,move e) }
         .Dates(e) => if d.page == .Dates { d.dates.handle(more_root(),mut root,mut cmds,move e) }
         .Charts(e) => if d.page == .Charts { d.charts.handle(e) }
+        .Moves(e) => if d.page == .Moves { d.moves.handle(e,more_root(),mut cmds) }
+        .Frame(e) => if d.page == .Frame { d.frame.handle(e,more_root(),mut cmds) }
+        .Dock(e) => if d.page == .Dock { d.dock.handle(e,more_root(),mut cmds) }
+        .Reader(e) => if d.page == .Reader { d.reader.handle(e) }
+        .Source(e) => if d.page == .Source { d.source.handle(e,more_root(),mut cmds) }
+        .Palette(e) => if d.page == .Palette { d.command.handle(more_root(),mut root,mut cmds,move e,std.perf.now_ns()) }
         .Survey(e) => if d.page == .Survey { d.survey.handle(e,more_root(),mut cmds) }
         .Prefs(e) => if d.page == .Prefs { d.prefs.handle(more_root().child("settings"),mut cmds,move e) }
         .Prompt(e) => if d.page == .Prompt { d.prompt.handle(e,more_root(),mut cmds) }
@@ -180,6 +195,12 @@ fn more_example(d: MoreDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plas
             .Find => d.find.draw(mut v,root,std.num.min<f32>(400.0,width),p,find_send)
             .Dates => d.dates.draw(mut v,root,std.num.min<f32>(400.0,width),p,dates_send)
             .Charts => d.charts.draw(mut v,std.num.min<f32>(480.0,width),p,charts_send)
+            .Moves => d.moves.draw(mut v,std.num.min<f32>(560.0,width),p,moves_send)
+            .Frame => d.frame.draw(mut v,std.num.min<f32>(480.0,width),p,frame_send)
+            .Dock => d.dock.draw(mut v,std.num.min<f32>(560.0,width),p,dock_send)
+            .Reader => d.reader.draw(mut v,std.num.min<f32>(480.0,width),p,reader_send)
+            .Source => d.source.draw(mut v,std.num.min<f32>(480.0,width),p,source_send)
+            .Palette => d.command.draw(mut v,std.num.min<f32>(480.0,width),p,palette_send)
             .Survey => d.survey.draw(mut v,std.num.min<f32>(480.0,width),p,survey_send)
             .Prefs => d.prefs.draw(mut v,std.num.min<f32>(480.0,width),false,p,prefs_send)
             .Talk => d.talk.draw(mut v,std.num.min<f32>(480.0,width),p,{ e => Msg.More(.Talk(e)) })
@@ -210,17 +231,62 @@ priv fn choice_send(e: SelectMenuDemoEvent) -> Msg { .More(.Choice(e)) }
 priv fn find_send(move e: ComboDemoEvent) -> Msg { .More(.Find(move e)) }
 priv fn dates_send(move e: DateRangeDemoEvent) -> Msg { .More(.Dates(move e)) }
 priv fn charts_send(e: ChartDemoEvent) -> Msg { .More(.Charts(e)) }
+priv fn moves_send(e: TransferDemoEvent) -> Msg { .More(.Moves(e)) }
+priv fn frame_send(e: TitleBarDemoEvent) -> Msg { .More(.Frame(e)) }
+priv fn dock_send(e: DockDemoEvent) -> Msg { .More(.Dock(e)) }
+priv fn reader_send(e: TextViewDemoEvent) -> Msg { .More(.Reader(e)) }
+priv fn source_send(e: EditorDemoEvent) -> Msg { .More(.Source(e)) }
+
+priv fn palette_send(move e: CommandPagesDemoEvent) -> Msg { .More(.Palette(move e)) }
+
+fn State.shows_palette(s: State) -> bool { s.page == SLIDER && s.more.active && s.more.page == .Palette }
+
+fn palette_tick(mut s: State, now: u64) -> bool { s.shows_palette() && s.more.command.advance(now) }
+fn palette_wakeup(s: State) -> ui.Wakeup { if s.shows_palette() { s.more.command.wakeup() } else { .Idle } }
+
+fn palette_layer(d: MoreDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
+    d.command.layer(mut v,root,p,palette_send)
+}
+
+fn filter_palette(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    let (taken,event) = s.more.command.host(s.root,scene,ev)
+    if move event is .Some(e) { ui.dispatch_with(mut scene,mut s,.More(.Palette(move e)),draw,on) }
+    taken
+}
+
+priv fn settle_palette(mut s: State, mut scene: ui.Scene<Msg>) {
+    if move s.more.command.settle(s.root,mut scene) is .Some(e) {
+        ui.dispatch_with(mut scene,mut s,.More(.Palette(move e)),draw,on)
+    }
+}
+
+fn State.shows_source(s: State) -> bool { s.page == SLIDER && s.more.active && s.more.page == .Source }
+
+/// Fit the reader's text to its laid-out width and write a requested copy.
+pub fn settle_text_view(mut s: State, mut scene: ui.Scene<Msg>, mut window: ui.Window) needs { ui.WindowHost } {
+    if s.page != SLIDER || !s.more.active || s.more.page != .Reader { return }
+    let .Some(r) = scene.rect_of(more_root().child("text-view")) else { return }
+    let p = s.palette()
+    if s.more.reader.prepare(mut window,r.w,p) { scene.invalidate() }
+}
 priv fn survey_send(e: SurveyEvent) -> Msg { .More(.Survey(e.clone())) }
 priv fn prefs_send(move e: SettingsDemoEvent) -> Msg { .More(.Prefs(move e)) }
 priv fn prompt_send(e: PromptEvent) -> Msg { .More(.Prompt(e.clone())) }
 
-fn State.shows_prompt(s: State) -> bool { s.page == SLIDER && s.more.active && (s.more.page == .Prompt || s.more.page == .Talk || s.more.page == .Survey) }
+fn State.shows_prompt(s: State) -> bool { s.page == SLIDER && s.more.active && (s.more.page == .Prompt || s.more.page == .Talk || s.more.page == .Survey || s.more.page == .Source) }
 priv fn State.shows_talk(s: State) -> bool { s.more.page == .Talk && s.more.talk.chat.len() > 0 }
 
 /// The draft takes keys before the scene, as Notes does.
 pub fn filter_prompt(mut s: State, mut scene: ui.Scene<Msg>, mut window: ui.Window, ev: ui.engine.HostEvent) -> bool
     needs { ui.WindowHost } {
     if !s.shows_prompt() { return false }
+    if s.shows_source() {
+        if scene.focused() != editor_demo_id(more_root()) || !(ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT ||
+            ev.kind == ui.engine.EV_COMMIT || ev.kind == ui.engine.EV_PREEDIT) { return false }
+        let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
+        return s.more.source.host(mut scene,more_root(),input,
+            { => window.clipboard_read() },{ text => window.clipboard_write(text) })
+    }
     if s.more.page == .Survey {
         // Enter ends an input method's composition before it answers.
         if ev.kind != ui.engine.EV_KEY { return false }
@@ -418,6 +484,7 @@ priv fn settle_return(mut s: State, mut scene: ui.Scene<Msg>) {
 fn settle_more(mut s: State, mut scene: ui.Scene<Msg>) {
     if s.page == SLIDER && s.more.active && s.more.from != .Index { settle_return(mut s,mut scene) }
     if s.shows_bars() { settle_bars(mut s,mut scene) }
+    if s.shows_palette() { settle_palette(mut s,mut scene) }
     if s.shows_picker() { settle_pickers(mut s,mut scene) }
     if s.more.active && s.more.page == .Code && scene.rect_of(more_root().child("code")) is .Some(r) {
         let p = s.palette()
@@ -427,6 +494,10 @@ fn settle_more(mut s: State, mut scene: ui.Scene<Msg>) {
     if s.more.active && s.more.page == .Talk { let _ = s.more.talk.settle(mut scene,more_root()) }
     if s.page != SLIDER || !s.more.active || s.more.page != .Board { s.more.board.edit.cancel() }
     else { let _ = s.more.board.settle(mut scene,more_root()) }
+    if s.page != SLIDER || !s.more.active || s.more.page != .Moves { s.more.moves.transfer.cancel() }
+    else { s.more.moves.settle(scene,more_root()) }
+    if s.page != SLIDER || !s.more.active || s.more.page != .Dock { s.more.dock.unmount() }
+    if s.shows_source() { let _ = s.more.source.settle(mut scene,more_root()) }
     if slides_tick(mut s,scene,std.perf.now_ns()) { scene.invalidate() }
     if s.shows_nav() { settle_nav(mut s,mut scene) }
     if s.shows_desk() { settle_desk(mut s,mut scene) }

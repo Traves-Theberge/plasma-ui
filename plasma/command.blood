@@ -198,7 +198,9 @@ pub fn CommandPalette.handle<Msg>(mut c: CommandPalette, mut root: RootView, mut
         }
         .Point(i) => for at in 0..c.rows.len() { if c.rows[at] == i && c.open_to[i] { c.cursor = at } }
         .Enter => if c.current() is .Some(i) { run = i }
-        .Run(i) => if i < c.open_to.len() && c.open_to[i] { run = i }
+        .Run(i) => for at in 0..std.num.min<u64>(c.rows.len(),std.num.max<u64>(1,spec.limit)) {
+            if c.rows[at] == i && c.open_to[i] { run = i; break }
+        }
         .Dismiss(request) => if root.dismiss_layer(mut cmds,request,parent) { c.forget() }
     }
     c.cursor = c.drawn(spec.limit)
@@ -266,17 +268,12 @@ pub fn CommandPalette.render<Msg>(c: CommandPalette, mut v: ui.View<Msg>, root: 
     let top = std.num.max<f32>(margin,std.f32.floor(0.12*v.height()))
     let room = std.num.min<f32>(std.num.max<f32>(spec.max_height,chrome+m.control),v.height()-top-margin)
     let list_h = std.num.max<f32>(1.0,std.num.min<f32>(lines.to_f32()*m.control+2.0*pad,room-chrome))
-    let width = std.num.max<f32>(1.0,std.num.min<f32>(std.num.max<f32>(216.0,spec.width),v.width()-2.0*margin))
     let layer = DismissableLayer.modal(owner)
-    let scrim = v.style(ui.Style { overlay: true,blocks_input: true,bg: .Some(ui.Color.srgb(0,0,0,p.tokens.elevation.scrim)) })
-    let face = v.style(p.tokens.elevation.dialog.apply(ui.Style { overlay: true,blocks_input: true,bg: .Some(ink(p.surface)),
-        radius: p.tokens.corners.dialog,border: .Some(ink(p.outline)),border_w: line }))
-    let outer = v.open_col(c.key,ui.Box { style: scrim,h: .Fill,snap: true,align: .Center,
-        pad: ui.Insets { top,left: margin,right: margin } })
+    let (outer,panel) = command_panel(mut v,c.key,spec.width,top,p)
     defer v.end(move outer)
-    let panel = v.open_col("panel",ui.Box { w: .Fixed(width),style: face,pad: ui.Insets.all(line) })
     defer v.end(move panel)
     name_focus_panel(mut v,spec.title,send(CommandEvent { owner,act: .Dismiss(layer.request(.Escape)) }))
+    let said = c.speech(commands,c.drawn(spec.limit),words)
     v.row("search",ui.Box { h: .Fixed(m.control+2.0*pad),align: .Center }) { mut v => c.filter(mut v,owner,spec,p,send) }
     rule(mut v,"line",p)
     let list = v.open_scroll("list",ui.Box { h: .Fixed(list_h),pad: ui.Insets.all(pad) })
@@ -305,12 +302,20 @@ pub fn CommandPalette.render<Msg>(c: CommandPalette, mut v: ui.View<Msg>, root: 
         }
     }
     // Focus stays in the field, so say what Up and Down reached.
-    c.speak(mut v,commands,c.drawn(spec.limit),words)
+    let hidden = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+    v.text_box("said",said,.Fill,.Fixed(1.0),hidden)
+    v.describe_live_polite()
     true
 }
 
-priv fn CommandPalette.speak<Msg>(c: CommandPalette, mut v: ui.View<Msg>, commands: [Command], at: u64, words: Labels) {
-    let hidden = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+/// The highlighted command and its place, to announce while focus stays in the
+/// search field. Pass the same commands, spec and words as render. Empty when closed.
+pub fn CommandPalette.announcement(c: CommandPalette, commands: [Command], spec: CommandSpec, words: Labels) -> str {
+    if c.scope is .None || c.open_to.len() != commands.len { return "" }
+    c.speech(commands,c.drawn(spec.limit),words)
+}
+
+priv fn CommandPalette.speech(c: CommandPalette, commands: [Command], at: u64, words: Labels) -> str {
     let said = if c.rows.len() == 0 { words.empty.clone() } else { "0 ${words.of} ${c.rows.len()}" }
     if at != NO_ROW {
         let i = c.rows[at]
@@ -318,8 +323,7 @@ priv fn CommandPalette.speak<Msg>(c: CommandPalette, mut v: ui.View<Msg>, comman
         if commands[i].hint.len != 0 { said.push(", "); said.push(commands[i].hint) }
         said.push(", ${at+1} ${words.of} ${c.rows.len()}")
     }
-    v.text_box("said",said,.Fill,.Fixed(1.0),hidden)
-    v.describe_live_polite()
+    move said
 }
 
 priv fn CommandPalette.filter<Msg>(c: CommandPalette, mut v: ui.View<Msg>, owner: FocusScope, spec: CommandSpec,
@@ -329,6 +333,8 @@ priv fn CommandPalette.filter<Msg>(c: CommandPalette, mut v: ui.View<Msg>, owner
         bg: .Some(ink(p.surface)),radius: p.tokens.corners.control,pad: ui.Insets.xy(pad+p.tokens.space.inline_gap,0.0) })
     v.field("filter",spec.filter,c.query,ui.FieldSpec { style,h: .Fixed(p.metrics().control) },
         { move text => send(CommandEvent { owner,act: .Query(move text) }) })
+    // A description on a Blood 0.0.25 field replaces the length it selects by, so link a note.
+    editor_state(mut v,c.id().child("panel").child("said"),false,false,false)
     v.on_input(|move e| match e.kind {
         .Key { key,repeat } => match key {
             .Down | .Up | .PageDown | .PageUp => if e.mods == (ui.Mods {}) { .Send(send(CommandEvent { owner,act: .Step(key) })) } else { .Pass }
@@ -379,4 +385,17 @@ priv fn CommandPalette.row<Msg>(c: CommandPalette, mut v: ui.View<Msg>, owner: F
             if commands[i].hint.len != 0 { v.text("hint",commands[i].hint,quiet) }
         }
     }
+}
+
+fn command_panel<Msg>(mut v: ui.View<Msg>, key: str, preferred: f32, top: f32, p: Palette) -> (ui.Group,ui.Group) {
+    let line = p.tokens.interaction.stroke
+    let margin = p.tokens.space.group
+    let width = std.num.max<f32>(1.0,std.num.min<f32>(std.num.max<f32>(216.0,preferred),v.width()-2.0*margin))
+    let scrim = v.style(ui.Style { overlay: true,blocks_input: true,bg: .Some(ui.Color.srgb(0,0,0,p.tokens.elevation.scrim)) })
+    let face = v.style(p.tokens.elevation.dialog.apply(ui.Style { overlay: true,blocks_input: true,bg: .Some(ink(p.surface)),
+        radius: p.tokens.corners.dialog,border: .Some(ink(p.outline)),border_w: line }))
+    let outer = v.open_col(key,ui.Box { style: scrim,h: .Fill,snap: true,align: .Center,
+        pad: ui.Insets { top,left: margin,right: margin } })
+    let panel = v.open_col("panel",ui.Box { w: .Fixed(width),style: face,pad: ui.Insets.all(line) })
+    (move outer,move panel)
 }

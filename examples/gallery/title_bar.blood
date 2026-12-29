@@ -1,0 +1,80 @@
+namespace gallery
+
+priv fn title_demo_bar() -> plasma.TitleBar {
+    plasma.TitleBar { icon: .Music,caps: plasma.TitleBarCaps { native: false,movable: true,
+        minimize: true,maximize: true,restore: true,close: true,menu: true } }
+}
+
+@derive(Copy)
+pub enum TitleBarDemoEvent { Bar(plasma.TitleEvent), Reopen, Active, Fullscreen, Order }
+
+pub struct TitleBarDemo {
+    title: str = "Recording studio"
+    bar: plasma.TitleBar = title_demo_bar()
+    hidden: bool = false
+    closed: bool = false
+    moves: u64 = 0
+    menu: Option<ui.canvas.Pt> = .None
+}
+
+pub fn TitleBarDemo.handle<Msg>(mut d: TitleBarDemo, event: TitleBarDemoEvent, parent: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    let root = parent.child("preview")
+    if event is .Reopen && d.hidden {
+        d.hidden = false
+        cmds.focus(plasma.button_id(root.child("window").child("bar").child(if d.closed { "close" } else { "minimize" })))
+        d.closed = false
+        return
+    }
+    if d.hidden { return }
+    d.menu = .None
+    match event {
+        .Bar(e) => if d.bar.handle(e) is .Some(r) {
+            match r {
+                .Move(_) => d.moves += 1
+                .Maximize => d.bar.maximized = true
+                .Restore => d.bar.maximized = false
+                .SystemMenu(pt) => d.menu = .Some(pt)
+                .Minimize | .Close => {
+                    d.closed = r is .Close
+                    d.hidden = true
+                    cmds.focus(plasma.button_id(root.child("reopen")))
+                }
+            }
+        }
+        .Active => d.bar.active = !d.bar.active
+        .Fullscreen => d.bar.fullscreen = !d.bar.fullscreen
+        .Order => d.bar.leading_controls = !d.bar.leading_controls
+        .Reopen => {}
+    }
+    if !(event is .Bar(_)) { let _ = d.bar.handle(.Cancel) }
+}
+
+pub fn TitleBarDemo.draw<Msg>(d: TitleBarDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(TitleBarDemoEvent) -> Msg) {
+    let page = v.open_col("preview",ui.Box { w: .Fixed(width),gap: 12.0,pad: ui.Insets.all(6.0) })
+    defer v.end(move page)
+    if d.hidden {
+        plasma.typography(mut v,"state",if d.closed { "Window closed" } else { "Window minimized" },.Body,p)
+        plasma.Button { focus: .Strong }.render(mut v,"reopen",if d.closed { "Reopen window" } else { "Show window" },p,send(.Reopen))
+        return
+    }
+    let full = d.bar.fullscreen || d.bar.maximized
+    let inset = if full { 0.0f32 } else { 8.0f32 }
+    let shift = if !full && d.moves%2 == 1 { 16.0f32 } else { inset }
+    let style = v.style(ui.Style { bg: .Some(plasma.ink(p.control)),radius: p.tokens.corners.control })
+    let window = v.open_col("window",ui.Box { style,w: .Fixed(width-12.0),gap: 8.0,
+        h: .Fixed(if full { 160.0 } else { 134.0 }),pad: ui.Insets { left: shift,right: inset*2.0-shift,top: inset,bottom: inset } })
+    d.bar.render(mut v,"bar",d.title,width-12.0-inset*2.0,p,{ e => send(.Bar(e)) },p.metrics().control,48.0,
+        { mut v,move p => plasma.Button { glyph: .Some(.Sliders),focus: .Strong }.icon(mut v,"order","Swap control sides","",p,send(.Order)) },
+        { mut v,move p => plasma.typography(mut v,"file","WAV",.Caption,p) })
+    let body = v.open_col("body",ui.Box { pad: ui.Insets.xy(10.0,0.0),gap: 4.0 })
+    plasma.typography(mut v,"track","Studio mix",.Heading,p)
+    plasma.typography(mut v,"state",if d.menu is .Some(_) { "Window menu requested" }
+        else if d.bar.fullscreen { "Full screen" } else if d.bar.maximized { "Maximized" }
+        else if d.bar.active { "Active window" } else { "Inactive window" },.Body,p)
+    v.end(move body)
+    v.end(move window)
+    plasma.setting(mut v,"active","Active window",d.bar.active,p,send(.Active))
+    plasma.setting(mut v,"full","Full screen",d.bar.fullscreen,p,send(.Fullscreen))
+    plasma.typography(mut v,"tip","Drag the title to move. Double-click to resize.",.Caption,p)
+}

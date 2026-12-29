@@ -333,6 +333,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             if s.surfaces.active && s.root.depth() == 0 { surface_float(s,mut v,p) }
             if s.shows_menus() { menus_layer(s.menus,s.root,mut v,p,s.ui_scale) }
             if s.shows_desk() { desk_hint(s.more.desk,s.root,mut v,p) }
+            if s.shows_palette() { palette_layer(s.more,s.root,mut v,p) }
             if s.shows_picker() { pickers_layer(s.more,s.root,mut v,p) }
             if s.shows_bars() { bars_layer(s.more.bars,s.root,mut v,p) }
             if s.focus.view.active && s.root.overlay_count() != 0 { options_panel(mut v,s,p) }

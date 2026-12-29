@@ -47,11 +47,18 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Time Field](docs/time-field.md) with 12-hour entry, seconds and limits that can cross midnight.
 - [Chart](docs/components/chart.md) for lines, areas, bars, pies, donuts and candlesticks, and [plot helpers](docs/components/plot.md) for others.
 - [`reveal_focus`](docs/api.md#keep-focus-in-view) scrolls to a control that gains focus from the keyboard or a screen reader.
+- [`ItemTransfer`](docs/components/item-transfer.md) moves items between lists by pointer or keyboard.
+- [`DockLayout`](docs/components/dock.md) arranges panels in tabs and splits, and saves the layout.
+- [`Editor`](docs/components/editor.md) edits code with highlighting, folding, search and undo.
+- [`TextView`](docs/components/text-view.md) shows Markdown or HTML that people can select and copy.
+- [`CommandPages`](docs/components/command-pages.md) searches commands with late results and nested pages. `CommandPalette.announcement` lets a screen reader follow the highlighted command.
+- [`TitleBar`](docs/components/title-bar.md) draws a title and window buttons. Blood 0.0.25 cannot move or resize the window from them yet.
 
 ### Fixed
 
 - Textarea drew blank once scrolled past its 64th line.
 - A number pasted with a trailing line break or space is now accepted.
+- Typing over a selected search in the command palette or Combobox now replaces all of it.
 
 ### Compatibility
 

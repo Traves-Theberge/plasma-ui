@@ -1,0 +1,48 @@
+namespace gallery
+
+@derive(Copy)
+pub enum DockDemoEvent { Edit(plasma.DockEvent) }
+
+priv fn dock_studio() -> plasma.DockLayout {
+    let d = plasma.DockLayout.new([
+        plasma.DockPanel { id: 1,title: "Mix" },
+        plasma.DockPanel { id: 2,title: "Mic",locked: true },
+        plasma.DockPanel { id: 3,title: "Cues" }
+    ])
+    let _ = d.place(3,1,.Trailing)
+    let _ = d.activate(1)
+    move d
+}
+
+pub struct DockDemo {
+    layout: plasma.DockLayout = dock_studio()
+    edit: plasma.DockEdit = plasma.DockEdit.new()
+}
+
+pub fn DockDemo.handle<Msg>(mut d: DockDemo, event: DockDemoEvent, parent: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    match event { .Edit(e) => d.edit.handle(mut d.layout,e,parent.child("dock"),mut cmds) }
+}
+
+pub fn DockDemo.unmount(mut d: DockDemo) { d.edit.cancel() }
+
+pub fn DockDemo.draw<Msg>(d: DockDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(DockDemoEvent) -> Msg) {
+    let frame = d.layout.frame(width,326.0)
+    let root = frame.open(mut v,"dock",d.layout,d.edit,p,|e| send(.Edit(e)))
+    for i in 1u64..8u64 {
+        if move frame.body(mut v,d.layout,i,p) is .Some(groups) {
+            let (slot,body,_) = move groups
+            let text = match d.layout.selected(i) { 1 => "Main mix   -12 dB",2 => "Voice   -6 dB",_ => "Cue 1   Intro" }
+            plasma.typography(mut v,"value",text,.Body,p)
+            v.end(move body)
+            v.end(move slot)
+        }
+    }
+    v.end(move root)
+    let help = if d.edit.detail.len > 0 { d.edit.detail } else { "Drag tabs or use Move and arrows." }
+    plasma.typography(mut v,"dock-help",help,.Caption,p)
+    let id = if d.layout.group_of(1) == 0 { 1u64 } else if d.layout.group_of(3) == 0 { 3u64 } else { 0u64 }
+    if id != 0 {
+        plasma.button(mut v,"dock-open",if id == 1 { "Reopen Mix" } else { "Reopen Cues" },.Normal,p,send(.Edit(.Reopen(id))))
+    }
+}

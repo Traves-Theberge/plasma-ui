@@ -1,0 +1,372 @@
+namespace plasma
+
+/// How a list treats what is being carried.
+@derive(Copy, Eq)
+pub enum TransferRule { Refuse, Move, Copy, Either }
+
+/// A list that can hold items, in reading order. Rows share one height.
+pub struct TransferList {
+    id: u64
+    name: str
+    items: u64
+    disabled: bool = false
+}
+
+/// A position in a list. After a move, index counts without the moved item.
+@derive(Copy, Eq)
+pub struct TransferSpot {
+    list: u64
+    index: u64
+}
+
+@derive(Copy)
+pub enum TransferStep { Activate, CopyHere, Cancel, Up, Down, First, Last, PreviousList, NextList, Pointer(DragInput) }
+
+@derive(Copy)
+pub struct TransferEvent {
+    key: u64
+    from: TransferSpot
+    step: TransferStep
+}
+
+/// One accepted drop. Remove the item from `from` unless copy is set, then
+/// insert it at `to`.
+@derive(Copy)
+pub struct TransferDrop<T: std.Copy> {
+    payload: T
+    key: u64
+    from: TransferSpot
+    to: TransferSpot
+    copy: bool
+}
+
+@derive(Copy)
+priv struct TransferArea {
+    list: u64
+    rect: ui.Rect
+    row: f32
+}
+
+/// Moves items of one application type T between lists by pointer or keyboard.
+/// The application owns the lists and applies each TransferDrop.
+pub struct ItemTransfer<T: std.Copy> {
+    priv payload: Option<T> = .None
+    priv key: u64 = 0
+    priv from: TransferSpot = TransferSpot { list: 0,index: 0 }
+    priv to: Option<TransferSpot> = .None
+    priv refused: Option<u64> = .None
+    priv copy: bool = false
+    priv drag: DragSession = DragSession {}
+    priv revision: u64 = 0
+    priv areas: Vec<TransferArea> = []
+    priv origin: ui.Rect = ui.Rect { x: 0.0,y: 0.0,w: 0.0,h: 0.0 }
+    /// Describes the destination or the last result. Show it near the lists.
+    notice: str = ""
+}
+
+pub fn item_transfer<T: std.Copy>() -> ItemTransfer<T> { ItemTransfer<T> {} }
+
+pub fn ItemTransfer.active<T: std.Copy>(t: ItemTransfer<T>) -> bool { t.payload is .Some(_) }
+pub fn ItemTransfer.carried<T: std.Copy>(t: ItemTransfer<T>) -> Option<u64> {
+    if t.payload is .Some(_) { .Some(t.key) } else { .None }
+}
+pub fn ItemTransfer.target<T: std.Copy>(t: ItemTransfer<T>) -> Option<TransferSpot> { t.to }
+/// The list under the pointer that will not take the payload.
+pub fn ItemTransfer.refused<T: std.Copy>(t: ItemTransfer<T>) -> Option<u64> { t.refused }
+pub fn ItemTransfer.copying<T: std.Copy>(t: ItemTransfer<T>) -> bool { t.copy }
+
+/// Call when the page goes away or its lists change for another reason.
+pub fn ItemTransfer.cancel<T: std.Copy>(mut t: ItemTransfer<T>) {
+    if t.payload is .Some(_) { t.notice = "Move cancelled" }
+    t.clear()
+}
+
+priv fn ItemTransfer.clear<T: std.Copy>(mut t: ItemTransfer<T>) {
+    t.payload = .None
+    t.to = .None
+    t.refused = .None
+    t.copy = false
+    t.drag.cancel()
+}
+
+/// Record where the lists landed. Run after layout, outside draw.
+/// parent is the scope that holds them, and row is the height of one item.
+pub fn ItemTransfer.track<T: std.Copy, Msg>(mut t: ItemTransfer<T>, scene: ui.Scene<Msg>, parent: ui.Id, lists: [u64], row: f32) {
+    t.areas.clear()
+    t.origin = scene.rect_of(parent) ?? ui.Rect.zero()
+    if !std.f32.is_finite(row) || row <= 0.0 { return }
+    for list in lists {
+        if scene.rect_of(transfer_rows(parent,list)) is .Some(rect) { t.areas.push(TransferArea { list,rect,row }) }
+    }
+}
+
+priv fn transfer_find(lists: [TransferList], id: u64) -> Option<u64> {
+    for i in 0..lists.len { if lists[i].id == id { return .Some(i) } }
+    .None
+}
+
+// The item's own list always lets it move, so it can be reordered or put back.
+priv fn transfer_rule<T: std.Copy>(list: TransferList, from: u64, payload: T, rule: fn(T,u64) -> TransferRule) -> TransferRule {
+    if list.disabled { return .Refuse }
+    if list.id == from { return .Move }
+    rule(payload,list.id)
+}
+
+// The last position an item may take in a list.
+priv fn transfer_last(list: TransferList, from: u64) -> u64 {
+    if list.id == from { list.items.saturating_sub(1) } else { list.items }
+}
+
+priv fn ItemTransfer.say<T: std.Copy>(mut t: ItemTransfer<T>, label: str, lists: [TransferList]) {
+    if t.refused is .Some(id) && transfer_find(lists,id) is .Some(i) {
+        t.notice = "${lists[i].name} can't take ${label}"
+        return
+    }
+    let .Some(to) = t.to else { t.notice = "Release here to cancel"; return }
+    let .Some(i) = transfer_find(lists,to.list) else { return }
+    let verb = if t.copy { "Copy" } else { "Move" }
+    t.notice = "${verb} ${label} to ${lists[i].name}, position ${to.index+1} of ${transfer_last(lists[i],t.from.list)+1}"
+}
+
+/// Route one event. payload is the item's current value, or .None when it is
+/// gone. Change revision when lists change for a reason other than a drop.
+/// rule says how each other list treats the payload.
+pub fn ItemTransfer.handle<T: std.Copy>(mut t: ItemTransfer<T>, e: TransferEvent, payload: Option<T>, label: str,
+    lists: [TransferList], revision: u64, rule: fn(T,u64) -> TransferRule) -> Option<TransferDrop<T>> {
+    let press = if e.step is .Pointer(input) { input.kind is .Press } else { false }
+    if t.payload is .Some(_) && (t.key != e.key || t.from != e.from) {
+        // Another item takes over from a move left open by keyboard.
+        if t.drag.active || !(press || e.step is .Activate) { return .None }
+        t.clear()
+    }
+    let source = transfer_find(lists,e.from.list)
+    let held = t.payload is .Some(_)
+    if payload is .None { t.cancel(); return .None }
+    let value = payload ?? return .None
+    let .Some(home) = source else { t.cancel(); return .None }
+    if lists[home].disabled || e.from.index >= lists[home].items || (held && revision != t.revision) {
+        t.cancel()
+        return .None
+    }
+    if !held {
+        if !(press || e.step is .Activate) { return .None }
+        t.payload = payload
+        t.key = e.key
+        t.from = e.from
+        t.to = .Some(e.from)
+        t.revision = revision
+        t.refused = .None
+        t.copy = false
+        if e.step is .Pointer(input) { let _ = t.drag.route(input,revision,.Some(e.key),.None) }
+        else { t.say(label,lists) }
+        return .None
+    }
+    // Later steps use the current value, not the one picked up.
+    t.payload = payload
+    if e.step is .Pointer(input) { return t.point(input,label,lists,rule) }
+    // A pointer drag owns the item until its release.
+    if t.drag.active {
+        if e.step is .Cancel { t.cancel() }
+        return .None
+    }
+    let .Some(to) = t.to else { t.cancel(); return .None }
+    let .Some(at) = transfer_find(lists,to.list) else { t.cancel(); return .None }
+    match e.step {
+        .Cancel => { t.cancel(); return .None }
+        .Activate => return t.commit(label,lists,rule,false)
+        .CopyHere => return t.commit(label,lists,rule,true)
+        .Up => to.index = to.index.saturating_sub(1)
+        .Down => to.index = std.num.min<u64>(to.index+1,transfer_last(lists[at],t.from.list))
+        .First => to.index = 0
+        .Last => to.index = transfer_last(lists[at],t.from.list)
+        .PreviousList | .NextList => {
+            let forward = e.step is .NextList
+            let i = at
+            loop {
+                if forward { i += 1 } else if i == 0 { return .None } else { i -= 1 }
+                if i >= lists.len { return .None }
+                if transfer_rule(lists[i],t.from.list,value,rule) != .Refuse { break }
+            }
+            to = TransferSpot { list: lists[i].id,index: std.num.min<u64>(to.index,transfer_last(lists[i],t.from.list)) }
+        }
+        .Pointer(_) => return .None
+    }
+    t.to = .Some(to)
+    if transfer_find(lists,to.list) is .Some(i) { t.copy = transfer_rule(lists[i],t.from.list,value,rule) == .Copy }
+    t.say(label,lists)
+    .None
+}
+
+// Work out the destination from the release point, never from an old hover.
+priv fn ItemTransfer.point<T: std.Copy>(mut t: ItemTransfer<T>, input: DragInput, label: str,
+    lists: [TransferList], rule: fn(T,u64) -> TransferRule) -> Option<TransferDrop<T>> {
+    if !t.drag.active {
+        // Pressing the held item again puts it down where it was.
+        if input.kind is .Press { t.cancel() }
+        return .None
+    }
+    let value = t.payload ?? return .None
+    let was = t.to
+    let refused = t.refused
+    let copied = t.copy
+    t.to = .None
+    t.refused = .None
+    t.copy = false
+    for area in t.areas {
+        if !area.rect.contains(input.point.x,input.point.y) { continue }
+        let .Some(i) = transfer_find(lists,area.list) else { continue }
+        let allowed = transfer_rule(lists[i],t.from.list,value,rule)
+        if allowed == .Refuse { t.refused = .Some(area.list); break }
+        // Round to the nearest gap, then discount the item's own row.
+        let gap = std.num.min<u64>(((input.point.y-area.rect.y)/area.row+0.5).to_u64(),lists[i].items)
+        if area.list == t.from.list && gap > t.from.index { gap -= 1 }
+        t.to = .Some(TransferSpot { list: area.list,index: gap })
+        t.copy = allowed == .Copy || (allowed == .Either && input.extend)
+        break
+    }
+    let hover: Option<u64> = if t.to is .Some(to) { .Some(to.list) } else { .None }
+    let moved = t.drag.moved
+    match t.drag.route(input,t.revision,.Some(t.key),hover) {
+        .Drop(_,_) => return t.commit(label,lists,rule,t.copy)
+        .Cancel => { t.cancel(); return .None }
+        _ => ()
+    }
+    // A click that never moved is not a drag.
+    if !t.drag.active { t.clear(); return .None }
+    if !t.drag.moved { t.to = was; t.refused = .None; return .None }
+    if !moved || t.to != was || t.refused != refused || t.copy != copied { t.say(label,lists) }
+    .None
+}
+
+priv fn ItemTransfer.commit<T: std.Copy>(mut t: ItemTransfer<T>, label: str, lists: [TransferList],
+    rule: fn(T,u64) -> TransferRule, want: bool) -> Option<TransferDrop<T>> {
+    let value = t.payload ?? return .None
+    let from = t.from
+    let key = t.key
+    let to = t.to
+    let .Some(spot) = to else { t.cancel(); return .None }
+    let .Some(i) = transfer_find(lists,spot.list) else { t.cancel(); return .None }
+    let allowed = transfer_rule(lists[i],from.list,value,rule)
+    if allowed == .Refuse || spot.index > transfer_last(lists[i],from.list) { t.cancel(); return .None }
+    let copy = allowed == .Copy || (allowed == .Either && want)
+    t.clear()
+    if spot == from { t.notice = "${label} stays in place"; return .None }
+    t.notice = "${if copy { "Copied" } else { "Moved" }} ${label} to ${lists[i].name}, position ${spot.index+1}"
+    .Some(TransferDrop { payload: value,key,from,to: spot,copy })
+}
+
+pub fn transfer_rows(parent: ui.Id, list: u64) -> ui.Id { parent.child("transfer").index(list).child("rows") }
+/// The focusable item, for example to follow it after a drop.
+pub fn transfer_item(parent: ui.Id, list: u64, key: u64) -> ui.Id { transfer_rows(parent,list).child("item").index(key).child("action") }
+
+/// Open one list. Draw each item with row, then close with close_list.
+/// An empty list still leaves room for a drop.
+pub fn ItemTransfer.open_list<T: std.Copy, Msg>(t: ItemTransfer<T>, mut v: ui.View<Msg>, id: u64, name: str, items: u64,
+    width: f32, row: f32, p: Palette) -> (ui.Group,ui.Group) {
+    let over = t.to is .Some(to) && to.list == id
+    let bad = t.refused is .Some(list) && list == id
+    let edge = if bad { p.error } else if over { p.focus } else { p.outline }
+    let face = v.style(ui.Style { bg: .Some(ink(p.surface)),border: .Some(ink(edge)),border_w: 1.0,radius: p.tokens.corners.control })
+    let outer = v.open_col_at("transfer",id,ui.Box { w: .Fixed(width),gap: 4.0 })
+    let title = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.muted)
+    v.text("name",name,title)
+    v.describe_heading()
+    let rows = v.open_stack("rows",ui.Box { w: .Fill,h: .Fixed(row*(items+1).to_f32()),style: face })
+    if items == 0 {
+        let hint = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,p.muted)
+        let empty = v.open_row("empty",ui.Box { w: .Fill,h: .Fill,align: .Center,justify: .Center })
+        v.text("text","Empty",hint)
+        v.end(move empty)
+    }
+    (move outer,move rows)
+}
+
+pub fn ItemTransfer.close_list<T: std.Copy, Msg>(t: ItemTransfer<T>, mut v: ui.View<Msg>, move groups: (ui.Group,ui.Group),
+    id: u64, row: f32, p: Palette) {
+    let (outer,rows) = move groups
+    if t.to is .Some(to) && to.list == id && (t.drag.moved || !t.drag.active) {
+        // Convert the final position back to a gap between the drawn rows.
+        let gap = to.index+(if id == t.from.list && to.index > t.from.index { 1u64 } else { 0u64 })
+        let top = std.f32.max(2.0,row*gap.to_f32()-1.0)
+        let slot = v.open_col("gap",ui.Box { w: .Fill,h: .Fixed(top+2.0),pad: ui.Insets { top,left: 4.0,right: 4.0 } })
+        let bar = v.style(ui.Style { bg: .Some(ink(p.focus)) })
+        v.spacer_styled("line",.Fill,.Fixed(2.0),bar)
+        v.end(move slot)
+    }
+    v.end(move rows)
+    v.end(move outer)
+}
+
+/// One item. Its button picks up and drops, so keyboard and assistive
+/// activation need no pointer.
+pub fn ItemTransfer.row<T: std.Copy, Msg>(t: ItemTransfer<T>, mut v: ui.View<Msg>, key: u64, from: TransferSpot, label: str,
+    detail: str, row: f32, disabled: bool, p: Palette, send: |TransferEvent| -> Msg) {
+    let active = t.payload is .Some(_) && t.key == key && t.from.list == from.list
+    let held = active && (t.drag.moved || !t.drag.active)
+    let rtl = v.rtl()
+    let pad = ui.Insets { top: row*from.index.to_f32()+3.0,left: 4.0,right: 4.0 }
+    let slot = v.open_stack_at("item",key,ui.Box { w: .Fill,h: .Fixed(row*(from.index+1).to_f32()-1.0),pad })
+    let style = v.style(ui.Style { focus_for: v.scope_id().child("action"),bg: .Some(ink(if held { p.surface } else { p.control })),
+        hover_bg: .Some(ink(if disabled { p.control } else { p.hover })),radius: p.tokens.corners.control,
+        border: .Some(if held { ink(p.focus) } else { ui.Color.clear() }),border_w: p.tokens.interaction.stroke,
+        font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),pad: ui.Insets.zero() })
+    v.button_box("action","Move ",.Fill,.Fill,style,send(TransferEvent { key,from,step: .Activate }))
+    name_suffix(mut v,label)
+    // Choosing the text in one expression would copy it on every redraw.
+    if disabled { v.describe(ui.DISABLED,detail) }
+    else if active { v.describe(ui.SELECTED | ui.SELECTABLE,t.notice) }
+    else { v.describe(0u8,detail) }
+    if !disabled {
+        v.on_input(|move e| {
+            if e.kind is .Key { key: k,.. } {
+                if !active || e.mods.opt || e.mods.shift { return .Pass }
+                let command = e.mods.ctrl || e.mods.cmd
+                let step = match k {
+                    .Escape => TransferStep.Cancel
+                    .Enter => if command { TransferStep.CopyHere } else { return .Pass }
+                    .Up => TransferStep.Up
+                    .Down => TransferStep.Down
+                    .Home => TransferStep.First
+                    .End => TransferStep.Last
+                    .Left => if rtl { TransferStep.NextList } else { TransferStep.PreviousList }
+                    .Right => if rtl { TransferStep.PreviousList } else { TransferStep.NextList }
+                    _ => return .Pass
+                }
+                return .Send(send(TransferEvent { key,from,step }))
+            }
+            if drag_input(move e,active) is .Some(input) {
+                if input.kind is .Middle | .Wheel { return .Pass }
+                let step = if input.kind is .Cancel { TransferStep.Cancel } else { TransferStep.Pointer(input) }
+                return .Send(send(TransferEvent { key,from,step }))
+            }
+            .Pass
+        })
+    }
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,if disabled { p.disabled_ink() } else if held { p.muted } else { p.text })
+    let face = v.open_row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,pad: ui.Insets { left: 8.0,right: 8.0 } })
+    v.text("label",label,text)
+    v.decorative()
+    v.end(move face)
+    v.end(move slot)
+}
+
+/// The carried item beside the pointer. Draw last, in a Stack that the
+/// scope given to track fills.
+pub fn ItemTransfer.ghost<T: std.Copy, Msg>(t: ItemTransfer<T>, mut v: ui.View<Msg>, label: str, p: Palette) {
+    if !t.drag.active || !t.drag.moved || t.origin.w <= 0.0 { return }
+    let wide = std.f32.min(160.0,t.origin.w)
+    let x = std.f32.clamp(t.drag.at.x-t.origin.x+10.0,0.0,t.origin.w-wide)
+    let y = std.f32.max(0.0,t.drag.at.y-t.origin.y+10.0)
+    // Blood mirrors padding, so measure from the leading edge.
+    let left = if v.rtl() { t.origin.w-wide-x } else { x }
+    let slot = v.open_col("ghost",ui.Box { w: .Fixed(left+wide),h: .Fixed(y+28.0),pad: ui.Insets { top: y,left } })
+    let bad = t.refused is .Some(_)
+    let face = v.style(ui.Style { bg: .Some(ink(p.surface)),border: .Some(ink(if bad { p.error } else { p.focus })),border_w: 1.0,radius: p.tokens.corners.control })
+    let text = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.text)
+    let card = v.open_row("card",ui.Box { w: .Fill,h: .Fill,align: .Center,gap: 6.0,style: face,pad: ui.Insets { left: 8.0,right: 8.0 } })
+    if t.copy { v.text("copy","+",text); v.decorative() }
+    v.text("label",label,text)
+    v.decorative()
+    v.end(move card)
+    v.end(move slot)
+}

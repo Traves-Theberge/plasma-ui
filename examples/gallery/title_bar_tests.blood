@@ -1,0 +1,222 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum TitleBarMsg { Demo(gallery.TitleBarDemoEvent) }
+
+struct TitleBarFixture {
+    demo: gallery.TitleBarDemo = gallery.TitleBarDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+}
+
+priv fn title_bar_send(e: gallery.TitleBarDemoEvent) -> TitleBarMsg { .Demo(e) }
+
+priv fn title_bar_draw(s: TitleBarFixture, mut v: ui.View<TitleBarMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    s.demo.draw(mut v,270.0,s.theme.palette(),title_bar_send)
+    v.end(move host)
+}
+
+priv fn title_bar_on(mut s: TitleBarFixture, move msg: TitleBarMsg, move cmds: ui.Cmds<TitleBarMsg>) -> ui.Cmds<TitleBarMsg> {
+    match move msg { .Demo(e) => s.demo.handle(e,ui.key("host"),mut cmds) }
+    move cmds
+}
+
+priv fn title_bar_step(mut w: ui.Scene<TitleBarMsg>, s: TitleBarFixture) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},title_bar_draw)
+}
+
+priv fn title_bar_input(mut w: ui.Scene<TitleBarMsg>, mut s: TitleBarFixture, ev: ui.Input) {
+    w.input_with(mut s,ev,title_bar_draw,title_bar_on)
+    title_bar_step(mut w,s)
+}
+
+priv fn title_bar_press(mut w: ui.Scene<TitleBarMsg>, mut s: TitleBarFixture, id: ui.Id, keyboard: bool) {
+    if keyboard {
+        title_bar_input(mut w,mut s,.Focus(id))
+        title_bar_input(mut w,mut s,.Key { key: .Enter })
+    } else {
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && r.h > 0.0
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        title_bar_input(mut w,mut s,.Move { x,y })
+        title_bar_input(mut w,mut s,.Down { x,y })
+        title_bar_input(mut w,mut s,.Up { x,y })
+    }
+}
+
+priv fn title_preview() -> ui.Id { ui.key("host").child("preview") }
+priv fn title_root() -> ui.Id { title_preview().child("window").child("bar") }
+
+test "title bar buttons work with keyboard and pointer and restore focus" {
+    for keyboard in [false,true] {
+        let s = TitleBarFixture { rtl: keyboard }
+        let w = ui.Scene.new<TitleBarMsg>(270.0,400.0)
+        title_bar_step(mut w,s)
+        let bar = title_root()
+        let zoom = plasma.button_id(bar.child("zoom"))
+        assert w.a11y.node(zoom) is .Some(n) && n.role is .Button
+        assert w.a11y.speak(zoom) == "Maximize window, button"
+        title_bar_press(mut w,mut s,zoom,keyboard)
+        assert s.demo.bar.maximized && w.a11y.speak(zoom) == "Restore window, button"
+        title_bar_press(mut w,mut s,zoom,keyboard)
+        assert !s.demo.bar.maximized
+        for closing in [false,true] {
+            let id = plasma.button_id(bar.child(if closing { "close" } else { "minimize" }))
+            assert w.a11y.speak(id) == if closing { "Close window, button" } else { "Minimize window, button" }
+            title_bar_press(mut w,mut s,id,keyboard)
+            let reopen = plasma.button_id(title_preview().child("reopen"))
+            assert s.demo.hidden && s.demo.closed == closing && w.focused() == reopen
+            title_bar_press(mut w,mut s,reopen,keyboard)
+            assert !s.demo.hidden && w.focused() == id
+        }
+        title_bar_press(mut w,mut s,plasma.button_id(bar.child("leading").child("order")),keyboard)
+        assert s.demo.bar.leading_controls
+        title_bar_press(mut w,mut s,plasma.button_id(title_preview().child("active")),keyboard)
+        assert !s.demo.bar.active
+        title_bar_press(mut w,mut s,plasma.button_id(title_preview().child("full")),keyboard)
+        assert s.demo.bar.fullscreen && w.rect_of(zoom) is .None
+    }
+}
+
+test "title bar respects disabled, native and missing capabilities" {
+    for keyboard in [false,true] {
+        let s = TitleBarFixture {}
+        let w = ui.Scene.new<TitleBarMsg>(270.0,400.0)
+        s.demo.bar.disabled = true
+        title_bar_step(mut w,s)
+        for key in ["close","minimize","zoom"] {
+            let id = plasma.button_id(title_root().child(key))
+            assert w.a11y.node(id) is .Some(n) && (n.flags & ui.DISABLED) != 0
+            title_bar_press(mut w,mut s,id,keyboard)
+            assert !s.demo.hidden && !s.demo.bar.maximized
+        }
+        s.demo.bar.disabled = false
+        s.demo.bar.caps.native = true
+        w.invalidate()
+        title_bar_step(mut w,s)
+        for key in ["close","minimize","zoom"] { assert w.rect_of(title_root().child(key)) is .None }
+        s.demo.bar.caps = plasma.TitleBarCaps { native: false,close: true }
+        w.invalidate()
+        title_bar_step(mut w,s)
+        assert w.rect_of(title_root().child("close")) is .Some(_)
+        assert w.rect_of(title_root().child("minimize")) is .None && w.rect_of(title_root().child("zoom")) is .None
+        assert s.demo.bar.handle(.Request(.Maximize)) is .None
+    }
+}
+
+test "title bar drags once, cancels capture and excludes buttons" {
+    let s = TitleBarFixture {}
+    let w = ui.Scene.new<TitleBarMsg>(270.0,400.0)
+    title_bar_step(mut w,s)
+    let bar = title_root()
+    let r = w.rect_of(bar.child("caption")) ?? ui.Rect.zero()
+    let x = r.x+5.0
+    let y = r.y+5.0
+    title_bar_input(mut w,mut s,.Down { x,y })
+    title_bar_input(mut w,mut s,.Move { x: x+2.0,y })
+    assert s.demo.moves == 0 && s.demo.bar.origin is .Some(_)
+    title_bar_input(mut w,mut s,.Cancel)
+    assert s.demo.bar.origin is .None
+    title_bar_input(mut w,mut s,.Down { x,y })
+    title_bar_input(mut w,mut s,.Move { x: x+10.0,y })
+    title_bar_input(mut w,mut s,.Move { x: x+20.0,y })
+    title_bar_input(mut w,mut s,.Up { x: x+20.0,y })
+    assert s.demo.moves == 1
+    let button = w.rect_of(plasma.button_id(bar.child("close"))) ?? ui.Rect.zero()
+    title_bar_input(mut w,mut s,.Down { x: button.x+5.0,y: button.y+5.0 })
+    title_bar_input(mut w,mut s,.Move { x,y })
+    title_bar_input(mut w,mut s,.Up { x,y })
+    assert s.demo.moves == 1 && !s.demo.hidden
+    let bad = ui.canvas.Pt.new(0.0f32/0.0f32,1.0)
+    assert s.demo.bar.handle(.Press(bad)) is .None && s.demo.bar.origin is .None
+    assert s.demo.bar.handle(.Request(.SystemMenu(bad))) is .None
+}
+
+test "title bar accepts system menu presses and double clicks in window coordinates" {
+    let s = TitleBarFixture {}
+    let w = ui.Scene.new<TitleBarMsg>(270.0,400.0)
+    title_bar_step(mut w,s)
+    let r = w.rect_of(title_root().child("caption")) ?? ui.Rect.zero()
+    let x = r.x+10.0
+    let y = r.y+10.0
+    for serial in 1u64..4u64 {
+        let meta = ui.engine.InputMeta { button: if serial == 1 { ui.Button.Right } else { .Left },time_ns: serial*100_000_000 }
+        for ev in [ui.Input.Down { x,y },.Up { x,y }] {
+            let (drive,first) = ui.engine.InputDriver.begin_input_with_meta(mut w,ev,serial,meta)
+            let pump = first
+            loop {
+                match move pump {
+                    .Done => break
+                    .Draw => { title_bar_draw(s,mut w.draft); pump = drive.after_draw(mut w) }
+                    .On { msg } => {
+                        let sink = ui.dispatch_prepare(mut w)
+                        ui.dispatch_commit(mut w,title_bar_on(mut s,move msg,move sink))
+                        pump = .Draw
+                    }
+                }
+            }
+            title_bar_step(mut w,s)
+        }
+        if serial == 1 { assert s.demo.menu is .Some(pt) && pt.x == x && pt.y == y }
+        assert s.demo.bar.maximized == (serial == 3)
+    }
+}
+
+test "title bar fits narrow pages in both directions and densities" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let s = TitleBarFixture { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<TitleBarMsg>(270.0,400.0)
+                for leading in [false,true] {
+                    s.demo.bar.leading_controls = leading
+                    w.invalidate()
+                    title_bar_step(mut w,s)
+                    assert w.rect_of(title_root().child("caption")) is .Some(r) && r.w >= 44.0
+                    for id in w.slab.v.decl.id {
+                        let r = w.rect_of(id) ?? ui.Rect.zero()
+                        assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "title bar allocates nothing on 100 warm redraws" {
+    let s = TitleBarFixture {}
+    let w = ui.Scene.new<TitleBarMsg>(270.0,400.0)
+    for _ in 0..10u64 { w.invalidate(); title_bar_step(mut w,s) }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 { w.invalidate(); title_bar_step(mut w,s) }
+    assert std.perf.heap_allocs() == before
+}
+
+test "title caption keeps the full accessible title and handles keyboard requests and blur" {
+    let s = TitleBarFixture {}
+    let w = ui.Scene.new<TitleBarMsg>(270.0,400.0)
+    s.demo.title = "   "
+    title_bar_step(mut w,s)
+    assert w.rect_of(title_root()) is .None
+    s.demo.title = "Recording studio in the main hall"
+    w.invalidate()
+    title_bar_step(mut w,s)
+    let id = title_root().child("caption")
+    assert std.text.contains(w.a11y.speak(id),s.demo.title)
+    title_bar_input(mut w,mut s,.Focus(id))
+    title_bar_input(mut w,mut s,.Key { key: .Space })
+    assert s.demo.menu is .Some(_)
+    title_bar_input(mut w,mut s,.Key { key: .Enter })
+    assert s.demo.bar.maximized
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    title_bar_input(mut w,mut s,.Down { x: r.x+6.0,y: r.y+6.0 })
+    assert s.demo.bar.origin is .Some(_)
+    title_bar_input(mut w,mut s,.Focus(plasma.button_id(title_root().child("close"))))
+    assert s.demo.bar.origin is .None
+    title_bar_input(mut w,mut s,.Move { x: r.x+25.0,y: r.y+6.0 })
+    assert s.demo.moves == 0
+}

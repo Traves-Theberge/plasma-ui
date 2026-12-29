@@ -260,7 +260,7 @@ priv fn combo_offer(width: f32, control: f32, lines: u64) -> Option<Placed> {
 
 /// Local 300-point stack. Supply a loading action for manually completed requests.
 /// Blood 0.0.25 has no controls/active-descendant relation. Keep the native
-/// editor focused and describe its expanded results, selection and position.
+/// editor focused and announce notice() for results, selection and position.
 pub fn Combobox.render<Msg>(c: Combobox, mut v: ui.View<Msg>, root: RootView, key: str, label: str,
     width: f32, p: Palette, send: |move ComboEvent| -> Msg, load: |u64| -> Option<Msg>) {
     let stack = v.open_stack(key,ui.Box { w: .Fixed(width),h: .Fixed(300.0) })
@@ -277,10 +277,8 @@ pub fn Combobox.render<Msg>(c: Combobox, mut v: ui.View<Msg>, root: RootView, ke
     v.field("field",label,c.text,ui.FieldSpec { style,h: .Fixed(h) },{ move text => send(.Edit(token,offer,move text)) })
     if shown is .Some(layer) {
         editor_state(mut v,layer.panel,false,false,false)
-        // Borrow the highlighted result: notice copies it.
-        if c.phase == .Ready { v.describe(ui.EXPANDED,c.speech) }
-        else if c.phase == .Idle { v.describe(ui.EXPANDED,"Results") }
-        else { v.describe(ui.EXPANDED,c.notice()) }
+        // Text here would replace the length a Blood 0.0.25 field selects by. Announce notice().
+        v.describe(ui.EXPANDED,"")
         v.on_key(.Escape,ui.Mods {},send(.Dismiss(layer.request(.Escape))))
         v.on_key(.Down,ui.Mods {},send(.Step(true)))
         v.on_key(.Up,ui.Mods {},send(.Step(false)))

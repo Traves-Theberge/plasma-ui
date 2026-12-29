@@ -1,0 +1,207 @@
+namespace plasma
+
+/// Default to host decorations. Opt in only when the application can
+/// implement the corresponding requests. Fullscreen is not maximization.
+@derive(Copy)
+pub struct TitleBarCaps {
+    native: bool = true
+    movable: bool = false
+    minimize: bool = false
+    maximize: bool = false
+    restore: bool = false
+    close: bool = false
+    menu: bool = false
+}
+
+@derive(Copy)
+pub enum TitleRequest {
+    Move(ui.canvas.Pt)
+    Minimize
+    Maximize
+    Restore
+    Close
+    SystemMenu(ui.canvas.Pt)
+}
+
+@derive(Copy)
+pub enum TitleEvent {
+    Press(ui.canvas.Pt)
+    Motion(ui.canvas.Pt)
+    Cancel
+    Request(TitleRequest)
+}
+
+@derive(Copy)
+pub struct TitleBar {
+    caps: TitleBarCaps = TitleBarCaps {}
+    leading_controls: bool = false
+    active: bool = true
+    maximized: bool = false
+    fullscreen: bool = false
+    disabled: bool = false
+    icon: Glyph = .Monitor
+    /// Transient pointer capture. Leave empty when constructing the bar.
+    origin: Option<ui.canvas.Pt> = .None
+}
+
+priv fn TitleBar.zoom(b: TitleBar) -> bool {
+    !b.fullscreen && if b.maximized { b.caps.restore } else { b.caps.maximize }
+}
+
+priv fn title_point(p: ui.canvas.Pt) -> bool {
+    std.f32.is_finite(p.x) && std.f32.is_finite(p.y)
+}
+
+/// Also send Cancel before hiding the bar or revoking capture externally.
+/// Move reports the original press in window points, once per gesture.
+pub fn TitleBar.handle(mut b: TitleBar, event: TitleEvent) -> Option<TitleRequest> {
+    let start = b.origin
+    b.origin = .None
+    if b.disabled || b.caps.native { return .None }
+    let movable = b.caps.movable && !b.fullscreen
+    match event {
+        .Press(pt) => if movable && title_point(pt) { b.origin = .Some(pt) }
+        .Motion(pt) => if movable && title_point(pt) && start is .Some(at) && title_point(at) {
+            let x = pt.x-at.x
+            let y = pt.y-at.y
+            if x*x+y*y >= 16.0 { return .Some(.Move(at)) }
+            b.origin = start
+        }
+        .Request(r) => {
+            let allowed = match r {
+                .Minimize => b.caps.minimize
+                .Maximize => b.zoom() && !b.maximized
+                .Restore => b.zoom() && b.maximized
+                .Close => b.caps.close
+                .SystemMenu(pt) => b.caps.menu && title_point(pt)
+                .Move(_) => false
+            }
+            if allowed { return .Some(r) }
+        }
+        .Cancel => {}
+    }
+    .None
+}
+
+priv fn title_button<Msg>(mut v: ui.View<Msg>, key: str, name: str, request: TitleRequest,
+    b: TitleBar, p: Palette, send: |TitleEvent| -> Msg) {
+    let h = p.metrics().control
+    let box = v.open_stack(key,ui.Box { w: .Fixed(h),h: .Fixed(h),align: .Center,justify: .Center })
+    defer v.end(move box)
+    let fg = if b.disabled { p.disabled_ink() } else if b.active { p.text } else { p.muted }
+    let hover = if b.disabled { ui.Color.clear() } else if request is .Close {
+        ui.Color.over_srgb(ink(p.surface),ink(p.danger_fill),0.28)
+    } else { ink(p.hover) }
+    let style = v.style(ui.Style { hover_bg: .Some(hover),bg: .Some(ui.Color.clear()),
+        radius: p.tokens.corners.control,color: .Some(ui.Color.clear()),font: ui.Font.sized(0.0,0u8),
+        focus_for: if b.disabled { ui.Id.none() } else { button_id(v.scope_id()) } })
+    v.button_box("control",name,.Fill,.Fill,style,send(.Request(request)))
+    if b.disabled { v.describe(ui.DISABLED,"") }
+    let face = v.open_row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,justify: .Center })
+    defer v.end(move face)
+    v.decorative()
+    if request is .Close | .Restore {
+        Icon { glyph: if request is .Close { .Close } else { .Copy },color: .Some(fg) }.decorative(mut v,"symbol",p)
+    } else {
+        let pen = ui.canvas.StrokeStyle { width: 1.3,ink: ink(fg),caps: ui.CAP_ROUND }
+        v.canvas_static("symbol",ui.Size { w: 16.0,h: 16.0 }) { mut c =>
+            c.line(ui.canvas.Pt.new(3.5,12.5),ui.canvas.Pt.new(12.5,12.5),pen)
+            if request is .Maximize {
+                c.line(ui.canvas.Pt.new(3.5,12.5),ui.canvas.Pt.new(3.5,3.5),pen)
+                c.line(ui.canvas.Pt.new(3.5,3.5),ui.canvas.Pt.new(12.5,3.5),pen)
+                c.line(ui.canvas.Pt.new(12.5,3.5),ui.canvas.Pt.new(12.5,12.5),pen)
+            }
+        }
+        v.decorative()
+    }
+}
+
+priv fn TitleBar.buttons<Msg>(b: TitleBar, mut v: ui.View<Msg>, p: Palette, send: |TitleEvent| -> Msg) {
+    if b.caps.native { return }
+    if b.leading_controls && b.caps.close { title_button(mut v,"close","Close window",.Close,b,p,send) }
+    if b.caps.minimize { title_button(mut v,"minimize","Minimize window",.Minimize,b,p,send) }
+    if b.zoom() {
+        if b.maximized { title_button(mut v,"zoom","Restore window",.Restore,b,p,send) }
+        else { title_button(mut v,"zoom","Maximize window",.Maximize,b,p,send) }
+    }
+    if !b.leading_controls && b.caps.close { title_button(mut v,"close","Close window",.Close,b,p,send) }
+}
+
+priv fn TitleBar.caption<Msg>(b: TitleBar, mut v: ui.View<Msg>, title: str, width: f32,
+    p: Palette, send: |TitleEvent| -> Msg) {
+    let fg = if b.active { p.text } else { p.muted }
+    let style = v.style(ui.Style { focus_for: v.scope_id().child("caption") })
+    let area = v.open_row("caption",ui.Box { style,w: .Fill,h: .Fill,align: .Center,gap: 6.0 })
+    Icon { glyph: b.icon,color: .Some(fg) }.decorative(mut v,"icon",p)
+    crumb_text(mut v,title,width-24.0,fg,p)
+    v.decorative()
+    v.end(move area)
+    v.describe(0u8,title)
+    let zoom = b.zoom()
+    let restore = b.maximized
+    let menu = b.caps.menu
+    let movable = b.caps.movable && !b.fullscreen
+    let armed = b.origin is .Some(_)
+    if b.disabled || b.caps.native || !(zoom || menu || movable || armed) { return }
+    v.on_input(|move e| {
+        let pt = ui.canvas.Pt.new(e.rect.x+e.x,e.rect.y+e.y)
+        match e.kind {
+            .Down { button: .Right,.. } => if menu { .Send(send(.Request(.SystemMenu(pt)))) } else { .Pass }
+            .Down { button: .Left,clicks } => {
+                if clicks == 2 && zoom { return .Send(send(.Request(if restore { .Restore } else { .Maximize }))) }
+                if movable { .Send(send(.Press(pt))) } else { .Pass }
+            }
+            .Move => if armed { .Send(send(.Motion(pt))) } else { .Pass }
+            .Up { .. } | .Cancel | .Blur | .Key { key: .Escape,.. } => if armed { .Send(send(.Cancel)) } else { .Pass }
+            .Key { key: .Enter,repeat: false } => if zoom {
+                .Send(send(.Request(if restore { .Restore } else { .Maximize })))
+            } else { .Pass }
+            .Key { key: .Space,repeat: false } => if menu {
+                .Send(send(.Request(.SystemMenu(ui.canvas.Pt.new(e.rect.x,e.rect.bottom())))))
+            } else { .Pass }
+            _ => .Pass
+        }
+    })
+}
+
+/// Slot widths exclude the gap. Zero omits a slot. Trailing content yields
+/// first on narrow windows. Slots own their own disabled state and input.
+@inline
+pub fn TitleBar.render<Msg>(b: TitleBar, mut v: ui.View<Msg>, key: str, title: str, width: f32,
+    p: Palette, send: |TitleEvent| -> Msg, leading: f32, trailing: f32,
+    before: |mut ui.View<Msg>,move Palette| -> (), after: |mut ui.View<Msg>,move Palette| -> ()) {
+    if key.len == 0 || title.trim_view().len() == 0 || !std.f32.is_finite(width) { return }
+    let h = p.metrics().control
+    let room = width-12.0
+    if !b.caps.native {
+        if b.caps.close { room -= h+6.0 }
+        if b.caps.minimize { room -= h+6.0 }
+        if b.zoom() { room -= h+6.0 }
+    }
+    if room < 44.0 { return }
+    let first = leading > 0.0 && leading+50.0 <= room
+    if first { room -= leading+6.0 }
+    let last = trailing > 0.0 && trailing+50.0 <= room
+    if last { room -= trailing+6.0 }
+    let style = v.style(ui.Style { bg: .Some(ink(if b.active { p.surface } else { p.background })) })
+    let bar = v.open_row(key,ui.Box { style,w: .Fixed(width),h: .Fixed(h+12.0),pad: ui.Insets.all(6.0),
+        align: .Center,gap: 6.0 })
+    defer v.end(move bar)
+    v.describe(if b.disabled { ui.DISABLED } else { 0u8 },if b.fullscreen { "Full screen" }
+        else if !b.active { "Inactive window" } else if b.maximized { "Maximized" } else { "Active window" })
+    if b.leading_controls { b.buttons(mut v,p,send) }
+    if first {
+        let slot = v.open_row("leading",ui.Box { w: .Fixed(leading),align: .Center })
+        let palette = p
+        before(mut v,move palette)
+        v.end(move slot)
+    }
+    b.caption(mut v,title,room,p,send)
+    if last {
+        let slot = v.open_row("trailing",ui.Box { w: .Fixed(trailing),align: .Center })
+        let palette = p
+        after(mut v,move palette)
+        v.end(move slot)
+    }
+    if !b.leading_controls { b.buttons(mut v,p,send) }
+}

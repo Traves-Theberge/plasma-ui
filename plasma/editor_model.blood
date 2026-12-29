@@ -1,0 +1,467 @@
+namespace plasma
+
+/// Byte offsets are local to the line, excluding its terminator. The next
+/// line receives state. Excess, overlapping or split-cluster spans are ignored.
+pub struct EditorTokens {
+    state: u64 = 0
+    spans: Vec<CodeSpan> = Vec.new<CodeSpan>()
+}
+
+pub const EDITOR_BYTES: u64 = 524288
+pub const EDITOR_SPANS: u64 = 128
+
+priv struct EditorRow {
+    start: u64 = 0
+    raw: str = ""
+    expanded: str = ""
+    number: str = ""
+    indent: u64 = 0
+    incoming: u64 = 0
+    tokens: EditorTokens = EditorTokens {}
+    folded: bool = false
+    stale: bool = true
+}
+
+@derive(Copy)
+priv struct EditorStep { before: ui.doc.Selection, after: ui.doc.Selection, first: bool }
+
+@derive(Copy)
+pub enum EditorCommand {
+    Undo, Redo, Indent, Outdent, Comment, Enter, Duplicate, MoveUp, MoveDown, Match, Fold
+}
+
+pub struct Editor {
+    priv doc: ui.doc.Document
+    priv rows: Vec<EditorRow> = Vec.new<EditorRow>()
+    priv visible: Vec<u64> = Vec.new<u64>()
+    priv tab: u64
+    priv pos: ui.doc.Selection = ui.doc.Selection {}
+    priv history: Vec<EditorStep> = Vec.new<EditorStep>()
+    priv applied: u64 = 0
+    priv joining: bool = false
+    priv crlf: bool = false
+    priv top: u64 = 0
+    priv page: u64
+    priv clause: ui.doc.Selection = ui.doc.Selection {}
+    priv marked: str = ""
+    priv preview: str = ""
+    priv leaving: bool = false
+    priv active: bool = false
+    priv dragging: bool = false
+    priv diagnostic_line: u64 = 0
+    priv diagnostic_text: str = ""
+    priv locked: bool = false
+    priv full: bool = false
+    /// First line highlight has yet to visit.
+    priv stale: u64 = 0
+}
+
+pub fn Editor.new(move text: str, tab: u64 = 4, page: u64 = 12) -> Option<Editor> {
+    if text.len > EDITOR_BYTES || tab == 0 || tab > 16 || page == 0 || page > 100 { return .None }
+    let crlf = text.contains("\r\n")
+    let doc = ui.doc.Document.new(move text,ui.doc.HistoryLimit { edits: 128,bytes: 4194304 })
+    let e = Editor { doc: move doc,tab,page,crlf }
+    e.index_rows(0)
+    .Some(move e)
+}
+
+pub fn Editor.value(e: Editor) -> view str from { e } { e.doc.text() }
+pub fn Editor.revision(e: Editor) -> u64 { e.doc.rev() }
+pub fn Editor.selection(e: Editor) -> ui.doc.Selection { e.pos }
+pub fn Editor.rejected(e: Editor) -> bool { e.full }
+pub fn Editor.composing(e: Editor) -> bool { e.marked.len > 0 }
+pub fn Editor.read_only(e: Editor) -> bool { e.locked }
+pub fn Editor.line_count(e: Editor) -> u64 { e.rows.len() }
+pub fn Editor.visible_count(e: Editor) -> u64 { e.visible.len() }
+pub fn Editor.can_undo(e: Editor) -> bool { !e.locked && e.applied > 0 }
+pub fn Editor.can_redo(e: Editor) -> bool { !e.locked && e.applied < e.history.len() }
+
+pub fn Editor.set_read_only(mut e: Editor, on: bool) {
+    e.unmark()
+    e.locked = on
+    e.joining = false
+}
+
+/// One current diagnostic, invalidated by a committed change.
+pub fn Editor.diagnostic(mut e: Editor, line: u64, message: str) -> bool {
+    if line == 0 || line > e.rows.len() || message.trim_view().len() == 0 { return false }
+    e.diagnostic_line = line
+    e.diagnostic_text = "Line ${line}. ${message}"
+    true
+}
+
+
+fn Editor.limits(e: Editor) -> (u64,u64) {
+    (std.num.min<u64>(e.pos.anchor,e.pos.caret),std.num.max<u64>(e.pos.anchor,e.pos.caret))
+}
+
+fn Editor.head(e: Editor) -> u64 {
+    if e.composing() { e.clause.caret } else { e.pos.caret }
+}
+
+fn Editor.row_at(e: Editor, at: u64) -> u64 {
+    let low = 0u64
+    let high = e.rows.len()
+    while low+1 < high {
+        let mid = (low+high)/2
+        if e.rows[mid].start <= at { low = mid } else { high = mid }
+    }
+    low
+}
+
+pub fn Editor.line(e: Editor) -> u64 { e.row_at(e.head())+1 }
+
+priv fn editor_indent(text: str) -> u64 {
+    let n = 0u64
+    while n < text.len && (text.byte(n) == 32 || text.byte(n) == 9) { n += 1 }
+    n
+}
+
+priv fn editor_expand(raw: str, tab: u64) -> str {
+    let out = ""
+    let i = 0u64
+    let col = 0u64
+    while i < raw.len {
+        let end = raw.next_grapheme(i)
+        if raw.byte(i) == 9 {
+            let spaces = tab-col%tab
+            out.push("                "[0..spaces])
+            col += spaces
+        } else { out.push(raw[i..end]); col += 1 }
+        i = end
+    }
+    out
+}
+
+priv fn editor_lex(raw: str, incoming: u64, tokenize: fn(str,u64) -> EditorTokens) -> EditorTokens {
+    let result = tokenize(raw,incoming)
+    let n = 0u64
+    let end = 0u64
+    for j in 0..std.num.min<u64>(EDITOR_SPANS,result.spans.len()) {
+        let s = result.spans[j]
+        if s.start >= end && s.start < s.end && s.end <= raw.len &&
+            ui.doc.boundary(raw,s.start,.Before) == s.start && ui.doc.boundary(raw,s.end,.Before) == s.end {
+            result.spans[n] = s
+            end = s.end
+            n += 1
+        }
+    }
+    result.spans.truncate(n)
+    move result
+}
+
+// Shift the unchanged suffix with its token cache when lines are inserted
+// or deleted. Changed lines draw plain until the next highlight.
+fn Editor.index_rows(mut e: Editor, first: u64) {
+    let count = if e.composing() { std.bytes.count_byte(e.preview,10u8)+1 } else { e.doc.line_count() }
+    editor_index(mut e.rows,e.doc,e.preview,e.marked.len > 0,first,count,e.tab)
+    e.stale = std.num.min<u64>(e.stale,first)
+    e.reveal()
+}
+
+priv fn editor_source(doc: ui.doc.Document, preview: str, composing: bool) -> view str from { doc,preview } {
+    if composing { preview } else { doc.text() }
+}
+
+priv fn editor_index(mut rows: Vec<EditorRow>, doc: ui.doc.Document, preview: str, composing: bool,
+    first: u64, count: u64, tab: u64) {
+    let source = editor_source(doc,preview,composing)
+    let old = rows.len()
+    let start = if first < old { rows[first].start } else { 0u64 }
+    if count > old {
+        for _ in old..count { rows.push(EditorRow {}) }
+        let i = old
+        while i > first+1 {
+            i -= 1
+            std.slice.swap(mut rows.slice_mut(0,count),i,i+(count-old))
+        }
+    } else if count < old {
+        for i in first+1..count { std.slice.swap(mut rows.slice_mut(0,old),i,i+(old-count)) }
+        rows.truncate(count)
+    }
+    for i in first..count {
+        let next = start
+        while next < source.len && source.byte(next) != 10 { next += 1 }
+        let end = if next < source.len && next > start && source.byte(next-1) == 13 { next-1 } else { next }
+        let raw = source[start..end]
+        let fresh = rows[i].number.len == 0
+        if count != old || fresh { rows[i].number = "${i+1}" }
+        if fresh || rows[i].raw != raw {
+            let expanded = editor_expand(raw,tab)
+            rows[i].raw = raw.clone()
+            rows[i].indent = editor_indent(expanded)
+            rows[i].expanded = move expanded
+            rows[i].tokens.spans.clear()
+            rows[i].folded = false
+            rows[i].stale = true
+        }
+        rows[i].start = start
+        start = next+1
+    }
+}
+
+/// Colour lines changed since the last call and return how many ran. The
+/// lexer gets a line and the state the line before it ended in. Call this
+/// after handle, input, settle or any edit. Blood 0.0.25 cannot compile an
+/// application whose state holds a function, so Editor never keeps it.
+pub fn Editor.highlight(mut e: Editor, tokenize: fn(str,u64) -> EditorTokens) -> u64 {
+    if e.stale >= e.rows.len() { return 0 }
+    let ran = 0u64
+    let incoming = if e.stale > 0 { e.rows[e.stale-1].tokens.state } else { 0u64 }
+    for i in e.stale..e.rows.len() {
+        if e.rows[i].stale || e.rows[i].incoming != incoming {
+            let tokens = editor_lex(e.rows[i].raw,incoming,tokenize)
+            e.rows[i].tokens = move tokens
+            e.rows[i].incoming = incoming
+            e.rows[i].stale = false
+            ran += 1
+        }
+        incoming = e.rows[i].tokens.state
+    }
+    e.stale = e.rows.len()
+    ran
+}
+
+fn Editor.fold_end(e: Editor, row: u64) -> u64 {
+    let i = row+1
+    if e.rows[row].raw.len == 0 { return i }
+    while i < e.rows.len() && e.rows[i].indent > e.rows[row].indent { i += 1 }
+    i
+}
+
+fn Editor.reveal(mut e: Editor) {
+    let current = e.row_at(e.head())
+    let slot = 0u64
+    e.visible.clear()
+    let i = 0u64
+    while i < e.rows.len() {
+        if i == current { slot = e.visible.len() }
+        e.visible.push(i)
+        if e.rows[i].folded {
+            let end = e.fold_end(i)
+            if end > i+1 && !(current > i && current < end) { i = end; continue }
+            e.rows[i].folded = false
+        }
+        i += 1
+    }
+    e.top = std.num.min<u64>(e.top,e.visible.len().saturating_sub(e.page))
+    if slot < e.top { e.top = slot }
+    if slot >= e.top+e.page { e.top = slot+1-e.page }
+}
+
+pub fn Editor.select(mut e: Editor, anchor: u64, caret: u64) {
+    e.unmark()
+    e.joining = false
+    e.pos = ui.doc.Selection { anchor: ui.doc.boundary(e.value(),anchor,.Before),caret: ui.doc.boundary(e.value(),caret,.Before) }
+    e.reveal()
+}
+
+pub fn Editor.go_to(mut e: Editor, line: u64) -> bool {
+    e.unmark()
+    if line == 0 || line > e.rows.len() { return false }
+    let at = e.rows[line-1].start
+    e.select(at,at)
+    true
+}
+
+pub fn Editor.selected(e: Editor) -> str {
+    let (a,b) = e.limits()
+    e.value()[a..b].clone()
+}
+
+/// Literal, wrapping, case sensitive. Never select part of a cluster.
+pub fn Editor.find(mut e: Editor, query: str, previous: bool = false) -> bool {
+    e.unmark()
+    if query.len == 0 || query.len > e.doc.len() { return false }
+    let (a,b) = e.limits()
+    let n = e.doc.len()
+    let i = if previous { a } else { b }
+    for _ in 0..n {
+        if previous { i = if i == 0 { n-1 } else { i-1 } }
+        if i == n { i = 0 }
+        let end = i+query.len
+        if end <= n && e.value().is_char_boundary(i) && e.value().is_char_boundary(end) &&
+            e.value()[i..end] == query && ui.doc.boundary(e.value(),i,.Before) == i && ui.doc.boundary(e.value(),end,.Before) == end {
+            e.select(i,end)
+            return true
+        }
+        if !previous { i += 1 }
+    }
+    false
+}
+
+fn Editor.unmark(mut e: Editor) {
+    if !e.composing() { return }
+    e.preview = ""
+    e.marked = ""
+    e.index_rows(0)
+}
+
+pub fn Editor.insert(mut e: Editor, text: str) -> bool {
+    e.splice(text,false)
+}
+
+fn Editor.splice(mut e: Editor, text: str, typing: bool) -> bool {
+    let (a,b) = e.limits()
+    let end = a+text.len
+    e.replace_range(a,b,text,ui.doc.Selection { anchor: end,caret: end },typing)
+}
+
+fn Editor.replace_range(mut e: Editor, a: u64, b: u64, text: str, after: ui.doc.Selection, typing: bool) -> bool {
+    if e.locked || e.composing() { return false }
+    e.full = text.len > EDITOR_BYTES-(e.doc.len()-(b-a))
+    if e.full { return false }
+    let first = e.row_at(a)
+    let rev = e.doc.rev()
+    let selection = ui.doc.Selection { anchor: a,caret: b }
+    let .Some(_) = e.doc.apply(rev,.Replace { selection,text: text.clone() }) else { return false }
+    let before = e.pos
+    e.pos = ui.doc.Selection { anchor: ui.doc.boundary(e.value(),after.anchor,.After),caret: ui.doc.boundary(e.value(),after.caret,.After) }
+    e.history.truncate(e.applied)
+    e.history.push(EditorStep { before,after: e.pos,first: !typing || !e.joining })
+    // Mirror SDK history eviction, including its byte limit.
+    let keep = e.doc.undo_len()
+    let drop = e.history.len()-keep
+    if drop > 0 {
+        for i in 0..keep { e.history[i] = e.history[i+drop] }
+        e.history.truncate(keep)
+        if keep > 0 { e.history[0].first = true }
+    }
+    e.applied = keep
+    e.joining = typing
+    e.diagnostic_line = 0
+    e.index_rows(first)
+    true
+}
+
+fn Editor.replay(mut e: Editor, redo: bool) {
+    if e.locked { return }
+    e.joining = false
+    e.full = false
+    while (redo && e.can_redo()) || (!redo && e.can_undo()) {
+        let rev = e.doc.rev()
+        if redo {
+            if e.doc.apply(rev,.Redo) is .None { break }
+            e.pos = e.history[e.applied].after
+            e.applied += 1
+            if !e.can_redo() || e.history[e.applied].first { break }
+        } else {
+            if e.doc.apply(rev,.Undo) is .None { break }
+            e.applied -= 1
+            e.pos = e.history[e.applied].before
+            if e.history[e.applied].first { break }
+        }
+    }
+    e.diagnostic_line = 0
+    e.index_rows(0)
+}
+
+fn Editor.newline(e: Editor) -> str {
+    if e.crlf { "\r\n" } else { "\n" }
+}
+
+fn Editor.lines_edit(mut e: Editor, op: EditorCommand) {
+    let (a,b) = e.limits()
+    let first = e.row_at(a)
+    let last = e.row_at(if b > a { b-1 } else { b })
+    let start = e.rows[first].start
+    let end = e.rows[last].start+e.rows[last].raw.len
+    let remove = true
+    for i in first..last+1 {
+        let raw = e.rows[i].raw
+        let k = editor_indent(raw)
+        if k+2 > raw.len || raw[k..k+2] != "//" { remove = false }
+    }
+    let out = ""
+    for i in first..last+1 {
+        let raw = e.rows[i].raw
+        let k = editor_indent(raw)
+        if i > first {
+            let prev = e.rows[i-1].start+e.rows[i-1].raw.len
+            out.push(e.value()[prev..e.rows[i].start])
+        }
+        if op is .Comment {
+            out.push(raw[0..k])
+            if remove { out.push(raw[k+2..raw.len]) }
+            else { out.push("//"); out.push(raw[k..raw.len]) }
+        } else if op is .Indent { out.push("                "[0..e.tab]); out.push(raw) }
+        else {
+            let cut = if k > 0 && raw.byte(0) == 9 { 1u64 } else { std.num.min<u64>(k,e.tab) }
+            out.push(raw[cut..raw.len])
+        }
+    }
+    let _ = e.replace_range(start,end,out,ui.doc.Selection { anchor: start,caret: start+out.len },false)
+}
+
+fn Editor.move_line(mut e: Editor, row: u64, down: bool) {
+    if (!down && row == 0) || (down && row+1 == e.rows.len()) { return }
+    let i = if down { row } else { row-1 }
+    let start = e.rows[i].start
+    let mid = e.rows[i+1].start
+    let end = mid+e.rows[i+1].raw.len
+    let split = start+e.rows[i].raw.len
+    let out = ""
+    out.push(e.value()[mid..end])
+    out.push(e.value()[split..mid])
+    out.push(e.value()[start..split])
+    let at = (if down { start+(end-split) } else { start })+(e.pos.caret-e.rows[row].start)
+    let _ = e.replace_range(start,end,out,ui.doc.Selection { anchor: at,caret: at },false)
+}
+
+/// Match the bracket at or just before the caret, counting nested pairs.
+pub fn Editor.matching(e: Editor) -> Option<u64> {
+    let pairs = "()[]{}"
+    let n = e.doc.len()
+    let at = e.pos.caret
+    for _ in 0..2u64 {
+        for j in 0..6u64 {
+            if at >= n || e.value().byte(at) != pairs.byte(j) { continue }
+            let forward = j%2 == 0
+            let depth = 1u64
+            while (forward && at+1 < n) || (!forward && at > 0) {
+                at = if forward { at+1 } else { at-1 }
+                let c = e.value().byte(at)
+                if c == pairs.byte(j) { depth += 1 }
+                if c == pairs.byte(j^1u64) { depth -= 1 }
+                if depth == 0 { return .Some(at) }
+            }
+            return .None
+        }
+        if at == 0 { break }
+        at -= 1
+    }
+    .None
+}
+
+pub fn Editor.command(mut e: Editor, op: EditorCommand) {
+    if e.composing() { return }
+    let row = e.row_at(e.pos.caret)
+    let start = e.rows[row].start
+    let end = start+e.rows[row].raw.len
+    match op {
+        .Fold => if e.fold_end(row) > row+1 { e.rows[row].folded = !e.rows[row].folded; e.reveal() }
+        .Match => if e.matching() is .Some(at) { e.select(at,at) }
+        .Undo | .Redo => e.replay(op is .Redo)
+        .MoveUp | .MoveDown => e.move_line(row,op is .MoveDown)
+        .Duplicate => {
+            let out = e.newline()
+            out.push(e.rows[row].raw)
+            let at = end+out.len
+            let _ = e.replace_range(end,end,out,ui.doc.Selection { anchor: at,caret: at },false)
+        }
+        .Enter => {
+            let (a,_) = e.limits()
+            let i = e.row_at(a)
+            let k = std.num.min<u64>(a-e.rows[i].start,editor_indent(e.rows[i].raw))
+            let out = e.newline()
+            out.push(e.rows[i].raw[0..k])
+            let _ = e.insert(out)
+        }
+        .Indent => if e.pos.anchor == e.pos.caret {
+            let spaces = e.tab-e.column(row,e.pos.caret)%e.tab
+            let _ = e.insert("                "[0..spaces])
+        } else { e.lines_edit(op) }
+        .Outdent | .Comment => e.lines_edit(op)
+    }
+    e.joining = false
+}

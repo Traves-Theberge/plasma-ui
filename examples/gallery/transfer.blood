@@ -1,0 +1,144 @@
+namespace gallery
+
+/// What the page can carry. Each list matches on it.
+@derive(Copy)
+pub enum Clip { Track(u64), Note(u64) }
+
+@derive(Copy)
+pub enum TransferDemoEvent { Move(plasma.TransferEvent) }
+
+@derive(Copy)
+priv struct ClipRow {
+    key: u64
+    list: u64
+    clip: Clip
+}
+
+const SHELF: u64 = 1
+const SET: u64 = 2
+const PAGES: u64 = 3
+const CLIP_ROW: f32 = 34.0
+const CLIP_LISTS: [u64;3] = [SHELF,SET,PAGES]
+
+priv fn clip_name(c: Clip) -> str {
+    match c {
+        .Track(0) => "Intro", .Track(1) => "Drums", .Track(_) => "Outro"
+        .Note(0) => "Set list", .Note(_) => "Lyrics"
+    }
+}
+
+priv fn clip_list(id: u64) -> str { match id { SHELF => "Shelf", SET => "Set", _ => "Notes" } }
+
+// Sets take tracks, by copy or move. Notes take notes. The shelf takes anything back.
+priv fn clip_rule(c: Clip, list: u64) -> plasma.TransferRule {
+    match list {
+        SET => if c is .Track(_) { .Either } else { .Refuse }
+        PAGES => if c is .Note(_) { .Move } else { .Refuse }
+        _ => .Move
+    }
+}
+
+priv fn clip_rows() -> Vec<ClipRow> {
+    let rows: Vec<ClipRow> = []
+    rows.push(ClipRow { key: 1,list: SHELF,clip: .Track(0) })
+    rows.push(ClipRow { key: 2,list: SHELF,clip: .Track(1) })
+    rows.push(ClipRow { key: 3,list: SHELF,clip: .Note(0) })
+    rows.push(ClipRow { key: 4,list: SET,clip: .Track(2) })
+    rows.push(ClipRow { key: 5,list: PAGES,clip: .Note(1) })
+    move rows
+}
+
+priv fn clip_transfer() -> plasma.ItemTransfer<Clip> { plasma.item_transfer<Clip>() }
+
+pub struct TransferDemo {
+    transfer: plasma.ItemTransfer<Clip> = clip_transfer()
+    /// Every list in one vector. Rows of a list keep their relative order.
+    rows: Vec<ClipRow> = clip_rows()
+    next: u64 = 6
+}
+
+fn TransferDemo.count(d: TransferDemo, list: u64) -> u64 {
+    let n = 0u64
+    for row in d.rows { if row.list == list { n += 1 } }
+    n
+}
+
+/// The key at a position, for tests and focus.
+fn TransferDemo.key_at(d: TransferDemo, list: u64, index: u64) -> Option<u64> {
+    let n = 0u64
+    for row in d.rows {
+        if row.list != list { continue }
+        if n == index { return .Some(row.key) }
+        n += 1
+    }
+    .None
+}
+
+priv fn TransferDemo.place(mut d: TransferDemo, drop: plasma.TransferDrop<Clip>, key: u64) {
+    let item = ClipRow { key,list: drop.to.list,clip: drop.payload }
+    let rows: Vec<ClipRow> = []
+    let n = 0u64
+    let placed = false
+    for row in d.rows {
+        if !drop.copy && row.key == drop.key { continue }
+        if row.list == drop.to.list {
+            if n == drop.to.index { rows.push(item); placed = true }
+            n += 1
+        }
+        rows.push(row)
+    }
+    if !placed { rows.push(item) }
+    d.rows = move rows
+}
+
+pub fn TransferDemo.handle<Msg>(mut d: TransferDemo, e: TransferDemoEvent, parent: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    let .Move(event) = e
+    let clip: Option<Clip> = .None
+    if d.key_at(event.from.list,event.from.index) == .Some(event.key) {
+        for row in d.rows { if row.key == event.key { clip = .Some(row.clip) } }
+    }
+    let label = if clip is .Some(c) { clip_name(c) } else { "" }
+    let lists = [plasma.TransferList { id: SHELF,name: "Shelf",items: d.count(SHELF) },
+        plasma.TransferList { id: SET,name: "Set",items: d.count(SET) },plasma.TransferList { id: PAGES,name: "Notes",items: d.count(PAGES) }]
+    let .Some(drop) = d.transfer.handle(event,clip,label,lists,0,clip_rule) else { return }
+    let key = drop.key
+    if drop.copy { key = d.next; d.next += 1 }
+    d.place(drop,key)
+    cmds.focus(plasma.transfer_item(parent.child("transfer-demo").child("lists"),drop.to.list,key))
+}
+
+/// Record the lists after layout, so the pointer can find them.
+pub fn TransferDemo.settle<Msg>(mut d: TransferDemo, scene: ui.Scene<Msg>, parent: ui.Id) {
+    d.transfer.track(scene,parent.child("transfer-demo").child("lists"),CLIP_LISTS,CLIP_ROW)
+}
+
+pub fn TransferDemo.draw<Msg>(d: TransferDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette, send: fn(TransferDemoEvent) -> Msg) {
+    let gap = p.metrics().gap
+    let across = width >= 420.0
+    let wide = if across { (width-gap*2.0)/3.0 } else { width }
+    let root = v.open_stack("transfer-demo",ui.Box { w: .Fixed(width) })
+    let lists = if across { v.open_row("lists",ui.Box { gap }) } else { v.open_col("lists",ui.Box { gap }) }
+    for list in CLIP_LISTS { d.list(mut v,list,wide,p,send) }
+    v.end(move lists)
+    if d.transfer.carried() is .Some(key) { d.transfer.ghost(mut v,d.label(key),p) }
+    v.end(move root)
+    if d.transfer.notice.len > 0 { plasma.typography(mut v,"transfer-help",d.transfer.notice,.Caption,p) }
+    else { plasma.typography(mut v,"transfer-help","Drag an item, or press Enter and use the arrow keys. Hold Ctrl to copy.",.Caption,p) }
+}
+
+priv fn TransferDemo.label(d: TransferDemo, key: u64) -> str {
+    for row in d.rows { if row.key == key { return clip_name(row.clip) } }
+    ""
+}
+
+priv fn TransferDemo.list<Msg>(d: TransferDemo, mut v: ui.View<Msg>, list: u64, width: f32, p: plasma.Palette, send: fn(TransferDemoEvent) -> Msg) {
+    let groups = d.transfer.open_list(mut v,list,clip_list(list),d.count(list),width,CLIP_ROW,p)
+    let index = 0u64
+    for row in d.rows {
+        if row.list != list { continue }
+        let kind = if row.clip is .Track(_) { "Track" } else { "Note" }
+        d.transfer.row(mut v,row.key,plasma.TransferSpot { list,index },clip_name(row.clip),kind,CLIP_ROW,false,p,|e| send(.Move(e)))
+        index += 1
+    }
+    d.transfer.close_list(mut v,move groups,list,CLIP_ROW,p)
+}

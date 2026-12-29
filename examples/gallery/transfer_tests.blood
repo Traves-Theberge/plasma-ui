@@ -1,0 +1,277 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum ShelfMsg { Demo(gallery.TransferDemoEvent) }
+
+struct ShelfApp {
+    demo: gallery.TransferDemo = gallery.TransferDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+    width: f32 = 560.0
+}
+
+priv fn shelf_parent() -> ui.Id { ui.key("shell") }
+priv fn shelf_lists() -> ui.Id { shelf_parent().child("transfer-demo").child("lists") }
+priv fn shelf_send(e: gallery.TransferDemoEvent) -> ShelfMsg { .Demo(e) }
+priv fn shelf_item(list: u64, key: u64) -> ui.Id { plasma.transfer_item(shelf_lists(),list,key) }
+
+priv fn shelf_draw(a: ShelfApp, mut v: ui.View<ShelfMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let shell = v.open_col("shell",ui.Box { h: .Fill,style })
+    a.demo.draw(mut v,a.width,a.theme.palette(),shelf_send)
+    v.end(move shell)
+}
+
+priv fn shelf_on(mut a: ShelfApp, move msg: ShelfMsg, move cmds: ui.Cmds<ShelfMsg>) -> ui.Cmds<ShelfMsg> {
+    match msg { .Demo(e) => a.demo.handle(e,shelf_parent(),mut cmds) }
+    move cmds
+}
+
+priv fn shelf_step(mut w: ui.Scene<ShelfMsg>, mut a: ShelfApp) {
+    let shell = ui.FakeShell {}
+    for _ in 0..5u64 {
+        let _ = w.step_with(a,mut shell,ui.OutlineText {},shelf_draw)
+        a.demo.settle(w,shelf_parent())
+    }
+}
+
+priv fn shelf_input(mut w: ui.Scene<ShelfMsg>, mut a: ShelfApp, ev: ui.Input) {
+    w.input_with(mut a,ev,shelf_draw,shelf_on)
+    shelf_step(mut w,mut a)
+}
+
+priv fn shelf_key(mut w: ui.Scene<ShelfMsg>, mut a: ShelfApp, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    shelf_input(mut w,mut a,.Key { key,mods })
+}
+
+priv fn shelf_scene(a: ShelfApp) -> ui.Scene<ShelfMsg> { ui.Scene.new<ShelfMsg>(a.width,520.0) }
+
+priv fn shelf_is(a: ShelfApp, list: u64, keys: [u64]) -> bool {
+    if a.demo.count(list) != keys.len { return false }
+    for i in 0..keys.len { if a.demo.key_at(list,i) != .Some(keys[i]) { return false } }
+    true
+}
+
+// Press the item's middle, then move to a gap in another list.
+priv fn shelf_drag(mut w: ui.Scene<ShelfMsg>, mut a: ShelfApp, list: u64, key: u64, to: u64, gap: u64) {
+    let r = w.rect_of(shelf_item(list,key)) ?? ui.Rect.zero()
+    let into = w.rect_of(plasma.transfer_rows(shelf_lists(),to)) ?? ui.Rect.zero()
+    assert r.w > 0.0 && into.w > 0.0
+    shelf_input(mut w,mut a,.Down { x: r.x+r.w*0.5,y: r.y+r.h*0.5 })
+    shelf_input(mut w,mut a,.Move { x: into.x+into.w*0.5,y: into.y+34.0*gap.to_f32()+1.0 })
+}
+
+test "a pointer moves an item to the gap under it and keeps its focus" {
+    let a = ShelfApp {}
+    let w = shelf_scene(a)
+    shelf_step(mut w,mut a)
+    shelf_drag(mut w,mut a,1,1,2,1)
+    assert a.demo.transfer.target() == .Some(plasma.TransferSpot { list: 2,index: 1 })
+    assert a.demo.transfer.notice == "Move Intro to Set, position 2 of 2"
+    let r = w.rect_of(plasma.transfer_rows(shelf_lists(),2)) ?? ui.Rect.zero()
+    shelf_input(mut w,mut a,.Up { x: r.x+r.w*0.5,y: r.y+35.0 })
+    assert shelf_is(a,1,[2,3]) && shelf_is(a,2,[4,1]) && shelf_is(a,3,[5])
+    assert !a.demo.transfer.active() && a.demo.transfer.notice == "Moved Intro to Set, position 2"
+    assert w.focused() == shelf_item(2,1)
+}
+
+test "a list refuses another type and a release there changes nothing" {
+    let a = ShelfApp {}
+    let w = shelf_scene(a)
+    shelf_step(mut w,mut a)
+    shelf_drag(mut w,mut a,1,1,3,0)
+    assert a.demo.transfer.refused() == .Some(3) && a.demo.transfer.target() is .None
+    assert a.demo.transfer.notice == "Notes can't take Intro"
+    let r = w.rect_of(plasma.transfer_rows(shelf_lists(),3)) ?? ui.Rect.zero()
+    shelf_input(mut w,mut a,.Up { x: r.x+4.0,y: r.y+4.0 })
+    assert shelf_is(a,1,[1,2,3]) && shelf_is(a,3,[5]) && !a.demo.transfer.active()
+    assert a.demo.transfer.notice == "Move cancelled"
+}
+
+test "reordering in one list counts without the moved item" {
+    let a = ShelfApp {}
+    let w = shelf_scene(a)
+    shelf_step(mut w,mut a)
+    // The last gap of three rows is the third position.
+    shelf_drag(mut w,mut a,1,1,1,3)
+    assert a.demo.transfer.target() == .Some(plasma.TransferSpot { list: 1,index: 2 })
+    let r = w.rect_of(plasma.transfer_rows(shelf_lists(),1)) ?? ui.Rect.zero()
+    shelf_input(mut w,mut a,.Up { x: r.x+30.0,y: r.y+103.0 })
+    assert shelf_is(a,1,[2,3,1])
+    // Both gaps beside an item leave it in place.
+    for gap in [0u64,1] {
+        shelf_drag(mut w,mut a,1,2,1,gap)
+        shelf_input(mut w,mut a,.Up { x: r.x+30.0,y: r.y+34.0*gap.to_f32()+1.0 })
+        assert shelf_is(a,1,[2,3,1])
+    }
+}
+
+test "outside releases, Escape, blur and plain clicks move nothing" {
+    let a = ShelfApp {}
+    let w = shelf_scene(a)
+    shelf_step(mut w,mut a)
+    shelf_drag(mut w,mut a,1,1,2,0)
+    shelf_input(mut w,mut a,.Move { x: 300.0,y: 480.0 })
+    assert a.demo.transfer.target() is .None && a.demo.transfer.notice == "Release here to cancel"
+    shelf_input(mut w,mut a,.Up { x: 300.0,y: 480.0 })
+    assert !a.demo.transfer.active()
+    shelf_drag(mut w,mut a,1,1,2,0)
+    shelf_key(mut w,mut a,.Escape)
+    assert !a.demo.transfer.active()
+    let set = w.rect_of(plasma.transfer_rows(shelf_lists(),2)) ?? ui.Rect.zero()
+    shelf_input(mut w,mut a,.Up { x: set.x+9.0,y: set.y+3.0 })
+    let r = w.rect_of(shelf_item(1,1)) ?? ui.Rect.zero()
+    shelf_input(mut w,mut a,.Down { x: r.x+9.0,y: r.y+9.0 })
+    shelf_input(mut w,mut a,.Up { x: r.x+9.0,y: r.y+9.0 })
+    assert !a.demo.transfer.active()
+    shelf_input(mut w,mut a,.Focus(shelf_item(1,1)))
+    shelf_key(mut w,mut a,.Enter)
+    assert a.demo.transfer.active()
+    shelf_key(mut w,mut a,.Tab)
+    assert !a.demo.transfer.active()
+    assert shelf_is(a,1,[1,2,3]) && shelf_is(a,2,[4]) && shelf_is(a,3,[5])
+}
+
+test "arrow keys choose a position and skip lists that refuse the type" {
+    for rtl in [false,true] {
+        let a = ShelfApp { rtl }
+        let w = shelf_scene(a)
+        shelf_step(mut w,mut a)
+        shelf_input(mut w,mut a,.Focus(shelf_item(1,3)))
+        shelf_key(mut w,mut a,.Enter)
+        assert a.demo.transfer.carried() == .Some(3)
+        assert std.text.contains(w.a11y.speak(shelf_item(1,3)),"Move Set list to Shelf, position 3 of 3")
+        // Set refuses notes, so the next list is Notes.
+        shelf_key(mut w,mut a,if rtl { .Left } else { .Right })
+        assert a.demo.transfer.target() == .Some(plasma.TransferSpot { list: 3,index: 1 })
+        shelf_key(mut w,mut a,.Home)
+        assert w.focused() == shelf_item(1,3)
+        shelf_key(mut w,mut a,.Enter)
+        assert shelf_is(a,1,[1,2]) && shelf_is(a,3,[3,5]) && w.focused() == shelf_item(3,3)
+        // Back again, to the top.
+        shelf_key(mut w,mut a,.Enter)
+        shelf_key(mut w,mut a,if rtl { .Right } else { .Left })
+        shelf_key(mut w,mut a,.Up)
+        shelf_key(mut w,mut a,.Enter)
+        assert shelf_is(a,1,[3,1,2]) && shelf_is(a,3,[5])
+    }
+}
+
+test "Ctrl+Enter copies where the list allows it and gives the copy its own key" {
+    let a = ShelfApp {}
+    let w = shelf_scene(a)
+    shelf_step(mut w,mut a)
+    shelf_input(mut w,mut a,.Focus(shelf_item(1,2)))
+    shelf_key(mut w,mut a,.Enter)
+    shelf_key(mut w,mut a,.Right)
+    shelf_key(mut w,mut a,.Enter,ui.Mods { ctrl: true })
+    assert shelf_is(a,1,[1,2,3]) && shelf_is(a,2,[4,6])
+    assert a.demo.transfer.notice == "Copied Drums to Set, position 2"
+    // Notes only moves, so the same keys do not duplicate there.
+    shelf_input(mut w,mut a,.Focus(shelf_item(1,3)))
+    shelf_key(mut w,mut a,.Enter)
+    shelf_key(mut w,mut a,.Right)
+    shelf_key(mut w,mut a,.Enter,ui.Mods { ctrl: true })
+    assert shelf_is(a,1,[1,2]) && shelf_is(a,3,[5,3])
+}
+
+@derive(Copy, Eq)
+enum Cargo { Crate(u64), Letter }
+
+priv fn cargo_rule(c: Cargo, list: u64) -> plasma.TransferRule {
+    if list == 9 { return .Copy }
+    if c is .Crate(_) { .Either } else { .Refuse }
+}
+
+priv fn cargo_event(step: plasma.TransferStep, key: u64 = 70) -> plasma.TransferEvent {
+    plasma.TransferEvent { key,from: plasma.TransferSpot { list: 7,index: 0 },step }
+}
+
+test "stale, missing and replayed events never commit" {
+    let t = plasma.item_transfer<Cargo>()
+    let lists = [plasma.TransferList { id: 7,name: "A",items: 1 },plasma.TransferList { id: 8,name: "B",items: 0,disabled: true },
+        plasma.TransferList { id: 9,name: "C",items: 2 }]
+    let box = Cargo.Crate(4)
+    // Nothing is held yet.
+    assert t.handle(cargo_event(.CopyHere),.Some(box),"Box",lists,1,cargo_rule) is .None && !t.active()
+    let _ = t.handle(cargo_event(.Activate),.Some(box),"Box",lists,1,cargo_rule)
+    // The disabled list is skipped.
+    let _ = t.handle(cargo_event(.NextList),.Some(box),"Box",lists,1,cargo_rule)
+    assert t.target() == .Some(plasma.TransferSpot { list: 9,index: 0 }) && t.copying()
+    // Another item cannot steer this move.
+    let _ = t.handle(cargo_event(.Last,71),.Some(box),"Box",lists,1,cargo_rule)
+    assert t.target() == .Some(plasma.TransferSpot { list: 9,index: 0 })
+    let .Some(drop) = t.handle(cargo_event(.Activate),.Some(box),"Box",lists,1,cargo_rule) else { assert false; return }
+    assert drop.copy && drop.payload == box && drop.to.list == 9 && drop.from.list == 7
+    assert t.handle(cargo_event(.CopyHere),.Some(box),"Box",lists,1,cargo_rule) is .None && !t.active()
+    // A changed revision, a lost item and a shorter list each cancel.
+    for how in 0..3u64 {
+        let _ = t.handle(cargo_event(.Activate),.Some(box),"Box",lists,1,cargo_rule)
+        let _ = t.handle(cargo_event(.NextList),.Some(box),"Box",lists,1,cargo_rule)
+        assert t.active()
+        let empty = [plasma.TransferList { id: 7,name: "A",items: 0 }]
+        let got = match how {
+            0 => t.handle(cargo_event(.Activate),.Some(box),"Box",lists,2,cargo_rule)
+            1 => t.handle(cargo_event(.Activate),.None,"Box",lists,1,cargo_rule)
+            _ => t.handle(cargo_event(.Activate),.Some(box),"Box",empty,1,cargo_rule)
+        }
+        assert got is .None && !t.active() && t.notice == "Move cancelled"
+    }
+}
+
+test "transfer lists fit every theme, width and direction with unique names" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] { for rtl in [false,true] { for width in [270.0f32,560.0] {
+            let a = ShelfApp { theme: plasma.Theme { mode,density },rtl,width }
+            let w = shelf_scene(a)
+            shelf_step(mut w,mut a)
+            for list in [1u64,2,3] {
+                let r = w.rect_of(plasma.transfer_rows(shelf_lists(),list)) ?? ui.Rect.zero()
+                assert r.w > 0.0 && r.x >= -0.5 && r.right() <= width+0.5
+            }
+            for row in [(1u64,1u64),(1,2),(1,3),(2,4),(3,5)] {
+                let (list,key) = row
+                let id = shelf_item(list,key)
+                assert w.a11y.node(id) is .Some(n) && n.role is .Button
+                let r = w.rect_of(id) ?? ui.Rect.zero()
+                let into = w.rect_of(plasma.transfer_rows(shelf_lists(),list)) ?? ui.Rect.zero()
+                assert r.h >= 26.0
+                assert r.y >= into.y
+                assert r.bottom() <= into.bottom()
+            }
+            assert std.text.contains(w.a11y.speak(shelf_item(1,2)),"Move Drums")
+            // The drag label stays inside at the far edge.
+            shelf_drag(mut w,mut a,1,1,2,1)
+            let ghost = w.rect_of(shelf_parent().child("transfer-demo").child("ghost").child("card")) ?? ui.Rect.zero()
+            assert ghost.w > 0.0 && ghost.x >= -0.5 && ghost.right() <= width+0.5
+        } } }
+    }
+}
+
+test "a held pointer redraws without allocating" {
+    let a = ShelfApp {}
+    let w = shelf_scene(a)
+    shelf_step(mut w,mut a)
+    shelf_drag(mut w,mut a,1,1,2,1)
+    let r = w.rect_of(plasma.transfer_rows(shelf_lists(),2)) ?? ui.Rect.zero()
+    let shell = ui.FakeShell {}
+    let input = 0u64
+    let draw = 0u64
+    let track = 0u64
+    for i in 0..120u64 {
+        let one = std.perf.heap_allocs()
+        let at = ui.canvas.Pt.new(r.x+20.0+(i%2).to_f32(),r.y+36.0)
+        let cmds = ui.Cmds.new<ShelfMsg>()
+        a.demo.handle(.Move(plasma.TransferEvent { key: 1,from: plasma.TransferSpot { list: 1,index: 0 },
+            step: .Pointer(plasma.DragInput { kind: .Motion,point: at }) }),shelf_parent(),mut cmds)
+        w.invalidate()
+        let two = std.perf.heap_allocs()
+        let _ = w.step_with(a,mut shell,ui.OutlineText {},shelf_draw)
+        let three = std.perf.heap_allocs()
+        a.demo.settle(w,shelf_parent())
+        if i >= 20 { input += two-one; draw += three-two; track += std.perf.heap_allocs()-three }
+    }
+    assert draw == 0
+    assert track == 0
+    assert input == 0
+}

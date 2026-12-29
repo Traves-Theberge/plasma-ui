@@ -4,29 +4,31 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-29** · **26 of 36 milestones complete** · **137 of 153 capabilities verified** · 11 partial · 5 missing
+**Measured on 2026-12-29** · **28 of 36 milestones complete** · **141 of 153 capabilities verified** · 11 partial · 1 missing
 
-**In progress** · [5.2 Collection interactions](PARITY.md#52-collection-interactions) · 0 of 4 checks complete for Drag and drop
+**In progress** · [6.3 Tables and trees](PARITY.md#63-tables-and-trees) · 0 of 4 checks complete for Data Table
 
-**Up next** · Tabs → Menu → Context Menu → Command
+**Up next** · Tabs → Menu → Context Menu → Calendar
 
-**[On hold](#on-hold)** · Slider, Text and font metrics
+**[On hold](#on-hold)** · Drag and drop, Title Bar, Slider, Text and font metrics
 
 <!-- /summary -->
 
-## Now · Drag and drop
+## Now · Data Table
 
-**Goal** · Move items between lists by pointer or keyboard, and record what Blood allows for files from other applications.
+**Goal** · Filter, resize and scroll a table with thousands of rows, with the header and body aligned.
 
-- [ ] Agree how a payload declares its type and how a target accepts it.
-- [ ] Test pointer and keyboard moves, rejection, cancellation and right-to-left layout.
+- [ ] Agree how rows, columns, sorting and filters reach the table from the application.
+- [ ] Test 10,000 rows, column resizing, horizontal scrolling, keys and right-to-left layout.
 - [ ] Check it in private windows across themes and densities, with a screen reader.
 - [ ] Measure redraw and idle costs and verify the Input Overlay consumer.
 
-**What follows** · Tabs, Table and Calendar wait for native roles. Menu and Context Menu wait for a menu role, menus inside dialogs, the Menu key and long press.
+**What follows** · Speech. Tabs, Table and Calendar wait for native roles. Menu and Context Menu wait for a menu role, menus inside dialogs, the Menu key and long press.
 
 ## On hold
 
+- **Drag and drop** · Moves between lists [passed](desktop-checks.md) by pointer and keyboard. Blood 0.0.25 has [no working file drop](components/item-transfer.md#limits), and 0.0.26 still marks it inactive. Resume when a release delivers files from other applications to a window.
+- **Title Bar** · The bar, its requests and the system fallback [passed](desktop-checks.md). Resume when Blood has public calls to [move, minimize and maximize a window](components/title-bar.md).
 - **Slider** · The two-thumb interval passed. Blood 0.0.25 has [no way to deliver a value set by assistive technology](range-slider.md#accessibility-and-limits). Resume when the SDK or the local bridge can send a numeric value to the application.
 - **Text and font metrics** · The [static-label checks](text.md#private-gallery-checks) passed. Blood still renders plain fields through [one guessed direction and one fallback](text.md#host-boundary). Resume when the host exposes a shared shaping path or a pinned SDK fixes it. Recheck the [editable rocket](semantics.md#unicode-field-access), mixed text, grapheme movement, selection, composition, reader offsets and scaling before promotion.
 
@@ -60,6 +62,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-29 | Dock, Editor, Text View and Command passed together in the working tree, which completes milestones 6.1 and 7.2. Title Bar and typed moves between lists also passed. Both are on hold for window calls and file drops that Blood 0.0.25 lacks. The audit moved from 137 HAVE / 11 PARTIAL / 5 MISSING to 141 / 11 / 1 and from 26 to 28 of 36 milestones. Orca was silent as the highlight moved in either command search. Both now announce it. Typing over a selected search no longer leaves its last letters behind. All 634 gallery tests, 105 private windows, Orca and Input Overlay passed. | [Checks and costs](desktop-checks.md), [captures](screenshots/README.md#desktop-examples) |
 | 2026-12-29 | Select, Native Select, Combobox, Date Picker, Time Field, Chart and Plot passed together in the working tree, which completes milestone 7.1. The audit moved from 130 HAVE / 17 PARTIAL / 6 MISSING to 137 / 11 / 5 and from 25 to 26 of 36 milestones. Checks in short windows found that Tab and a screen reader could not reach controls below the fold. The gallery now scrolls to the focused control. All 583 gallery tests, 87 private windows, Orca and Input Overlay passed. | [Checks and costs](picker-checks.md), [captures](screenshots/README.md#pickers-and-charts) |
 | 2026-12-29 | Settings, Questionnaire, Carousel and Grid Layout passed together in the working tree. The audit moved from 126 HAVE / 18 PARTIAL / 9 MISSING to 130 / 17 / 6, still with 25 of 36 milestones complete. The gallery's More list now uses three columns, because 24 examples no longer fit in two. All 541 gallery tests, 72 private windows, Orca and Input Overlay passed. | [Checks and costs](settings-checks.md), [captures](screenshots/README.md#settings-forms-and-layouts) |
 | 2026-12-28 | Chat passed in the working tree, which completes milestone 8.1. The audit moved from 125 HAVE / 18 PARTIAL / 10 MISSING to 126 / 18 / 9 and from 24 to 25 of 36 milestones. Window checks found that a screen reader could not focus a button scrolled out of sight. The transcript now scrolls to it first. All 516 gallery tests, 60 private windows, Orca and Input Overlay passed. | [Guide](chat.md), [checks and costs](agent-checks.md), [captures](screenshots/README.md#chat) |
@@ -249,8 +252,8 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 3/4 | 16/17 | 1 | 0 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 2/4 | 18/22 | 4 | 0 |
-| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 11/18 | 5 | 2 |
-| [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 1/3 | 11/14 | 0 | 3 |
+| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 1/4 | 13/18 | 5 | 0 |
+| [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 2/3 | 13/14 | 0 | 1 |
 | [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 4/4 | 20/20 | 0 | 0 |
 
 | Milestone | Status | Verified | Next capability |
@@ -277,15 +280,15 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) | Complete | 5/5 | — |
 | [4.4 Value pickers](PARITY.md#44-value-pickers) | On hold | 2/3 | — |
 | [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) | Complete | 6/6 | — |
-| [5.2 Collection interactions](PARITY.md#52-collection-interactions) | **In progress** | 3/5 | Drag and drop |
+| [5.2 Collection interactions](PARITY.md#52-collection-interactions) | Planned | 3/5 | Tabs |
 | [5.3 Menus](PARITY.md#53-menus) | Planned | 3/5 | Menu |
 | [5.4 Navigation and wayfinding](PARITY.md#54-navigation-and-wayfinding) | Complete | 6/6 | — |
-| [6.1 Search and selection](PARITY.md#61-search-and-selection) | Planned | 3/4 | Command |
+| [6.1 Search and selection](PARITY.md#61-search-and-selection) | Complete | 4/4 | — |
 | [6.2 Date entry and settings](PARITY.md#62-date-entry-and-settings) | Planned | 4/5 | Calendar |
-| [6.3 Tables and trees](PARITY.md#63-tables-and-trees) | Planned | 1/3 | Table |
-| [6.4 Desktop workspaces](PARITY.md#64-desktop-workspaces) | Planned | 3/6 | Dock |
+| [6.3 Tables and trees](PARITY.md#63-tables-and-trees) | **In progress** | 1/3 | Data Table |
+| [6.4 Desktop workspaces](PARITY.md#64-desktop-workspaces) | Planned | 4/6 | Platform integration |
 | [7.1 Charts and galleries](PARITY.md#71-charts-and-galleries) | Complete | 3/3 | — |
-| [7.2 Editors and code](PARITY.md#72-editors-and-code) | Planned | 2/4 | Editor |
+| [7.2 Editors and code](PARITY.md#72-editors-and-code) | Complete | 4/4 | — |
 | [7.3 Messages and media](PARITY.md#73-messages-and-media) | Planned | 6/7 | Speech |
 | [8.1 Conversation workflows](PARITY.md#81-conversation-workflows) | Complete | 5/5 | — |
 | [8.2 Context and prompts](PARITY.md#82-context-and-prompts) | Complete | 5/5 | — |
