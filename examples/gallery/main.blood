@@ -193,6 +193,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
     needs { AppearanceHost, ui.WindowHost, plasma.typeset.Host } {
     schedule.invalidate(appearance.sync(mut state,mut window))
     schedule.invalidate(settle_share(mut state,now,{ text => window.clipboard_write(text) }))
+    schedule.invalidate(state.more.talk.advance(now))
     schedule.invalidate(settle_code(mut state,now,{ text => window.clipboard_write(text) }))
     if !schedule.visible() { return false }
     if state.notifications.active { schedule.invalidate(notification_tick(mut state.notifications,scene,now)) }
@@ -212,7 +213,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
 pub fn poll_delay(state: State, appearance: Appearance, timer: DemoClock,
     schedule: plasma.WindowSchedule, now: u64) -> u64 {
     let visual = state.motion.slide.wakeup().join(state.motion.knob.wakeup()).join(timer.interval.wakeup()).join(timer.alert.wakeup()).join(state.surfaces.wakeup())
-        .join(state.notifications.queue.wakeup()).join(state.loading.clock.wakeup()).join(state.inputs.share_wakeup()).join(state.more.code.block.copy.wakeup())
+        .join(state.notifications.queue.wakeup()).join(state.loading.clock.wakeup()).join(state.inputs.share_wakeup()).join(state.more.code.block.copy.wakeup()).join(state.more.talk.wakeup())
     appearance.wait_ms(schedule.wakeup(visual).wait_ms(now,IDLE_MS))
 }
 

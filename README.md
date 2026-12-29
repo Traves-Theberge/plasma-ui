@@ -76,7 +76,7 @@ The switch starts off. The picture shows it on. Try Tab and Space, or click Auto
 | [Forms](docs/semantics.md) | Button, Toggle, Switch, Checkbox, Radio, Input, Textarea, Number Input, Input OTP, Password Toggle Field, Copy button, Rating, Color Picker | Select, Slider, Calendar, Date Picker, Time Field | — |
 | [Overlays](docs/stack.md) | Popup, Popover, Dialog, Alert Dialog, Tooltip, Hover Card, Sheet, Drawer, Toast | — | — |
 | [Content](docs/api.md) | Card, Badge, Tag, Avatar, Image, Progress, Skeleton, Typography, Text Selection, History, Tree, File Tree, List, Virtual List, Code Block, Diff, Message, Bubble, Marker, Message Scroller, Attachment | Table, Data Table | — |
-| [Agent work](docs/agent-steps.md) | Task, Plan, Tool, Confirmation, Queue, Reasoning, Chain of Thought, Stack Trace, Test Results, Terminal, Subagent, Trace, Prompt Input, Suggestion, Context, Model Selector, Sources, Inline Citation, Checkpoint | — | Chat |
+| [Agent work](docs/agent-steps.md) | Task, Plan, Tool, Confirmation, Queue, Reasoning, Chain of Thought, Stack Trace, Test Results, Terminal, Subagent, Trace, Prompt Input, Suggestion, Context, Model Selector, Sources, Inline Citation, Checkpoint, [Chat](docs/chat.md) | — | — |
 
 [All capabilities and remaining work](docs/PARITY.md) · [Gallery in light](docs/screenshots/density/after-appearance-light.png) · [Gallery in dark](docs/screenshots/density/after-appearance-dark.png)
 

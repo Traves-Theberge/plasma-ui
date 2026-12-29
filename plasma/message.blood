@@ -4,7 +4,7 @@ namespace plasma
 pub enum MessageRole { User, Assistant, System, Other }
 
 @derive(Copy)
-pub enum Delivery { Sending, Sent, Failed, Streaming }
+pub enum Delivery { Sending, Sent, Failed, Streaming, Stopped }
 
 pub struct Message {
     role: MessageRole
@@ -25,7 +25,7 @@ pub fn Message.open<Msg>(m: Message, mut v: ui.View<Msg>, key: str, p: Palette) 
     let head = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,
         if m.state is .Failed { p.error } else { color })
     let status = match m.state {
-        .Sending => "Sending", .Sent => "Sent", .Failed => "Failed", .Streaming => "Streaming"
+        .Sending => "Sending", .Sent => "Sent", .Failed => "Failed", .Streaming => "Streaming", .Stopped => "Stopped"
     }
     v.text_box("header",m.sender,.Fill,.Hug,head)
     name_suffix(mut v," · ")

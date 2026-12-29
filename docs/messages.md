@@ -24,6 +24,6 @@ The list follows new messages while the reader is at the end. After they scroll 
 
 ## Limits
 
-Up to 128 messages are mounted. Page older conversations in the application. Labels such as “Sent”, “Retry” and “Jump to latest” are in English. The gallery font has no emoji, so they appear as empty boxes there. Desktop Blood 0.0.25 does not speak polite live regions. Send new messages through [live announcements](api.md#live-announcements), as the demo does.
+Up to 128 messages are mounted. Page older conversations in the application. Blood cannot focus a control that is scrolled out of sight. Pass a screen reader's focus request to `reveal` first, as [Chat](chat.md) does. Labels such as “Sent”, “Retry” and “Jump to latest” are in English. The gallery font has no emoji, so they appear as empty boxes there. Desktop Blood 0.0.25 does not speak polite live regions. Send new messages through [live announcements](api.md#live-announcements), as the demo does.
 
 [Tests](../examples/gallery/conversation_tests.blood) cover following, history, focus, delivery states and 5,000 messages. See the [window, speech and cost checks](workspace-checks.md).

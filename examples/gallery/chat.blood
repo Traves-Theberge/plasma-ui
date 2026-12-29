@@ -1,0 +1,122 @@
+namespace gallery
+
+const CHAT_STEP_NS: u64 = 150_000_000
+priv const REPLY: str = "The second take has more room for the voice. The bass sits two decibels lower and the ending no longer clips. I would keep that take and raise the guitar a little in the last chorus."
+
+/// A stand-in for a service. It streams one word at a time.
+pub struct ChatDemo {
+    chat: Vec<plasma.Chat> = chat_start()
+    files: Vec<plasma.Attachment> = []
+    next: u64 = 200
+    at: u64 = 0
+    due: u64 = 0
+    reply: u64 = 0
+    opened: bool = false
+    notice: str = ""
+}
+
+priv fn chat_line(key: u64, role: plasma.MessageRole, time: str, body: str, state: plasma.Delivery) -> plasma.ChatMessage {
+    plasma.ChatMessage { key,message: plasma.Message { role,sender: if role is .User { "You" } else { "Rio" },
+        time: time.clone(),body: body.clone(),state } }
+}
+
+priv fn chat_start() -> Vec<plasma.Chat> {
+    let out: Vec<plasma.Chat> = []
+    if move plasma.Chat.new(ui.key("chat-document")) is .Some(chat) {
+        let _ = chat.push(chat_line(100,.User,"10:15","Can you compare two takes for me?",.Sent))
+        let _ = chat.push(chat_line(101,.Assistant,"10:15","Yes. Send both and tell me what matters most to you.",.Sent))
+        let _ = chat.push(chat_line(102,.User,"10:16","The voice should be clear.",.Failed))
+        out.push(move chat)
+    }
+    move out
+}
+
+priv fn chat_file() -> plasma.Attachment { plasma.Attachment { id: 41,name: "take-2.wav",detail: "WAV · 4 MB",mark: .Symbol(.Music) } }
+
+pub fn ChatDemo.handle<Msg>(mut d: ChatDemo, event: plasma.ChatEvent, parent: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    if d.chat.len() == 0 { return }
+    let root = parent.child("chat")
+    let .Some(work) = d.chat[0].handle(event,root,mut cmds) else { return }
+    match move work {
+        .Send(text) => {
+            let item = chat_line(d.next,.User,"10:17",text,.Sending)
+            for file in d.files { item.files.push(file.clone()) }
+            let _ = d.chat[0].push(item)
+            d.next += 1
+            d.files = []
+            d.opened = false
+            d.ask(0)
+        }
+        // A failed reply keeps its key. A failed message gets a new reply.
+        .Retry(key) => d.ask(if key == d.reply { key } else { 0 })
+        .Stop => { d.due = 0; d.reply = 0; d.notice = "Reply stopped" }
+        .Attach => { d.files = []; d.files.push(chat_file()) }
+        .Draft(e) => match e {
+            .Remove(_) => { d.files = []; d.opened = false; cmds.focus(plasma.chat_field(root)) }
+            .Open(_) => d.opened = true
+            .Retry(_) => ()
+        }
+        .OpenFile(_,_) => d.opened = true
+    }
+}
+
+priv fn ChatDemo.ask(mut d: ChatDemo, reply: u64) {
+    d.reply = reply
+    d.at = 0
+    d.due = 1
+    d.notice = "Rio is replying"
+}
+
+/// Deliver the next word when it is due. True when the page changed.
+pub fn ChatDemo.advance(mut d: ChatDemo, now: u64) -> bool {
+    if d.due == 0 || now < d.due || d.chat.len() == 0 { return false }
+    d.due = now.saturating_add(CHAT_STEP_NS)
+    if d.reply == 0 {
+        d.reply = d.next
+        d.next += 1
+        let _ = d.chat[0].begin(d.reply,"Rio","10:17")
+        return true
+    }
+    let end = d.at+1
+    while end < REPLY.len && REPLY.byte(end) != 32u8 { end += 1 }
+    end = std.num.min<u64>(end,REPLY.len)
+    let _ = d.chat[0].append(d.reply,REPLY[d.at..end])
+    d.at = end
+    if end == REPLY.len {
+        let _ = d.chat[0].finish(d.reply)
+        d.due = 0
+        d.reply = 0
+        d.notice = "Rio, reply complete"
+    }
+    true
+}
+
+pub fn ChatDemo.wakeup(d: ChatDemo) -> ui.Wakeup { if d.due == 0 { .Idle } else { .At { deadline_ns: d.due } } }
+
+pub fn ChatDemo.settle<Msg>(mut d: ChatDemo, mut scene: ui.Scene<Msg>, parent: ui.Id) -> bool {
+    if d.chat.len() == 0 { return false }
+    let dirty = d.chat[0].settle(mut scene,parent.child("chat"))
+    if d.chat[0].take_earlier() {
+        let old = [chat_line(1,.Assistant,"10:02","Hi. What are you working on?",.Sent),
+            chat_line(2,.User,"10:03","A song for Friday.",.Sent),
+            chat_line(3,.Assistant,"10:03","Tell me when the takes are ready.",.Sent)]
+        let _ = d.chat[0].earlier(old,true)
+        scene.invalidate()
+        return true
+    }
+    dirty
+}
+
+pub fn ChatDemo.settle_draft<Msg>(mut d: ChatDemo, mut scene: ui.Scene<Msg>, parent: ui.Id, scale: f32, p: plasma.Palette,
+    line: |ui.Font, Vec<u8>, u32, u32| -> ui.engine.GlyphMetrics) -> bool {
+    if d.chat.len() == 0 { return false }
+    d.chat[0].draft.settle(mut scene,plasma.chat_field(parent.child("chat")),scale,p,line)
+}
+
+pub fn ChatDemo.draw<Msg>(d: ChatDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette, send: |plasma.ChatEvent| -> Msg) {
+    if d.chat.len() == 0 { return }
+    // An open draft file takes its room from the transcript.
+    let height = if d.files.len() > 0 { 124.0f32 } else { 212.0f32 }
+    d.chat[0].render(mut v,"chat",width,height,d.files.view_of(),p,send)
+    if d.opened { plasma.typography(mut v,"opened","Preview opened",.Caption,p) }
+}

@@ -19,6 +19,7 @@ pub struct MessageScroller {
     priv anchor: ui.Id = ui.Id.none()
     priv top: f32 = 0.0
     priv focused: ui.Id = ui.Id.none()
+    priv wanted: ui.Id = ui.Id.none()
     priv moving: bool = false
     priv requested: bool = false
     priv earlier: bool = false
@@ -136,6 +137,28 @@ pub fn MessageScroller.finish<Msg>(s: MessageScroller, mut v: ui.View<Msg>,
     v.end(move group)
 }
 
+/// Blood cannot focus a control that is scrolled out of sight. Call this for
+/// a reader's focus request before scene input routing. True means settle
+/// will scroll to the control and focus it.
+pub fn MessageScroller.reveal<Msg>(mut s: MessageScroller, mut w: ui.Scene<Msg>, root: ui.Id, id: ui.Id) -> bool {
+    let content = root.child("frame").child("inset").child("viewport").child("content")
+    let .Some(ix) = w.slab.v.decl.find(id) else { return false }
+    let .Some(body) = w.slab.v.decl.find(content) else { return false }
+    if !contains_focus(w,content,[],ix) { return false }
+    let .Some(node) = w.a11y.node(id) else { return false }
+    if (node.flags & ui.DISABLED) != 0 { return false }
+    let rect = w.slab.laid.target[ix.to_u64()]
+    let start = rect.y-w.slab.laid.target[body.to_u64()].y
+    // Anything partly in view can take focus already.
+    if start+rect.h > s.range.offset && start < s.range.offset+s.range.viewport { return false }
+    s.pending = s.range.bound(start)
+    s.moving = true
+    s.following = false
+    s.wanted = id
+    w.invalidate()
+    true
+}
+
 /// Run after layout/input and step again when true. Save the first intersecting
 /// row's content coordinate, independent of the native wheel offset.
 pub fn MessageScroller.settle<Msg>(mut s: MessageScroller, mut w: ui.Scene<Msg>, root: ui.Id) -> bool {
@@ -181,6 +204,10 @@ pub fn MessageScroller.settle<Msg>(mut s: MessageScroller, mut w: ui.Scene<Msg>,
         let _ = w.eph.scroll_by(port,target-y.offset,y.limit(),w.now_ns)
         s.range.offset = target
         dirty = true
+    } else if !s.wanted.is_none() {
+        // The row is in view and laid out, so its control can take focus.
+        if w.eph.focus_to(s.wanted) { dirty = true }
+        s.wanted = ui.Id.none()
     }
     s.following = target >= y.limit()
     if s.following && s.unread > 0 { s.unread = 0; s.jump = "Jump to latest" }

@@ -35,6 +35,7 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Agent steps](docs/agent-steps.md): Task, Plan, Tool with approval, Queue, Reasoning and Chain of Thought.
 - [Results](docs/results.md): Stack Trace, Test Results, Terminal output, Subagent and Trace.
 - [Prompt](docs/prompt.md): Prompt Input, Suggestions, Context, Model Selector, Sources, Inline Citation and Checkpoint.
+- [Chat](docs/chat.md): a transcript and prompt with streamed replies, stop, retry and long history. Messages gain a Stopped state.
 - [Split button](docs/api.md#menu) that joins an action and its menu in one outline.
 
 ### Fixed

@@ -1032,7 +1032,7 @@ Keep a `ScrollArea` in state, forward its events to `handle` and call `settle` a
 
 `CodeBlock` shows read-only source and `Diff` compares two texts. See [Code Block](code-block.md) and [Diff](diff.md). `Message`, `Bubble`, `Marker` and `MessageScroller` build a conversation. See [Messages](messages.md) and [Attachment](attachment.md).
 
-`Task`, `Plan`, `ToolCall`, `Queue` and `Reasoning` show work as it runs. See [Agent steps](agent-steps.md). `StackTrace`, `TestResults`, `Terminal`, `Subagent` and `Trace` show what a run produced. See [Results](results.md). `PromptInput`, `suggestions`, `ContextUsage`, `ModelSelector`, `sources`, `InlineCitation` and `Checkpoint` surround a prompt. See [Prompt](prompt.md).
+`Task`, `Plan`, `ToolCall`, `Queue` and `Reasoning` show work as it runs. See [Agent steps](agent-steps.md). `StackTrace`, `TestResults`, `Terminal`, `Subagent` and `Trace` show what a run produced. See [Results](results.md). `PromptInput`, `suggestions`, `ContextUsage`, `ModelSelector`, `sources`, `InlineCitation` and `Checkpoint` surround a prompt. See [Prompt](prompt.md). `Chat` joins a transcript and a prompt and streams replies. See [Chat](chat.md).
 
 When several rows repeat a button, use `Button.render_for(v,key,label,item,p,msg)`. It draws `label` and adds `item` to the accessible name, for example “Retry take-2.wav”.
 

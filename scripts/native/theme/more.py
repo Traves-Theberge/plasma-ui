@@ -606,6 +606,53 @@ def say_prompt(p, say):
     assert 'cancel first take' in say('ask', 'space')
 
 
+def chat(p, capture):
+    enabled, entry = Atspi.StateType.ENABLED, Atspi.Role.ENTRY
+    p.at('Retry 10:16')
+    capture('failed')
+    p.click('Attach')
+    p.at('Remove take-2.wav')
+    assert Atspi.Component.grab_focus(p.at('Message', entry))
+    p.focused('Message', entry)
+    p.h.control('a')
+    p.h.until(lambda: p.has('Submit', enabled), 'ready')
+    capture('draft')
+    p.h.control('Return')
+    p.at('Stop')
+    assert not p.has('Retry 10:16', enabled)
+    assert Atspi.Text.get_character_count(p.at('Message', entry)) == 0
+    p.h.drain(1)
+    capture('streaming')
+    p.click('Stop')
+    p.at('Submit')
+    p.focused('Message', entry)
+    p.at('Open take-2.wav')
+    capture('stopped')
+    # Focus brings the older message back into view.
+    assert Atspi.Component.grab_focus(p.at('Retry 10:16'))
+    p.focused('Retry 10:16')
+    p.h.drain(.3)
+    p.click('Retry 10:16')
+    p.at('Stop')
+    # The whole reply arrives, then the prompt is ready again.
+    p.h.drain(7)
+    p.at('Submit')
+    p.absent('Stop')
+    capture('complete')
+
+
+def say_chat(p, say):
+    entry = Atspi.Role.ENTRY
+    assert Atspi.Component.grab_focus(p.at('Message', entry))
+    assert 'message' in say('draft')
+    assert Atspi.Component.grab_focus(p.at('Retry 10:16'))
+    assert 'retry 10:16' in say('retry')
+    say('sent', 'space')
+    p.focused('Message', entry)
+    assert Atspi.Component.grab_focus(p.at('Stop'))
+    assert 'stop' in say('stop')
+
+
 PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say_interval),
          'Color Picker': (colors, say_colors), 'Rating': (rating, say_rating),
          'Pagination': (pages, say_pages), 'Breadcrumb': (path, say_path), 'Stepper': (steps, say_steps),
@@ -616,7 +663,7 @@ PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say
          'Code & Diff': (code, say_code),
          'Conversation': (conversation, say_conversation),
          'Agent Steps': (agent, say_agent), 'Results': (results, say_results),
-         'Prompt': (prompt, say_prompt)}
+         'Prompt': (prompt, say_prompt), 'Chat': (chat, say_chat)}
 
 
 def verify(h, mode, only=()):
