@@ -1,0 +1,79 @@
+namespace gallery
+
+pub enum ComboDemoEvent { Box(plasma.ComboEvent), Load(u64), Multiple }
+
+priv fn combo_sample() -> plasma.Combobox { plasma.Combobox.new(plasma.ComboSpec { multiple: true,create: true }) }
+
+pub struct ComboDemo {
+    box: plasma.Combobox = combo_sample()
+    /// Answer each search by itself after a moment, as a server would.
+    live: bool = false
+    due: u64 = 0
+    priv awaited: u64 = 0
+    priv added: Vec<plasma.ComboItem> = []
+    priv retry: bool = false
+}
+
+pub fn ComboDemo.new(live: bool = false) -> ComboDemo { ComboDemo { live } }
+
+pub fn combo_id(parent: ui.Id) -> ui.Id { parent.child("combo").child("tracks") }
+
+pub fn ComboDemo.handle<Msg>(mut d: ComboDemo, mut root: plasma.RootView, parent: ui.Id,
+    mut cmds: ui.Cmds<Msg>, move event: ComboDemoEvent) {
+    let id = combo_id(parent)
+    match move event {
+        .Multiple => if plasma.combo_popup(id).registered(root) is .None {
+            let many = !d.box.multiple(); d.box.set_multiple(many)
+            cmds.focus(plasma.combo_field(id))
+        }
+        .Box(e) => {
+            let retry = e is .Retry
+            match move d.box.handle(mut root,id,mut cmds,move e) {
+                .Search(_) => d.retry = retry
+                .Create(label) => {
+                    let key = 100u64+d.added.len()
+                    if d.box.created(key,label.clone()) { d.added.push(plasma.ComboItem { id: key,label: move label }) }
+                }
+                .None => ()
+            }
+        }
+        .Load(rev) => {
+            if rev != d.box.revision() || d.box.phase() != .Loading || plasma.combo_popup(id).layer(root) is .None { return }
+            let q = std.text.lower(d.box.query().trim())
+            if q == "fail" && !d.retry { let _ = d.box.fail(rev) }
+            else {
+                let items: Vec<plasma.ComboItem> = []
+                for item in [plasma.ComboItem { id: 42,label: "Voice",status: "Live" },
+                    plasma.ComboItem { id: 7,label: "Bass",status: "Offline",disabled: true },
+                    plasma.ComboItem { id: 18,label: "Drums" },plasma.ComboItem { id: 61,label: "Piano" }] {
+                    if q.len == 0 || std.text.contains(std.text.lower(item.label),q) { items.push(item.clone()) }
+                }
+                for item in d.added {
+                    if q.len == 0 || std.text.contains(std.text.lower(item.label),q) { items.push(item.clone()) }
+                }
+                let _ = d.box.resolve(rev,move items)
+            }
+            cmds.focus(plasma.combo_field(id))
+        }
+    }
+}
+
+/// The search to answer now, if its wait is over.
+pub fn ComboDemo.arrived(mut d: ComboDemo, parent: ui.Id, root: plasma.RootView, now: u64) -> Option<u64> {
+    let rev = d.box.revision()
+    if !d.live || d.box.phase() != .Loading || plasma.combo_popup(combo_id(parent)).layer(root) is .None { d.due = 0; return .None }
+    if d.due == 0 || d.awaited != rev { d.awaited = rev; d.due = now.saturating_add(350_000_000); return .None }
+    if now < d.due { return .None }
+    d.due = 0
+    .Some(rev)
+}
+
+pub fn ComboDemo.draw<Msg>(d: ComboDemo, mut v: ui.View<Msg>, root: plasma.RootView, width: f32,
+    p: plasma.Palette, send: fn(move ComboDemoEvent) -> Msg) {
+    let body = v.open_col("combo",ui.Box { w: .Fixed(width),pad: ui.Insets.all(6.0),gap: 8.0 })
+    plasma.setting(mut v,"many","Multiple tracks",d.box.multiple(),p,send(.Multiple))
+    plasma.typography(mut v,"tip","Type fail to try Retry.",.Caption,p)
+    if d.live { d.box.render(mut v,root,"tracks","Find tracks",width-12.0,p,{ move e => send(.Box(move e)) },{ _ => .None }) }
+    else { d.box.render(mut v,root,"tracks","Find tracks",width-12.0,p,{ move e => send(.Box(move e)) },{ rev => .Some(send(.Load(rev))) }) }
+    v.end(move body)
+}

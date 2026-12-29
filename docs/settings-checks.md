@@ -25,12 +25,12 @@ One earlier Carousel window failed when a node disappeared while the driver was 
 
 | Example | Median µs per redraw | Allocations per redraw | Idle ms, dark | Idle ms, light | Idle ms, contrast |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Settings | 111.794 | 0 | 0.300 | 0.247 | 0.244 |
-| Carousel | 77.058 | 0 | 0.225 | 0.225 | 0.254 |
-| Questionnaire | 80.056 | 0 | 0.596 | 0.582 | 0.636 |
-| Grid Layout | 91.471 | 0 | 0.550 | 0.550 | 0.657 |
+| Settings | 66.979 | 0 | 0.300 | 0.247 | 0.244 |
+| Carousel | 47.575 | 0 | 0.225 | 0.225 | 0.254 |
+| Questionnaire | 47.142 | 0 | 0.596 | 0.582 | 0.636 |
+| Grid Layout | 51.009 | 0 | 0.550 | 0.550 | 0.657 |
 
-The redraw times are inflated because other programs were using the processor heavily (load average 79–86). Prompt measured 84.809 µs in the same runs, against 53.535 µs in the [earlier checks](agent-checks.md#cost). Compare these examples with each other, not with earlier tables.
+Prompt measured 53.449 µs in the same runs, against 53.535 µs in the [earlier checks](agent-checks.md#cost).
 
 No example drew a frame or allocated while idle. The plain gallery executable grew from 3,021,328 bytes at `cc07c47` to 3,123,728, one build each.
 

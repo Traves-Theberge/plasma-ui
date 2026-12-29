@@ -54,12 +54,15 @@ The 153 rows include chat and AI elements, editors and framework contracts, so t
 | [Slides](carousel.md) and [dashboards](grid-layout.md) (working tree) | `Carousel`, `GridLayout` | HAVE |
 | [Menu buttons](api.md#menu) (working tree) | `Menu.trigger`, `Menu.split` | HAVE |
 | [Intervals](range-slider.md) (working tree) | `range_slider` | PARTIAL |
-| Select and searchable select | `select`, `search_select`, `picker` | PARTIAL |
+| [Select](components/select.md) and [combobox](components/combobox.md) (working tree) | `SelectMenu`, `Combobox` | HAVE |
+| Older inline selects | `select`, `search_select`, `picker` | PARTIAL |
+| [Dates](date-picker.md) and [times](time-field.md) (working tree) | `DateRange`, `TimeEntry` | HAVE |
 | [Notifications](api.md#notifications) (working tree) | `ToastQueue`, `Toast` | HAVE |
 | Inline notice | `notice` | PARTIAL |
 | [Confirmation and Retry](api.md#alert-dialog) (`main` only) | `AlertDialog`, `AlertState` | HAVE |
 | [Hover surfaces and side panels](surfaces.md) (working tree) | `Tooltip`, `HoverCard`, `Sheet`, `Drawer` | HAVE |
-| Activity chart | `activity` | PARTIAL |
+| [Charts](components/chart.md) and [plot helpers](components/plot.md) (working tree) | `Chart`, `PlotLinear`, `PlotBand`, `PlotMark` | HAVE |
+| Activity strip | `activity` | PARTIAL |
 | Focus trap, scopes and return | `focus_trap`, `FocusTrap`, `FocusScopes` | HAVE |
 | Arrow-key groups and shortcuts | `KeyGroup`, `RovingFocus`, `shortcuts` | HAVE |
 

@@ -95,7 +95,7 @@ priv fn dialog_scroll<Msg>(mut scene: ui.Scene<Msg>, owner: FocusScope, target: 
     else { scroll_view(mut scene,body,target,pages) }
 }
 
-fn scroll_view<Msg>(mut scene: ui.Scene<Msg>, viewport: ui.Id, target: ui.Id, pages: f32) -> bool {
+fn scroll_view<Msg>(mut scene: ui.Scene<Msg>, viewport: ui.Id, target: ui.Id, pages: f32, margin: f32 = 3.0) -> bool {
     let .Some(node) = scene.slab.v.decl.find(viewport) else { return false }
     let i = node.to_u64()
     if !(scene.slab.v.decl.kind[i] is .Scroll) { return false }
@@ -108,7 +108,7 @@ fn scroll_view<Msg>(mut scene: ui.Scene<Msg>, viewport: ui.Id, target: ui.Id, pa
         let .Some(index) = scene.slab.v.decl.find(target) else { return false }
         if !contains_focus(scene,viewport,[],index) { return false }
         let field = scene.slab.laid.target[index.to_u64()]
-        let pad = std.num.min<f32>(3.0,0.5*ui.nonneg_f32(h-field.h))
+        let pad = std.num.min<f32>(margin,0.5*ui.nonneg_f32(h-field.h))
         let top = field.y-frame.y-0.5*ui.nonneg_f32(frame.h-h)
         if top-pad < at || field.h >= h { to = top-pad }
         else if top+field.h+pad > at+h { to = top+field.h+pad-h }
@@ -116,6 +116,28 @@ fn scroll_view<Msg>(mut scene: ui.Scene<Msg>, viewport: ui.Id, target: ui.Id, pa
     if to == at || !scene.eph.scroll_by(viewport,to-at,limit,scene.now_ns) { return false }
     scene.invalidate()
     true
+}
+
+/// Bring the focused control into view inside a native scroll view, with margin
+/// points beyond it. Blood neither scrolls to a control it focuses nor lets Tab
+/// or a screen reader focus one that is fully out of view, so use a margin that
+/// shows part of the next control. Call when Scene.focused changes
+/// after a layout, not on every paint, so a wheel can still leave the control.
+/// A control inside a nested scroll view is left to that view. Returns whether
+/// the view moved.
+pub fn reveal_focus<Msg>(mut scene: ui.Scene<Msg>, viewport: ui.Id, margin: f32 = 48.0) -> bool {
+    let id = scene.focused()
+    // A press focuses too. Moving its target would lose the click.
+    if id.is_none() || !scene.focus_visible() { return false }
+    let .Some(node) = scene.slab.v.decl.find(id) else { return false }
+    let at = scene.slab.v.decl.parent[node.to_u64()]
+    while at != ui.NO_NODE {
+        let i = at.to_u64()
+        if scene.slab.v.decl.id[i] == viewport { return scroll_view(mut scene,viewport,id,0.0,margin) }
+        if scene.slab.v.decl.kind[i] is .Scroll | .List { at: _ } { return false }
+        at = scene.slab.v.decl.parent[i]
+    }
+    false
 }
 
 /// Call once on an initial focus or a resize, never on every paint. A wheel

@@ -1,0 +1,137 @@
+namespace plasma
+
+/// Clamped scale. Widen arithmetic so opposite finite f32 extremes still map.
+@derive(Copy)
+pub struct PlotLinear {
+    low: f32 = 0.0
+    high: f32 = 1.0
+    start: f32 = 0.0
+    end: f32 = 1.0
+}
+
+priv fn plot_safe(x: f32) -> f32 { if std.f32.is_finite(x) { x } else { 0.0f32 } }
+
+pub fn PlotLinear.fit(values: [f32], start: f32, end: f32) -> PlotLinear {
+    let scale = PlotLinear { start: plot_safe(start),end: plot_safe(end) }
+    let found = false
+    for x in values {
+        if !std.f32.is_finite(x) { continue }
+        if !found || x < scale.low { scale.low = x }
+        if !found || x > scale.high { scale.high = x }
+        found = true
+    }
+    scale
+}
+
+priv fn plot_mix(a: f32, b: f32, t: f64) -> f32 {
+    let f = std.num.max<f64>(0.0,std.num.min<f64>(1.0,t))
+    (plot_safe(a).to_f64()*(1.0-f)+plot_safe(b).to_f64()*f).to_f32()
+}
+
+pub fn PlotLinear.map(s: PlotLinear, x: f32) -> f32 {
+    let a = plot_safe(s.low).to_f64()
+    let b = plot_safe(s.high).to_f64()
+    plot_mix(s.start,s.end,if a == b || !std.f32.is_finite(x) { 0.5 } else { (x.to_f64()-a)/(b-a) })
+}
+
+/// Ascending 1/2/5 ticks covering the domain. Include a flat domain's value.
+pub fn PlotLinear.ticks(s: PlotLinear, intervals: u64 = 4) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let a = plot_safe(s.low)
+    let b = plot_safe(s.high)
+    if a == b { out.push(a); return out }
+    let lo = std.num.min<f32>(a,b).to_f64()
+    let hi = std.num.max<f32>(a,b).to_f64()
+    let step = 1.0f64
+    let target = (hi-lo)/std.num.max<u64>(1,std.num.min<u64>(32,intervals)).to_f64()
+    while step > target { step /= 10.0 }
+    while step*10.0 <= target { step *= 10.0 }
+    if step < target { step *= if step*2.0 >= target { 2.0 } else if step*5.0 >= target { 5.0 } else { 10.0 } }
+    let first = std.f64.floor(lo/step)
+    let last = std.f64.ceil(hi/step)
+    for i in 0..36u64 {
+        let k = first+i.to_f64()
+        if k > last { break }
+        let x = (k*step).to_f32()
+        if std.f32.is_finite(x) && (out.len() == 0 || x > out[out.len()-1]) { out.push(x) }
+    }
+    if out.len() < 2 { out.clear(); out.push(lo.to_f32()); out.push(hi.to_f32()) }
+    out
+}
+
+@derive(Copy)
+pub struct PlotBand {
+    count: u64
+    start: f32 = 0.0
+    end: f32
+}
+
+pub fn PlotBand.center(s: PlotBand, index: u64) -> f32 {
+    if s.count == 0 { return plot_safe(s.start) }
+    plot_mix(s.start,s.end,(std.num.min<u64>(index,s.count-1).to_f64()+0.5)/s.count.to_f64())
+}
+
+pub fn PlotBand.nearest(s: PlotBand, x: f32) -> Option<u64> {
+    if s.count == 0 || !std.f32.is_finite(x) { return .None }
+    let a = plot_safe(s.start).to_f64()
+    let b = plot_safe(s.end).to_f64()
+    if a == b { return .Some(0) }
+    let t = (x.to_f64()-a)/(b-a)
+    if t <= 0.0 { return .Some(0) }
+    if t >= 1.0 { return .Some(s.count-1) }
+    .Some(std.num.min<u64>(s.count-1,(t*s.count.to_f64()).to_u64()))
+}
+
+/// Euclidean hit test for irregular samples. Ties go to the earliest index.
+pub fn plot_nearest(points: [ui.canvas.Pt], pointer: ui.canvas.Pt) -> Option<u64> {
+    let best: Option<u64> = .None
+    let distance = 0.0f64
+    for i in 0..points.len {
+        let dx = points[i].x.to_f64()-pointer.x.to_f64()
+        let dy = points[i].y.to_f64()-pointer.y.to_f64()
+        let d = dx*dx+dy*dy
+        if std.f64.is_finite(d) && (best is .None || d < distance) { best = .Some(i); distance = d }
+    }
+    best
+}
+
+/// Canvas coordinates in logical points. Compose adjacent segments only across valid samples.
+@derive(Copy)
+pub enum PlotMark {
+    Line
+    Area(f32)
+    Bar(f32)
+    Point(bool)
+    Rule
+}
+
+priv fn plot_valid(a: ui.canvas.Pt) -> bool { std.f32.is_finite(a.x) && std.f32.is_finite(a.y) }
+
+pub fn PlotMark.paint(mark: PlotMark, mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt,
+    color: ui.Color, width: f32 = 1.5, dashed: bool = false) {
+    if !plot_valid(a) || !plot_valid(b) || !std.f32.is_finite(width) || width <= 0.0 { return }
+    let st = ui.canvas.StrokeStyle { ink: color,width,dash_period: if dashed { 6.0 } else { 0.0 },dash_duty: if dashed { 0.6 } else { 1.0 } }
+    match mark {
+        .Line => c.line(a,b,st)
+        .Rule => c.line(a,b,st)
+        .Bar(base) => if std.f32.is_finite(base) { c.line(a,ui.canvas.Pt.new(a.x,base),st) }
+        .Point(round) => {
+            let half = if round { 0.05f32 } else { width*0.5 }
+            c.line(ui.canvas.Pt.new(a.x-half,a.y),ui.canvas.Pt.new(a.x+half,a.y),
+                ui.canvas.StrokeStyle { caps: if round { ui.CAP_ROUND } else { 0u32 },width,ink: color })
+        }
+        .Area(base) => if std.f32.is_finite(base) {
+            let left = ui.canvas.Pt.new(a.x,base)
+            let right = ui.canvas.Pt.new(b.x,base)
+            if (a.y < base && b.y > base) || (a.y > base && b.y < base) {
+                let x = PlotLinear { low: a.y,high: b.y,start: a.x,end: b.x }.map(base)
+                let mid = ui.canvas.Pt.new(x,base)
+                c.tri_solid(a,mid,left,color,0u32)
+                c.tri_solid(mid,b,right,color,0u32)
+            } else {
+                c.tri_solid(a,b,left,color,0u32)
+                c.tri_solid(left,b,right,color,0u32)
+            }
+        }
+    }
+}

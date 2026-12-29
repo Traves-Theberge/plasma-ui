@@ -1,0 +1,229 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum OutputMsg { Demo(gallery.SelectMenuDemoEvent) }
+
+priv fn output_root() -> plasma.RootView { plasma.RootView.new(ui.key("output-test")) }
+
+struct OutputApp {
+    demo: gallery.SelectMenuDemo = gallery.SelectMenuDemo {}
+    root: plasma.RootView = output_root()
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+    bottom: bool = false
+    gone: bool = false
+}
+
+priv fn output_parent() -> ui.Id { ui.key("shell").child("page") }
+priv fn output_send(e: gallery.SelectMenuDemoEvent) -> OutputMsg { .Demo(e) }
+
+priv fn output_draw(a: OutputApp, mut v: ui.View<OutputMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let shell = v.open_stack("shell",ui.Box { h: .Fill,style })
+    let page = v.open_col("page",ui.Box { h: .Fill })
+    if a.bottom { v.spacer("top",.Fill,.Fixed(215.0)) }
+    if !a.gone { a.demo.draw(mut v,270.0,a.root,a.theme.palette(),output_send) }
+    v.end(move page)
+    a.demo.layer(mut v,output_parent(),a.root,a.theme.palette(),output_send)
+    v.end(move shell)
+}
+
+priv fn output_on(mut a: OutputApp, move msg: OutputMsg, move cmds: ui.Cmds<OutputMsg>) -> ui.Cmds<OutputMsg> {
+    match msg { .Demo(e) => a.demo.handle(output_parent(),mut a.root,mut cmds,e) }
+    move cmds
+}
+
+priv fn output_step(mut w: ui.Scene<OutputMsg>, mut a: OutputApp) {
+    let shell = ui.FakeShell {}
+    for _ in 0..6u64 {
+        let _ = w.step_with(a,mut shell,ui.OutlineText {},output_draw)
+        if a.demo.settle(output_parent(),a.root,mut w) is .Some(e) {
+            ui.dispatch_with(mut w,mut a,.Demo(e),output_draw,output_on)
+        }
+    }
+}
+
+priv fn output_input(mut w: ui.Scene<OutputMsg>, mut a: OutputApp, ev: ui.Input) {
+    w.input_with(mut a,ev,output_draw,output_on)
+    output_step(mut w,mut a)
+}
+
+priv fn output_click(mut w: ui.Scene<OutputMsg>, mut a: OutputApp, id: ui.Id) {
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.h > 0.0
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    output_input(mut w,mut a,.Move { x,y })
+    output_input(mut w,mut a,.Down { x,y })
+    output_input(mut w,mut a,.Up { x,y })
+}
+
+test "select menu highlights without committing and restores the opener" {
+    for native in [false,true] {
+        let a = OutputApp {}
+        let w = ui.Scene.new<OutputMsg>(270.0,400.0)
+        let m = gallery.output_menu(output_parent(),native)
+        output_step(mut w,mut a)
+        assert w.a11y.node(m.id()) is .Some(n) && n.role is .Button
+        assert std.text.contains(w.a11y.speak(m.id()),"Choose an option")
+        if native { assert std.text.contains(w.a11y.speak(m.id()),"Choose a call device.") }
+        output_input(mut w,mut a,.Focus(m.id()))
+        output_input(mut w,mut a,.Key { key: .Enter })
+        assert w.focused() == m.item_id(1)
+        assert w.a11y.node(m.id()) is .Some(n) && (n.flags & ui.EXPANDED) != 0
+        assert w.a11y.node(m.item_id(2)) is .Some(n) && n.role is .Button && (n.flags & ui.DISABLED) != 0
+        assert std.text.contains(w.a11y.speak(m.item_id(2)),"Monitor, Desk")
+        assert std.text.contains(w.a11y.speak(m.item_id(2)),"2 of 6")
+        output_input(mut w,mut a,.Key { key: .Down })
+        assert w.focused() == m.item_id(3)
+        output_input(mut w,mut a,.Commit { text: "s" })
+        assert w.focused() == m.item_id(6)
+        output_input(mut w,mut a,.Commit { text: "s" })
+        assert w.focused() == m.item_id(1)
+        output_input(mut w,mut a,.Key { key: .End })
+        assert w.focused() == m.item_id(6)
+        output_input(mut w,mut a,.Key { key: .Escape })
+        assert w.focused() == m.id() && a.demo.output.selected == 0 && a.demo.compact.selected == 0
+        output_input(mut w,mut a,.Key { key: .Space })
+        output_input(mut w,mut a,.Key { key: .Up })
+        output_input(mut w,mut a,.Key { key: .Enter })
+        assert w.focused() == m.id() && std.text.contains(w.a11y.speak(m.id()),"Soundbar")
+        output_click(mut w,mut a,m.id())
+        assert w.focused() == m.item_id(6)
+        assert w.a11y.node(m.item_id(6)) is .Some(n) && (n.flags & ui.SELECTED) != 0
+        output_input(mut w,mut a,.Key { key: .Home })
+        output_click(mut w,mut a,m.item_id(2))
+        assert w.rect_of(m.panel()) is .Some(_)
+        output_click(mut w,mut a,m.item_id(3))
+        assert w.focused() == m.id() && std.text.contains(w.a11y.speak(m.id()),"Headphones")
+    }
+}
+
+test "compact select changes value directly on the closed trigger" {
+    let a = OutputApp {}
+    let w = ui.Scene.new<OutputMsg>(270.0,400.0)
+    let m = gallery.output_menu(output_parent(),true)
+    output_step(mut w,mut a)
+    output_input(mut w,mut a,.Focus(m.id()))
+    for step in [(ui.KeyIn.Home,1u64),(.Down,3),(.Up,1),(.End,6)] {
+        output_input(mut w,mut a,.Key { key: step.0 })
+        assert a.demo.compact.selected == step.1 && w.focused() == m.id()
+    }
+    output_input(mut w,mut a,.Commit { text: "M" })
+    assert a.demo.compact.selected == 5 && a.demo.compact.error == "" && w.rect_of(m.panel()) is .None
+}
+
+test "select menu flips, scrolls, dismisses outside and retires a removed trigger" {
+    for native in [false,true] {
+        let a = OutputApp { bottom: true }
+        let w = ui.Scene.new<OutputMsg>(270.0,400.0)
+        let m = gallery.output_menu(output_parent(),native)
+        output_step(mut w,mut a)
+        output_click(mut w,mut a,m.id())
+        let anchor = w.rect_of(m.id()) ?? ui.Rect.zero()
+        let panel = w.rect_of(m.panel()) ?? ui.Rect.zero()
+        assert panel.w == anchor.w && panel.bottom() < anchor.y
+        output_input(mut w,mut a,.Key { key: .End })
+        assert w.focused() == m.item_id(6)
+        let down = ui.engine.HostEvent { kind: ui.engine.EV_DOWN,mods: 0,a: 16,b: 16,t_ns: 0 }
+        let escape = ui.engine.HostEvent { kind: ui.engine.EV_KEY,a: 27,..down }
+        assert a.demo.host(output_parent(),a.root,w,escape) is .Request(_)
+        assert a.demo.host(output_parent(),a.root,w,down) is .Consume
+        let route = a.demo.host(output_parent(),a.root,w,ui.engine.HostEvent { kind: ui.engine.EV_UP,..down })
+        if route is .Request(r) {
+            let e: gallery.SelectMenuDemoEvent = if native { gallery.SelectMenuDemoEvent.Compact(.Dismiss(r)) } else { .Output(.Dismiss(r)) }
+            ui.dispatch_with(mut w,mut a,.Demo(e),output_draw,output_on)
+        }
+        output_step(mut w,mut a)
+        assert w.focused() == m.id() && a.root.top_layer() is .None
+        output_click(mut w,mut a,m.id())
+        assert a.root.top_layer() is .Some(_)
+        let cmds = ui.Cmds.new<OutputMsg>()
+        if native { m.unmount(mut a.demo.compact,mut a.root,mut cmds,w,[]) }
+        else { m.unmount(mut a.demo.output,mut a.root,mut cmds,w,[]) }
+        a.gone = true
+        w.invalidate()
+        output_step(mut w,mut a)
+        assert a.root.top_layer() is .None && w.rect_of(m.id()) is .None
+    }
+}
+
+test "select menu rejects malformed inventories and disabled triggers" {
+    let good = plasma.SelectMenuItem { key: 1,label: "One" }
+    for bad in [plasma.SelectMenuItem { key: 0,label: "Zero" },plasma.SelectMenuItem { key: 2,label: " " },
+        plasma.SelectMenuItem { key: 1,label: "Two" },plasma.SelectMenuItem { key: 2,label: "One" }] {
+        assert !plasma.SelectMenuState.new([good.clone(),bad.clone()]).enabled()
+    }
+    assert !plasma.SelectMenuState.new([plasma.SelectMenuItem { key: 1,label: "One",disabled: true }]).enabled()
+    let a = OutputApp {}
+    a.demo.output.disabled = true
+    a.demo.compact = plasma.SelectMenuState.new([])
+    let w = ui.Scene.new<OutputMsg>(270.0,400.0)
+    output_step(mut w,mut a)
+    for native in [false,true] {
+        let id = gallery.output_menu(output_parent(),native).id()
+        assert w.a11y.node(id) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        if native { assert std.text.contains(w.a11y.speak(id),"No options") }
+        output_click(mut w,mut a,id)
+        output_input(mut w,mut a,.Focus(id))
+        output_input(mut w,mut a,.Key { key: .Enter })
+        assert a.root.top_layer() is .None
+    }
+}
+
+test "select menus fit narrow light dark and high contrast pages" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let a = OutputApp { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<OutputMsg>(270.0,400.0)
+                output_step(mut w,mut a)
+                for native in [false,true] {
+                    let m = gallery.output_menu(output_parent(),native)
+                    output_click(mut w,mut a,m.id())
+                    assert w.focused() == m.item_id(1)
+                    for id in w.slab.v.decl.id {
+                        let r = w.rect_of(id) ?? ui.Rect.zero()
+                        assert r.x >= 0.0 && r.right() <= 270.0
+                    }
+                    let r = w.rect_of(m.panel()) ?? ui.Rect.zero()
+                    assert r.y >= 0.0 && r.bottom() <= 400.0
+                    output_input(mut w,mut a,.Key { key: .Escape })
+                }
+            }
+        }
+    }
+}
+
+test "closed and open select menus allocate nothing over 100 warm redraws" {
+    let a = OutputApp {}
+    let w = ui.Scene.new<OutputMsg>(270.0,400.0)
+    a.demo.output.selected = 3
+    a.demo.compact.selected = 4
+    output_step(mut w,mut a)
+    let shell = ui.FakeShell {}
+    for stage in 0..3u64 {
+        if stage > 0 { output_click(mut w,mut a,gallery.output_menu(output_parent(),stage == 2).id()) }
+        for _ in 0..10u64 { w.invalidate(); let _ = w.step_with(a,mut shell,ui.OutlineText {},output_draw) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { w.invalidate(); let _ = w.step_with(a,mut shell,ui.OutlineText {},output_draw) }
+        assert std.perf.heap_allocs() == before
+        if stage > 0 { output_input(mut w,mut a,.Key { key: .Escape }) }
+    }
+}
+
+test "select menu reveals an initially clipped choice before requesting focus" {
+    let a = OutputApp {}
+    a.demo.output.selected = 6
+    let w = ui.Scene.new<OutputMsg>(270.0,160.0)
+    let m = gallery.output_menu(output_parent(),false)
+    output_step(mut w,mut a)
+    output_click(mut w,mut a,m.id())
+    let panel = w.rect_of(m.panel()) ?? ui.Rect.zero()
+    let last = w.rect_of(m.item_id(6)) ?? ui.Rect.zero()
+    assert w.focused() == m.item_id(6) && last.bottom() <= panel.bottom()
+    output_input(mut w,mut a,.Key { key: .Home })
+    let first = w.rect_of(m.item_id(1)) ?? ui.Rect.zero()
+    assert w.focused() == m.item_id(1) && first.y >= panel.y
+    assert a.demo.output.selected == 6
+}

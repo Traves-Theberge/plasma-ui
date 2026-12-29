@@ -1,38 +1,74 @@
 # Select
 
-Use Select for one choice from a short list. Keep the selected index separate from the option being explored.
+Use Select for one choice from a short list. It opens an anchored panel with group headings, disabled options and typing to find a name. Open **Slider & Toggle → More → Select**, or read the [demo](../../examples/gallery/select_menu.blood).
 
 ## In a view
 
 ```blood
 namespace demo
 
-pub enum Msg { Output(plasma.SelectEvent) }
+pub enum Msg { Output(plasma.SelectMenuEvent) }
 
-pub fn draw(mut v: ui.View<Msg>, selected: u64, open: bool, p: plasma.Palette) {
-    plasma.select(mut v, "output", "Audio output", ["Desk", "Headphones"],
-        selected, open, p, { event => .Output(event) })
+pub fn outputs() -> plasma.SelectMenuState {
+    plasma.SelectMenuState.new([
+        plasma.SelectMenuItem { key: 1, label: "Speakers", group: "Desk" },
+        plasma.SelectMenuItem { key: 2, label: "Monitor", group: "Desk", disabled: true },
+        plasma.SelectMenuItem { key: 3, label: "Headset", group: "Studio" }
+    ], 1)
+}
+
+pub fn menu(host: ui.Id, parent: ui.Id) -> plasma.SelectMenu {
+    plasma.SelectMenu.new(host, parent, "output", "Music audio")
+}
+
+pub fn field(mut v: ui.View<Msg>, host: ui.Id, state: plasma.SelectMenuState,
+    root: plasma.RootView, p: plasma.Palette) {
+    menu(host, v.scope_id()).trigger(mut v, state, root, p, { e => .Output(e) })
+}
+
+pub fn panel(mut v: ui.View<Msg>, parent: ui.Id, state: plasma.SelectMenuState,
+    root: plasma.RootView, p: plasma.Palette) {
+    let _ = menu(v.scope_id(), parent).render(mut v, state, root, p, { e => .Output(e) })
+}
+
+pub fn update(host: ui.Id, parent: ui.Id, mut state: plasma.SelectMenuState,
+    mut root: plasma.RootView, mut cmds: ui.Cmds<Msg>, e: plasma.SelectMenuEvent) {
+    let m = menu(host, parent)
+    if m.handle(mut state, mut root, mut cmds, e, [plasma.FocusTarget { id: m.id() }]) is .Some(key) {
+        // Save the chosen key here.
+        let _ = key
+    }
 }
 ```
 
+`field` goes in the page. Draw `panel` last in the window's outer stack, whose ID is `host`.
+
 ## API and states
 
-`select` receives a key, label, source items, selected index, open flag, palette and event mapper. Empty lists disable the trigger. An invalid index shows a prompt. Focus the first option in that case. This inline picker has no anchored panel, grouped disabled options or typeahead. Handle `.Open` by expanding and focusing the selected item with `select_item_id`. Route `.Focus(i)` to focus only. Commit `.Pick(i)` and collapse. On `.Close`, collapse without changing the choice. Return focus with `select_trigger_id` in both cases.
+`SelectMenuState` belongs to the application. Keys must be unique and above zero. Zero as the `selected` key means no choice. An inventory with a blank label, a repeated key or a repeated name in one group is rejected and the control stays disabled. Set `error`, `placeholder`, `empty` or `disabled` as needed.
+
+`handle` returns a key only when the choice is committed. After each scene step call `settle` and handle the event it returns. Pass host events to `host` so an outside press closes the panel. Call `unmount` before removing the control or replacing its items.
+
+## Compact version
+
+Pass `native: true` to `SelectMenu.new` for the counterpart of a platform select. Plasma draws it, because Blood 0.0.25 has no platform select. It is shorter, and arrows, Home, End and typing change the value while the list is closed.
 
 ## Keyboard
 
 | Key | Result |
 | --- | --- |
-| Enter / Space | Activate the trigger or pick a focused option. |
-| Up / Down on the trigger | Open the list. |
-| Up / Down on an option | Request the previous or next option, wrapping at either end. |
-| Home / End | Request the first or last option. |
-| Escape | Request close while expanded. |
+| Enter / Space | Open the list, or pick the highlighted option. |
+| Up / Down | Open the list, then move between enabled options. In the compact version, change the value while closed. |
+| Home / End | First or last enabled option. |
+| Letters | Find a name. Repeat one letter to step through its matches. |
+| Escape / Tab | Close without changing the choice. |
 
 ## Accessibility
 
-Use the same source indices for accessible option identities and selection. Keep the trigger label meaningful even before a choice is available.
+The button's name includes its label and the current choice. Each option reports its group and position, such as “Speakers, Desk button. 1 of 6.” Blood 0.0.25 has no list box role, so options are buttons. An error is part of the description.
 
-**Use** a searchable picker for long inventories. **Avoid** saving every arrow movement as a preference.
+**Use** a [combobox](combobox.md) for long lists. **Avoid** the compact version when each change has a costly effect.
 
-[Select source](../../plasma/selection.blood) · [Filtering](../filtering.md)
+The older inline `select` stays available. It has no anchored panel, groups or typing.
+
+[Tests](../../examples/gallery/select_menu_tests.blood) · [Window, speech and cost checks](../picker-checks.md) · [Source](../../plasma/select_menu.blood)

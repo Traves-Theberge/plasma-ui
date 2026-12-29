@@ -1,0 +1,63 @@
+namespace gallery
+
+pub enum TimeDemoEvent { Reminder(plasma.TimeEvent), Quiet(plasma.TimeEvent), Twelve, Seconds, Lock }
+
+priv fn reminder() -> plasma.TimeEntry {
+    let t = plasma.TimeEntry.new("Reminder",plasma.TimeSpec { twelve: true,seconds: true })
+    let _ = t.set(52200)
+    move t
+}
+
+priv fn quiet() -> plasma.TimeEntry {
+    let t = plasma.TimeEntry.new("Quiet from",plasma.TimeSpec { twelve: true,earliest: 64800,latest: 21600 })
+    let _ = t.set(79200)
+    move t
+}
+
+pub struct TimeDemo {
+    reminder: plasma.TimeEntry = reminder()
+    quiet: plasma.TimeEntry = quiet()
+    summary: str = "Reminder at 2:30:00 PM. Quiet from 10:00 PM."
+}
+
+pub fn time_reminder(root: ui.Id) -> ui.Id { root.child("time").child("reminder") }
+pub fn time_quiet(root: ui.Id) -> ui.Id { root.child("time").child("quiet") }
+
+pub fn TimeDemo.handle<Msg>(mut d: TimeDemo, move e: TimeDemoEvent, root: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    match move e {
+        .Reminder(edit) => { let _ = d.reminder.handle(move edit,time_reminder(root),mut cmds) }
+        .Quiet(edit) => { let _ = d.quiet.handle(move edit,time_quiet(root),mut cmds) }
+        .Twelve => {
+            let a = d.reminder.spec()
+            let b = d.quiet.spec()
+            d.reminder.configure(plasma.TimeSpec { twelve: !a.twelve,..a })
+            d.quiet.configure(plasma.TimeSpec { twelve: !a.twelve,..b })
+        }
+        .Seconds => {
+            let a = d.reminder.spec()
+            d.reminder.configure(plasma.TimeSpec { seconds: !a.seconds,..a })
+        }
+        .Lock => {
+            let b = d.quiet.spec()
+            d.quiet.configure(plasma.TimeSpec { disabled: !b.disabled,..b })
+        }
+    }
+    let first = if d.reminder.value() is .Some(_) { "Reminder at ${d.reminder.text()}." } else { "No reminder." }
+    let second = if d.quiet.value() is .Some(_) { "Quiet from ${d.quiet.text()}." } else { "No quiet time." }
+    d.summary = "${first} ${second}"
+}
+
+pub fn TimeDemo.draw<Msg>(d: TimeDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette, send: fn(move TimeDemoEvent) -> Msg) {
+    let gap = p.metrics().gap
+    let a = d.reminder.spec()
+    let root = v.open_col("time",ui.Box { w: .Fixed(width),gap: gap*2.0,pad: ui.Insets.all(5.0) })
+    let tools = v.open_row("tools",ui.Box { gap })
+    plasma.toggle(mut v,"twelve","12-hour",plasma.ToggleSpec { pressed: a.twelve },p,send(.Twelve))
+    plasma.toggle(mut v,"seconds","Seconds",plasma.ToggleSpec { pressed: a.seconds },p,send(.Seconds))
+    plasma.toggle(mut v,"lock","Lock",plasma.ToggleSpec { pressed: d.quiet.spec().disabled },p,send(.Lock),"Lock quiet time")
+    v.end(move tools)
+    d.reminder.render(mut v,"reminder",p,{ move e => send(.Reminder(move e)) })
+    d.quiet.render(mut v,"quiet",p,{ move e => send(.Quiet(move e)) })
+    plasma.typography(mut v,"summary",d.summary,.Body,p)
+    v.end(move root)
+}

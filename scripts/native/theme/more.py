@@ -766,6 +766,170 @@ def say_questionnaire(p, say):
     assert 'choose one answer' in say('error', 'space')
 
 
+def select(p, capture):
+    opened = Atspi.StateType.EXPANDED
+    empty, voice = 'Music audio, Choose an option', 'Call audio, Choose an option'
+    capture('set')
+    p.click(empty)
+    p.focused('Speakers, Desk')
+    assert not p.has('Monitor, Desk', Atspi.StateType.ENABLED)
+    p.h.control('Down')
+    p.focused('Headphones, Desk')
+    capture('open')
+    p.h.control('s')
+    p.focused('Soundbar, Studio')
+    p.h.control('Escape')
+    p.focused(empty)
+    p.absent('Soundbar, Studio')
+    p.h.control('Return')
+    p.focused('Speakers, Desk')
+    p.click('Headset, Studio')
+    p.focused('Music audio, Headset')
+    p.click('Music audio, Headset')
+    p.focused('Headset, Studio')
+    # A click elsewhere closes the list and keeps the choice.
+    p.h.control(*((470, 400) if p.narrow else (780, 440)))
+    p.absent('Headset, Studio')
+    assert not p.has('Music audio, Headset', opened)
+    assert Atspi.Component.grab_focus(p.at(voice))
+    p.focused(voice)
+    p.h.control('Down')
+    p.focused('Call audio, Speakers')
+    p.h.control('m')
+    p.focused('Call audio, Mixer')
+    p.click('Call audio, Mixer')
+    p.focused('Mixer, Studio')
+    capture('compact')
+    p.h.control('Escape')
+    p.focused('Call audio, Mixer')
+
+
+def say_select(p, say):
+    assert Atspi.Component.grab_focus(p.at('Music audio, Choose an option'))
+    assert 'music audio, choose an option' in say('trigger')
+    words = say('open', 'Return')
+    assert 'speakers' in words and '1 of 6' in words
+    assert '3 of 6' in say('next', 'Down')
+    assert 'headphones' in say('pick', 'Return')
+    assert 'choose a call device' in say('error', 'Tab')
+    say('compact', 'Down')
+
+
+def combobox(p, capture):
+    field = Atspi.Role.ENTRY
+    capture('set')
+    p.click('Show')
+    capture('loading')
+    p.at('Voice')
+    p.focused('Find tracks', field)
+    p.h.control('Down')
+    capture('open')
+    p.h.control('Return')
+    p.absent('Voice')
+    p.at('Remove Drums')
+    p.focused('Find tracks', field)
+    for key in 'pi':
+        p.h.control(key)
+    p.at('Piano')
+    p.absent('Drums')
+    p.h.control('Return')
+    p.at('Remove Piano')
+    capture('tags')
+    for key in 'harp':
+        p.h.control(key)
+    p.at('Create harp')
+    capture('create')
+    p.h.control('Return')
+    p.at('Remove harp')
+    p.h.control('BackSpace')
+    p.absent('Remove harp')
+    for key in 'fail':
+        p.h.control(key)
+    p.at('Retry')
+    capture('failed')
+    p.h.control('Escape')
+    p.absent('Retry')
+    p.focused('Find tracks', field)
+    p.h.control('Escape')
+    p.click('Remove Piano')
+    p.absent('Remove Piano')
+
+
+def say_combobox(p, say):
+    field = Atspi.Role.ENTRY
+    assert Atspi.Component.grab_focus(p.at('Find tracks', field))
+    assert 'find tracks' in say('field')
+    assert 'voice' in say('open', 'Down')
+    assert 'drums' in say('next', 'Down')
+    assert 'drums selected' in say('pick', 'Return')
+
+
+def date_picker(p, capture):
+    entry = Atspi.Role.ENTRY
+    capture('set')
+    p.click('Pick range')
+    p.focused('20 February 2024')
+    assert not p.has('25 February 2024', Atspi.StateType.ENABLED)
+    p.h.control('Right')
+    p.focused('21 February 2024')
+    p.h.control('Return')
+    for _ in range(2):
+        p.h.control('Down')
+    p.focused('6 March 2024')
+    capture('range')
+    p.h.control('Escape')
+    p.focused('Pick range')
+    assert Atspi.Text.get_text(p.at('Start day', entry), 0, -1) == '20'
+    p.h.control('Return')
+    p.focused('20 February 2024')
+    p.click('Next month')
+    p.at('20 March 2024')
+    p.click('Previous month')
+    p.click('12 February 2024')
+    p.click('16 February 2024')
+    p.focused('Pick range')
+    assert Atspi.Text.get_text(p.at('Start day', entry), 0, -1) == '12'
+    assert Atspi.Text.get_text(p.at('End day', entry), 0, -1) == '16'
+    p.click('Last 7 days')
+    p.h.until(lambda: Atspi.Text.get_text(p.at('Start day', entry), 0, -1) == '23', 'preset')
+    p.click('Pick date')
+    p.focused('29 February 2024')
+    capture('day')
+    p.h.control('Escape')
+    p.click('Clear date')
+    capture('cleared')
+
+
+def say_date_picker(p, say):
+    assert Atspi.Component.grab_focus(p.at('Pick date'))
+    assert 'pick date' in say('trigger')
+    assert '29 february 2024' in say('open', 'Return')
+    assert '28 february 2024' in say('day', 'Left')
+    say('close', 'Escape')
+
+
+def chart(p, capture):
+    plot = Atspi.Role.IMAGE
+    for i, stage in enumerate(('line', 'area', 'bars', 'pie', 'donut', 'candles')):
+        name = 'Minutes per day' if stage in ('pie', 'donut') else 'Daily price' if stage == 'candles' else 'Daily levels'
+        assert Atspi.Component.grab_focus(p.at(name, plot))
+        p.focused(name, plot)
+        p.h.control('Home')
+        for _ in range(3):
+            p.h.control('Right')
+        item = p.at(name, plot)
+        p.h.until(lambda: 'Thu' in (item.get_description() or ''), f'{stage} Thu')
+        capture(stage)
+        p.click('Next chart')
+    p.at('Daily levels', plot)
+
+
+def say_chart(p, say):
+    assert Atspi.Component.grab_focus(p.at('Daily levels', Atspi.Role.IMAGE))
+    assert 'daily levels' in say('plot')
+    assert 'wed' in say('next', 'Right')
+
+
 def grid_layout(p, capture):
     name = 'Move Tempo'
     p.at(name)
@@ -795,6 +959,53 @@ def grid_layout(p, capture):
     p.h.until(lambda: top() == y, 'returned')
 
 
+def time_field(p, capture):
+    entry, label = Atspi.Role.ENTRY, Atspi.Role.LABEL
+    p.at('Reminder at 2:30:00 PM. Quiet from 10:00 PM.', label)
+    capture('set')
+    p.click('Clear: Reminder')
+    p.focused('Reminder, hour', entry)
+    capture('empty')
+    for key, part in (('9', 'minute'), ('4', 'minute'), ('5', 'second'), ('3', 'second')):
+        p.h.control(key)
+        p.focused(f'Reminder, {part}', entry)
+    p.h.control('0')
+    p.at('Reminder at 9:45:30 AM. Quiet from 10:00 PM.', label)
+    p.h.control('p')
+    p.at('Reminder at 9:45:30 PM. Quiet from 10:00 PM.', label)
+    capture('typed')
+    assert Atspi.Component.grab_focus(p.at('Quiet from, minute', entry))
+    p.focused('Quiet from, minute', entry)
+    p.h.control('Tab')
+    p.h.control('a')
+    p.at('Choose a time from 6:00 PM to 6:00 AM.', label)
+    capture('limit')
+    p.h.control('p')
+    p.at('Reminder at 9:45:30 PM. Quiet from 10:00 PM.', label)
+    p.click('12-hour', Atspi.Role.TOGGLE_BUTTON)
+    p.at('Reminder at 21:45:30. Quiet from 22:00.', label)
+    capture('24-hour')
+    p.click('12-hour', Atspi.Role.TOGGLE_BUTTON)
+    p.click('Clear: Reminder')
+    for key in '1100':
+        p.h.control(key)
+    p.h.control('0')
+    p.h.control('0')
+    p.h.control('p')
+    p.at('Reminder at 11:00:00 PM. Quiet from 10:00 PM.', label)
+
+
+def say_time_field(p, say):
+    entry = Atspi.Role.ENTRY
+    assert Atspi.Component.grab_focus(p.at('Reminder, hour', entry))
+    assert 'reminder, hour' in say('hour')
+    say('up', 'Up')
+    say('minute', 'Tab')
+    assert 'reminder, second' in say('second', 'Tab')
+    assert 'day period' in say('period', 'Tab')
+    say('morning', 'a')
+
+
 def say_grid_layout(p, say):
     assert Atspi.Component.grab_focus(p.at('Move Tempo'))
     assert 'move tempo' in say('handle')
@@ -816,13 +1027,21 @@ PAGES = {'Accordion': (accordion, say_accordion), 'Range Slider': (interval, say
          'Prompt': (prompt, say_prompt), 'Chat': (chat, say_chat),
          'Settings': (settings, say_settings), 'Carousel': (carousel, say_carousel),
          'Questionnaire': (questionnaire, say_questionnaire),
-         'Grid Layout': (grid_layout, say_grid_layout)}
+         'Grid Layout': (grid_layout, say_grid_layout),
+         'Time Field': (time_field, say_time_field),
+         'Select': (select, say_select), 'Combobox': (combobox, say_combobox),
+         'Date Picker': (date_picker, say_date_picker), 'Chart': (chart, say_chart)}
+
+
+# Every page as listed in the window, kept when only some are checked.
+order = []
 
 
 def verify(h, mode, only=()):
     # Name pages to check just those while working on them.
     unknown = [name for name in only if name not in PAGES]
     assert not unknown, unknown
+    order.extend(PAGES)
     for name in [name for name in PAGES if only and name not in only]:
         del PAGES[name]
     Atspi.init()
@@ -872,6 +1091,7 @@ def windows(h, p, theme, proc, stats):
         if narrow:
             h.control('narrow')
             h.drain(.35)
+        p.narrow = narrow
         box = (0, 0, 480, 470) if narrow else (0, 0, 820, 486)
         for compact in (False, True):
             if p.has('Compact density', Atspi.StateType.PRESSED, toggle) != compact:
@@ -883,8 +1103,10 @@ def windows(h, p, theme, proc, stats):
                 out.mkdir(parents=True, exist_ok=True)
                 if narrow:
                     # The narrow list scrolls, and focus brings an entry into view.
-                    assert Atspi.Component.grab_focus(p.at(name))
-                    p.focused(name)
+                    # An entry past the next row refuses it, so walk there row by row.
+                    for step in [*order[:order.index(name)][::2], name]:
+                        assert Atspi.Component.grab_focus(p.at(step))
+                        p.focused(step)
                     h.control('Return')
                 else:
                     p.click(name)

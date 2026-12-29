@@ -424,7 +424,9 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
             state(node, ATK_STATE_BUSY, n->role == PLASMA_PENDING_ROLE || n->role == PLASMA_SPINNER_ROLE);
         state(node, ATK_STATE_ENABLED, enabled);
         state(node, ATK_STATE_SENSITIVE, enabled);
-        state(node, ATK_STATE_FOCUSABLE, enabled && (ATK_IS_ACTION(node) || ATK_IS_TEXT(node) || n->role == PLASMA_SLIDER_ROLE));
+        // A chart is an image with a selected sample that the arrow keys change.
+        const bool plot = n->role == UI_A11Y_ROLE_IMAGE && (n->flags & UI_A11Y_FLAG_SELECTABLE);
+        state(node, ATK_STATE_FOCUSABLE, enabled && (ATK_IS_ACTION(node) || ATK_IS_TEXT(node) || n->role == PLASMA_SLIDER_ROLE || plot));
         state(node, ATK_STATE_VISITED, n->role == PLASMA_LINK_ROLE && n->pad == 1u);
         state(node, ATK_STATE_HORIZONTAL, n->role == PLASMA_SEPARATOR_ROLE && n->pad == 0u);
         state(node, ATK_STATE_VERTICAL, n->role == PLASMA_SEPARATOR_ROLE && n->pad == 1u);

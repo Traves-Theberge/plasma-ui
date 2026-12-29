@@ -1,24 +1,27 @@
 namespace gallery
 
 @derive(Copy, Eq)
-pub enum MorePage { Index, Sections, Interval, Colors, Rating, Pages, Path, Steps, Scroll, Status, Bars, Tree, List, Workspace, Nav, Code, Chat, Agent, Results, Prompt, Talk, Prefs, Slides, Survey, Board }
+pub enum MorePage { Index, Sections, Interval, Colors, Rating, Pages, Path, Steps, Scroll, Status, Bars, Tree, List, Workspace, Nav, Code, Chat, Agent, Results, Prompt, Talk, Prefs, Slides, Survey, Board, Clock, Choice, Find, Dates, Charts }
 
 pub enum MoreEvent {
-    Show, Back, Open(MorePage)
+    Show, Back, Open(MorePage), Land
     Sections(SectionEvent), Interval(RangeEvent), Colors(ColorDemoEvent), Rating(RatingEvent)
     Pages(PaginationEvent), Path(BreadcrumbEvent), Steps(StepperEvent), Scroll(ScrollDemoEvent)
     Status(StatusBarEvent), Bars(BarsEvent), Tree(TreeDemoMsg), List(VirtualDemoEvent), Workspace(WorkspaceEvent)
     Nav(NavigationMsg), Code(CodeDemoEvent), Chat(ConversationEvent)
     Agent(AgentEvent), Results(ResultsEvent), Prompt(PromptEvent), Talk(plasma.ChatEvent)
-    Prefs(SettingsDemoEvent), Slides(plasma.CarouselEvent), Survey(SurveyEvent), Board(GridLayoutEvent)
+    Prefs(SettingsDemoEvent), Slides(plasma.CarouselEvent), Survey(SurveyEvent), Board(GridLayoutEvent), Clock(TimeDemoEvent)
+    Choice(SelectMenuDemoEvent), Find(ComboDemoEvent), Dates(DateRangeDemoEvent), Charts(ChartDemoEvent)
 }
 
-const MORE_PAGES: [MorePage;24] = [.Sections,.Interval,.Colors,.Rating,.Pages,.Path,.Steps,.Scroll,.Status,.Bars,.Tree,.List,.Workspace,.Nav,.Code,.Chat,.Agent,.Results,.Prompt,.Talk,.Prefs,.Slides,.Survey,.Board]
+const MORE_PAGES: [MorePage;29] = [.Sections,.Interval,.Colors,.Rating,.Pages,.Path,.Steps,.Scroll,.Status,.Bars,.Tree,.List,.Workspace,.Nav,.Code,.Chat,.Agent,.Results,.Prompt,.Talk,.Prefs,.Slides,.Survey,.Board,.Clock,.Choice,.Find,.Dates,.Charts]
 
 /// Further components behind Slider & Toggle, one at a time.
 pub struct MoreDemo {
     active: bool = false
     page: MorePage = .Index
+    /// The entry to scroll to and focus after Back.
+    from: MorePage = .Index
     sections: SectionDemo = SectionDemo {}
     interval: RangeDemo = RangeDemo {}
     colors: ColorDemo = ColorDemo {}
@@ -45,6 +48,11 @@ pub struct MoreDemo {
     slides: CarouselDemo = CarouselDemo {}
     survey: QuestionnaireDemo = QuestionnaireDemo {}
     board: GridLayoutDemo = GridLayoutDemo {}
+    clock: TimeDemo = TimeDemo {}
+    choice: SelectMenuDemo = SelectMenuDemo {}
+    find: ComboDemo = ComboDemo.new(true)
+    dates: DateRangeDemo = DateRangeDemo {}
+    charts: ChartDemo = ChartDemo {}
 }
 
 fn more_link() -> ui.Id {
@@ -61,7 +69,8 @@ priv fn more_key(page: MorePage) -> str {
         .Index => "index", .Sections => "sections", .Interval => "interval", .Colors => "colors"
         .Rating => "rating", .Pages => "pages", .Path => "path", .Steps => "steps", .Scroll => "scroll"
         .Status => "status", .Bars => "bars", .Tree => "tree", .List => "list", .Workspace => "workspace", .Nav => "nav", .Code => "code", .Chat => "chat"
-        .Agent => "agent", .Results => "results", .Prompt => "prompt", .Talk => "talk", .Prefs => "settings", .Slides => "carousel", .Survey => "questionnaire", .Board => "grid-layout"
+        .Agent => "agent", .Results => "results", .Prompt => "prompt", .Talk => "talk", .Prefs => "settings", .Slides => "carousel", .Survey => "questionnaire", .Board => "grid-layout", .Clock => "time"
+        .Choice => "select", .Find => "combobox", .Dates => "date-picker", .Charts => "chart"
     }
  }
 
@@ -70,7 +79,8 @@ fn more_title(page: MorePage) -> str {
         .Index => "More", .Sections => "Accordion", .Interval => "Range Slider", .Colors => "Color Picker"
         .Rating => "Rating", .Pages => "Pagination", .Path => "Breadcrumb", .Steps => "Stepper", .Scroll => "Scroll Area"
         .Status => "Status Bar", .Bars => "Toolbar", .Tree => "Tree", .List => "Virtual List", .Workspace => "Workspace", .Nav => "Navigation", .Code => "Code & Diff", .Chat => "Conversation"
-        .Agent => "Agent Steps", .Results => "Results", .Prompt => "Prompt", .Talk => "Chat", .Prefs => "Settings", .Slides => "Carousel", .Survey => "Questionnaire", .Board => "Grid Layout"
+        .Agent => "Agent Steps", .Results => "Results", .Prompt => "Prompt", .Talk => "Chat", .Prefs => "Settings", .Slides => "Carousel", .Survey => "Questionnaire", .Board => "Grid Layout", .Clock => "Time Field"
+        .Choice => "Select", .Find => "Combobox", .Dates => "Date Picker", .Charts => "Chart"
     }
  }
 
@@ -86,9 +96,10 @@ fn MoreDemo.handle(mut d: MoreDemo, mut root: plasma.RootView, p: plasma.Palette
             forget_tip(mut root)
             d.leave_nav()
             if d.page == .Index { d = MoreDemo {}; cmds.focus(more_link()) }
-            else { let from = d.page; d.page = .Index; cmds.focus(more_entry(from)) }
+            else { d.from = d.page; d.page = .Index; cmds.focus(more_entry(d.from)) }
         }
-        .Open(page) => d.page = page
+        .Open(page) => { d.page = page; d.from = .Index }
+        .Land => { if d.page == .Index && d.from != .Index { cmds.focus(more_entry(d.from)) }; d.from = .Index }
         .Sections(e) => if d.page == .Sections { d.sections.handle(e,more_root(),mut cmds) }
         .Interval(e) => if d.page == .Interval { d.interval.handle(e) }
         .Colors(e) => if d.page == .Colors { color_demo_handle(mut d.colors,move e) }
@@ -108,6 +119,11 @@ fn MoreDemo.handle(mut d: MoreDemo, mut root: plasma.RootView, p: plasma.Palette
         .Results(e) => if d.page == .Results { d.results.handle(e) }
         .Slides(e) => if d.page == .Slides { d.slides.handle(e,more_root(),mut cmds) }
         .Board(e) => if d.page == .Board { d.board.handle(e) }
+        .Clock(e) => if d.page == .Clock { d.clock.handle(move e,more_root(),mut cmds) }
+        .Choice(e) => if d.page == .Choice { d.choice.handle(more_root(),mut root,mut cmds,e) }
+        .Find(e) => if d.page == .Find { d.find.handle(mut root,more_root(),mut cmds,move e) }
+        .Dates(e) => if d.page == .Dates { d.dates.handle(more_root(),mut root,mut cmds,move e) }
+        .Charts(e) => if d.page == .Charts { d.charts.handle(e) }
         .Survey(e) => if d.page == .Survey { d.survey.handle(e,more_root(),mut cmds) }
         .Prefs(e) => if d.page == .Prefs { d.prefs.handle(more_root().child("settings"),mut cmds,move e) }
         .Prompt(e) => if d.page == .Prompt { d.prompt.handle(e,more_root(),mut cmds) }
@@ -133,7 +149,7 @@ priv fn more_index(mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
     v.end(move root)
 }
 
-fn more_example(d: MoreDemo, mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
+fn more_example(d: MoreDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
     if d.page == .Index { more_index(mut v,p,width); return }
     v.col("demo",ui.Box { w: .Fill }) { mut v =>
         v.spacer("top",.Fill,.Fixed(p.metrics().gap))
@@ -159,6 +175,11 @@ fn more_example(d: MoreDemo, mut v: ui.View<Msg>, p: plasma.Palette, width: f32)
             .Prompt => d.prompt.draw(mut v,std.num.min<f32>(480.0,width),p,prompt_send)
             .Slides => d.slides.draw(mut v,std.num.min<f32>(480.0,width),p,slides_send)
             .Board => d.board.draw(mut v,width,p,board_send)
+            .Clock => d.clock.draw(mut v,std.num.min<f32>(480.0,width),p,clock_send)
+            .Choice => d.choice.draw(mut v,std.num.min<f32>(320.0,width),root,p,choice_send)
+            .Find => d.find.draw(mut v,root,std.num.min<f32>(400.0,width),p,find_send)
+            .Dates => d.dates.draw(mut v,root,std.num.min<f32>(400.0,width),p,dates_send)
+            .Charts => d.charts.draw(mut v,std.num.min<f32>(480.0,width),p,charts_send)
             .Survey => d.survey.draw(mut v,std.num.min<f32>(480.0,width),p,survey_send)
             .Prefs => d.prefs.draw(mut v,std.num.min<f32>(480.0,width),false,p,prefs_send)
             .Talk => d.talk.draw(mut v,std.num.min<f32>(480.0,width),p,{ e => Msg.More(.Talk(e)) })
@@ -184,6 +205,11 @@ fn slides_wakeup(s: State) -> ui.Wakeup { if s.shows_slides() { s.more.slides.wa
 
 priv fn slides_send(e: plasma.CarouselEvent) -> Msg { .More(.Slides(e)) }
 priv fn board_send(e: GridLayoutEvent) -> Msg { .More(.Board(e)) }
+priv fn clock_send(move e: TimeDemoEvent) -> Msg { .More(.Clock(move e)) }
+priv fn choice_send(e: SelectMenuDemoEvent) -> Msg { .More(.Choice(e)) }
+priv fn find_send(move e: ComboDemoEvent) -> Msg { .More(.Find(move e)) }
+priv fn dates_send(move e: DateRangeDemoEvent) -> Msg { .More(.Dates(move e)) }
+priv fn charts_send(e: ChartDemoEvent) -> Msg { .More(.Charts(e)) }
 priv fn survey_send(e: SurveyEvent) -> Msg { .More(.Survey(e.clone())) }
 priv fn prefs_send(move e: SettingsDemoEvent) -> Msg { .More(.Prefs(move e)) }
 priv fn prompt_send(e: PromptEvent) -> Msg { .More(.Prompt(e.clone())) }
@@ -326,9 +352,73 @@ priv fn settle_bars(mut s: State, mut scene: ui.Scene<Msg>) {
     if s.more.bars.settle(s.root,mut scene,p) is .Some(e) { ui.dispatch_with(mut scene,mut s,.More(.Bars(e)),draw,on) }
 }
 
+// A finished search redraws once, and that redraw collects the results.
+fn finds_tick(s: State, now: u64) -> bool { s.shows_picker() && s.more.page == .Find && s.more.find.due != 0 && now >= s.more.find.due }
+fn finds_wakeup(s: State) -> ui.Wakeup {
+    if s.shows_picker() && s.more.page == .Find && s.more.find.due != 0 { .At { deadline_ns: s.more.find.due } } else { .Idle }
+}
+
+/// Pages whose popups need the window's input before the scene.
+fn State.shows_picker(s: State) -> bool {
+    s.page == SLIDER && s.more.active && (s.more.page == .Choice || s.more.page == .Find || s.more.page == .Dates)
+}
+
+/// Draw an open list or calendar above the page. The combobox draws its own.
+fn pickers_layer(d: MoreDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
+    if d.page == .Choice { d.choice.layer(mut v,more_root(),root,p,choice_send) }
+    if d.page == .Dates { d.dates.panels(mut v,more_root(),root,p,dates_send) }
+}
+
+fn filter_pickers(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    let route = match s.more.page {
+        .Choice => s.more.choice.host(more_root(),s.root,scene,ev)
+        .Find => s.more.find.box.host(s.root,combo_id(more_root()),scene,ev)
+        _ => s.more.dates.host(more_root(),s.root,scene,ev)
+    }
+    match route {
+        .Pass => false
+        .Consume => true
+        .Request(r) => {
+            let event: MoreEvent = match s.more.page {
+                .Choice => .Choice(if s.more.choice.native { .Compact(.Dismiss(r)) } else { .Output(.Dismiss(r)) })
+                .Find => .Find(.Box(.Dismiss(r)))
+                _ => .Dates(DateRangeDemo.dismiss(more_root(),r))
+            }
+            ui.dispatch_with(mut scene,mut s,.More(move event),draw,on)
+            true
+        }
+    }
+}
+
+priv fn settle_pickers(mut s: State, mut scene: ui.Scene<Msg>) {
+    let root = more_root()
+    if s.more.page == .Choice {
+        if s.more.choice.settle(root,s.root,mut scene) is .Some(e) { ui.dispatch_with(mut scene,mut s,.More(.Choice(e)),draw,on) }
+    } else if s.more.page == .Find {
+        if s.more.find.arrived(root,s.root,std.perf.now_ns()) is .Some(rev) {
+            ui.dispatch_with(mut scene,mut s,.More(.Find(.Load(rev))),draw,on)
+        }
+        if s.more.find.box.settle(s.root,combo_id(root),mut scene) is .Some(r) {
+            ui.dispatch_with(mut scene,mut s,.More(.Find(.Box(.Dismiss(r)))),draw,on)
+        }
+    } else {
+        if move s.more.dates.settle(root,s.root,mut scene) is .Some(e) { ui.dispatch_with(mut scene,mut s,.More(.Dates(move e)),draw,on) }
+    }
+}
+
+// Blood refuses focus below the fold, so bring the entry into view first.
+priv fn settle_return(mut s: State, mut scene: ui.Scene<Msg>) {
+    let entry = more_entry(s.more.from)
+    if s.more.page != .Index || scene.focused() == entry { s.more.from = .Index; return }
+    if scene.rect_of(entry) is .None || plasma.scroll_view(mut scene,body_id(SLIDER),entry,0.0) { return }
+    ui.dispatch_with(mut scene,mut s,.More(.Land),draw,on)
+}
+
 /// Read the scroll position after layout and input.
 fn settle_more(mut s: State, mut scene: ui.Scene<Msg>) {
+    if s.page == SLIDER && s.more.active && s.more.from != .Index { settle_return(mut s,mut scene) }
     if s.shows_bars() { settle_bars(mut s,mut scene) }
+    if s.shows_picker() { settle_pickers(mut s,mut scene) }
     if s.more.active && s.more.page == .Code && scene.rect_of(more_root().child("code")) is .Some(r) {
         let p = s.palette()
         let _ = s.more.code.settle(mut scene,more_root(),r.w,p)

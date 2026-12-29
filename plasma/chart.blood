@@ -1,0 +1,323 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum ChartKind { Line, Area, Bar, Pie, Donut, Candle }
+
+@derive(Copy)
+pub struct ChartValue {
+    close: f32
+    open: f32 = 0.0
+    high: f32 = 0.0
+    low: f32 = 0.0
+}
+
+pub struct ChartSample {
+    label: str
+    values: [Option<ChartValue>;3] = [.None,.None,.None]
+}
+
+@derive(Copy)
+pub enum ChartEvent { Pick(u64), Sector { ring: u64, turn: f32 } }
+
+priv struct ChartRow {
+    sample: ChartSample
+    ends: [f32;3] = [0.0,0.0,0.0]
+    readout: str
+    speech: str
+}
+
+/// Immutable after preparation. One to three series, up to twenty samples per
+/// window (Blood canvas budget). Invalid sizes yield a disabled empty chart.
+pub struct Chart {
+    name: str
+    kind: ChartKind
+    summary: str = "No samples."
+    priv rows: Vec<ChartRow> = []
+    priv names: Vec<str> = []
+    priv ticks: Vec<str> = []
+    priv scale: PlotLinear = PlotLinear {}
+}
+
+priv fn chart_round(kind: ChartKind) -> bool { kind is .Pie || kind is .Donut }
+
+priv fn chart_valid(x: ChartValue, kind: ChartKind) -> bool {
+    if !std.f32.is_finite(x.close) { return false }
+    if chart_round(kind) { return x.close >= 0.0 }
+    if kind != .Candle { return true }
+    std.f32.is_finite(x.low) && std.f32.is_finite(x.high) && std.f32.is_finite(x.open) &&
+        x.low <= x.open && x.low <= x.close && x.high >= x.open && x.high >= x.close
+}
+
+priv fn chart_number(x: f32) -> str {
+    if x.abs() < 10000000.0 && std.f32.floor(x) == x { return "${x.to_i32()}" }
+    "${x}"
+}
+
+priv fn chart_value(x: ChartValue, kind: ChartKind) -> str {
+    if kind is .Candle {
+        return "O ${chart_number(x.open)} H ${chart_number(x.high)} L ${chart_number(x.low)} C ${chart_number(x.close)}"
+    }
+    chart_number(x.close)
+}
+
+pub fn Chart.prepare(name: str, kind: ChartKind, unit: str, series: [str], samples: [ChartSample]) -> Chart {
+    let m = Chart { name: name.clone(),kind }
+    if samples.len == 0 || samples.len > 20 || series.len == 0 || series.len > 3 { return m }
+    for s in series { m.names.push(s.clone()) }
+    let totals = [0.0f64;3]
+    let values: Vec<f32> = []
+    let suffix = if unit.len == 0 { "" } else { " ${unit}" }
+    for i in 0..samples.len {
+        let row = samples[i].clone()
+        let text = row.label.clone()
+        for j in 0..series.len {
+            text.push(", ${series[j]} ")
+            if row.values[j] is .Some(x) && chart_valid(x,kind) {
+                values.push(x.close)
+                if kind is .Candle { values.push(x.low); values.push(x.high) }
+                totals[j] += x.close.to_f64()
+                text.push(chart_value(x,kind))
+                text.push(suffix)
+            } else {
+                row.values[j] = .None
+                text.push("missing")
+            }
+        }
+        let speech = "${text}, ${i+1} of ${samples.len}"
+        m.rows.push(ChartRow { sample: move row,readout: move text,speech: move speech })
+    }
+    if values.len() == 0 { m.rows.clear(); return m }
+    let range = PlotLinear.fit(values,170.0,10.0)
+    let last = m.rows.len()-1
+    m.summary = "${samples[0].label} to ${samples[last].label}, lowest ${chart_number(range.low)}${suffix}, highest ${chart_number(range.high)}${suffix}, latest ${m.rows[last].readout}."
+    for i in 0..m.rows.len() {
+        m.rows[i].speech.push(". ")
+        m.rows[i].speech.push(m.summary)
+    }
+    if chart_round(kind) {
+        let sums = [0.0f64;3]
+        for i in 0..m.rows.len() {
+            for j in 0..series.len {
+                if m.rows[i].sample.values[j] is .Some(x) { sums[j] += x.close.to_f64() }
+                if totals[j] > 0.0 { m.rows[i].ends[j] = (sums[j]/totals[j]).to_f32() }
+            }
+        }
+    } else {
+        if kind is .Area || kind is .Bar { range.low = std.num.min<f32>(range.low,0.0); range.high = std.num.max<f32>(range.high,0.0) }
+        if range.low == range.high {
+            if range.low > 0.0 { range.low = 0.0 } else if range.high < 0.0 { range.high = 0.0 } else { range.high = 1.0 }
+        }
+        let ticks = range.ticks()
+        range.low = std.num.min<f32>(range.low,ticks[0])
+        range.high = std.num.max<f32>(range.high,ticks[ticks.len()-1])
+        m.scale = range
+        for t in ticks { m.ticks.push(chart_number(t)) }
+    }
+    m
+}
+
+pub fn Chart.count(m: Chart) -> u64 { m.rows.len() }
+
+pub fn Chart.readout(m: Chart, at: u64) -> str {
+    if at >= m.count() { return m.summary.clone() }
+    m.rows[at].readout.clone()
+}
+
+/// Resolve a message against the current model. Each pie ring is one series,
+/// outermost first. Its positive samples run clockwise from twelve o'clock.
+pub fn Chart.pick(m: Chart, e: ChartEvent) -> Option<u64> {
+    match e {
+        .Pick(i) => if i < m.count() { return .Some(i) }
+        .Sector { ring,turn } => {
+            if !chart_round(m.kind) || ring >= m.names.len() || !(turn >= 0.0 && turn < 1.0) { return .None }
+            for i in 0..m.count() { if turn < m.rows[i].ends[ring] { return .Some(i) } }
+        }
+    }
+    .None
+}
+
+priv fn chart_color(p: Palette, j: u64) -> ui.Color {
+    ink(match j%3 { 0 => p.accent,1 => p.success,_ => p.warning })
+}
+
+priv fn chart_marker(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, j: u64, color: ui.Color) {
+    if j == 2 {
+        PlotMark.Rule.paint(mut c,ui.canvas.Pt.new(a.x-3.0,a.y+3.0),ui.canvas.Pt.new(a.x+3.0,a.y-3.0),color,2.0)
+        return
+    }
+    PlotMark.Point(j == 0).paint(mut c,a,a,color,5.0)
+}
+
+priv fn Chart.cartesian(m: Chart, mut c: ui.canvas.Ctx, p: Palette, band: PlotBand, at: u64) {
+    let scale = m.scale
+    let w = c.bounds.w
+    let base = scale.map(0.0)
+    for i in 0..m.ticks.len() {
+        let y = 10.0+160.0*i.to_f32()/(m.ticks.len()-1).to_f32()
+        PlotMark.Rule.paint(mut c,ui.canvas.Pt.new(0.0,y),ui.canvas.Pt.new(w,y),ink(p.outline),1.0)
+    }
+    let edge = band.start
+    PlotMark.Rule.paint(mut c,ui.canvas.Pt.new(edge,10.0),ui.canvas.Pt.new(edge,170.0),ink(p.muted),1.0)
+    PlotMark.Rule.paint(mut c,ui.canvas.Pt.new(0.0,base),ui.canvas.Pt.new(w,base),ink(p.muted),1.0)
+    let cursor = band.center(at)
+    PlotMark.Rule.paint(mut c,ui.canvas.Pt.new(cursor,4.0),ui.canvas.Pt.new(cursor,176.0),ink(p.focus),1.5,true)
+    let step = 0.8*w/m.count().to_f32()/m.names.len().to_f32()
+    for j in 0..m.names.len() {
+        let color = chart_color(p,j)
+        for i in 0..m.count() {
+            let .Some(x) = m.rows[i].sample.values[j] else { continue }
+            let center = band.center(i)
+            let y = scale.map(x.close)
+            if m.kind is .Bar || m.kind is .Candle {
+                let slot = center+(j.to_f32()+0.5-m.names.len().to_f32()*0.5)*step
+                let a = ui.canvas.Pt.new(slot,y)
+                let width = std.num.min<f32>(24.0,step*0.84)
+                if m.kind is .Candle {
+                    PlotMark.Rule.paint(mut c,ui.canvas.Pt.new(slot,scale.map(x.low)),ui.canvas.Pt.new(slot,scale.map(x.high)),color,1.2,j == 1)
+                    let open = scale.map(x.open)
+                    let bottom = if open == y { y+1.0 } else { open }
+                    PlotMark.Bar(bottom).paint(mut c,a,a,color,width)
+                    if x.close < x.open { PlotMark.Bar(bottom).paint(mut c,a,a,ink(p.surface),width*0.45) }
+                    chart_marker(mut c,a,j,ink(p.text))
+                } else {
+                    PlotMark.Bar(base).paint(mut c,a,a,color,width,j == 1)
+                    if j == 2 { PlotMark.Bar(base).paint(mut c,a,a,ink(p.surface),width*0.33) }
+                }
+            } else {
+                let a = ui.canvas.Pt.new(center,y)
+                if i > 0 && m.rows[i-1].sample.values[j] is .Some(prev) {
+                    let b = ui.canvas.Pt.new(band.center(i-1),scale.map(prev.close))
+                    if m.kind is .Area {
+                        c.set_alpha(0.18)
+                        PlotMark.Area(base).paint(mut c,b,a,color)
+                        c.set_alpha(1.0)
+                    }
+                    PlotMark.Line.paint(mut c,b,a,color,2.0,j == 1)
+                }
+                chart_marker(mut c,a,j,color)
+            }
+        }
+    }
+}
+
+priv fn Chart.radial(m: Chart, mut c: ui.canvas.Ctx, p: Palette, at: u64, step: f32) {
+    let center = ui.canvas.Pt.new(c.bounds.w*0.5,90.0)
+    for j in 0..m.names.len() {
+        let radius = 80.0-(j.to_f32()+0.5)*step
+        let start = -1.5707963f32
+        for i in 0..m.count() {
+            let end = m.rows[i].ends[j]*6.2831853-1.5707963
+            if end > start {
+                let mid = (start+end)*0.5
+                let color = chart_color(p,i)
+                c.arc(center,radius,start,end,ui.canvas.StrokeStyle { ink: color,width: step-2.0 })
+                let a = ui.canvas.Pt.new(center.x+radius*std.f32.cos(mid),center.y+radius*std.f32.sin(mid))
+                chart_marker(mut c,a,j,ink(p.background))
+                let x = std.f32.cos(start)
+                let y = std.f32.sin(start)
+                let lo = radius-step*0.5
+                let hi = radius+step*0.5
+                PlotMark.Rule.paint(mut c,ui.canvas.Pt.new(center.x+x*lo,center.y+y*lo),
+                    ui.canvas.Pt.new(center.x+x*hi,center.y+y*hi),ink(p.surface),2.0)
+                if i == at { c.arc(center,hi+1.0,start,end,ui.canvas.StrokeStyle { ink: ink(p.focus),width: 3.0 }) }
+            }
+            start = end
+        }
+    }
+}
+
+/// Time increases from the reading edge (right to left under RTL). Home is
+/// always earliest. The only focus target is parent.child(key).child("frame").child("area").child("plot").
+pub fn Chart.draw<Msg>(m: Chart, mut v: ui.View<Msg>, key: str, width: f32, active: u64, disabled: bool,
+    p: Palette, send: |ChartEvent| -> Msg) {
+    let n = m.count()
+    let off = disabled || n == 0
+    let rtl = v.rtl()
+    let round = chart_round(m.kind)
+    let at = if n == 0 { 0u64 } else { std.num.min<u64>(active,n-1) }
+    let full = std.num.max<f32>(200.0,plot_safe(width))
+    let gutter = if round || n == 0 { 0.0f32 } else { 42.0f32 }
+    let w = full-gutter
+    let rings = std.num.max<u64>(1,m.names.len())
+    let step = (if m.kind is .Donut { 52.0f32 } else { 80.0f32 })/rings.to_f32()
+    let band = PlotBand { count: n,start: if rtl { w } else { 0.0 },end: if rtl { 0.0 } else { w } }
+    let caption = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,p.muted)
+    let body = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,if off { p.disabled_ink() } else { p.text })
+    let root = v.open_col(key,ui.Box { w: .Fixed(full),gap: 6.0 })
+    v.text("name",m.name,body)
+    let legend = v.open_row("legend",ui.Box { gap: 10.0 })
+    for j in 0..m.names.len() {
+        let entry = v.open_row_ix(j,ui.Box { w: .Hug,align: .Center,gap: 4.0 })
+        v.canvas_static("key",ui.Size { w: 16.0,h: 12.0 }) { mut c =>
+            let color = if round { ink(p.text) } else { chart_color(p,j) }
+            PlotMark.Line.paint(mut c,ui.canvas.Pt.new(0.0,6.0),ui.canvas.Pt.new(16.0,6.0),color,1.5,j == 1)
+            chart_marker(mut c,ui.canvas.Pt.new(8.0,6.0),j,color)
+        }
+        v.decorative()
+        v.text("series",m.names[j],body)
+        v.end(move entry)
+    }
+    v.end(move legend)
+    let frame = v.open_row("frame",ui.Box { w: .Fill })
+    if m.ticks.len() > 0 {
+        let axis = v.open_col("axis",ui.Box { w: .Fixed(gutter),h: .Fixed(180.0),
+            gap: 160.0/(m.ticks.len()-1).to_f32()-20.0 })
+        for i in 0..m.ticks.len() {
+            let tick = v.open_col_ix(i,ui.Box { h: .Fixed(20.0),justify: .Center })
+            v.text_box("tick",m.ticks[m.ticks.len()-1-i],.Fill,.Hug,caption)
+            v.end(move tick)
+        }
+        v.end(move axis)
+    }
+    let area = v.open_col("area",ui.Box { w: .Fixed(w),gap: 5.0 })
+    let ring = v.style(ui.Style { focus_for: v.scope_id().child("plot"),radius: p.tokens.corners.control })
+    v.canvas_static_styled("plot",ui.Size { w,h: 180.0 },ring) { mut c =>
+        if n > 0 {
+            if round { m.radial(mut c,p,at,step) } else { m.cartesian(mut c,p,band,at) }
+        }
+    }
+    v.describe_image(m.name)
+    if n == 0 { v.describe(ui.DISABLED,m.summary) }
+    else { v.describe(if off { ui.DISABLED } else { ui.SELECTABLE | ui.SELECTED },m.rows[at].speech) }
+    if !off {
+        let prev = if at == 0 { 0u64 } else { at-1 }
+        let next = std.num.min<u64>(n-1,at+1)
+        v.on_key(.Home,ui.Mods {},send(.Pick(0)))
+        v.on_key(.End,ui.Mods {},send(.Pick(n-1)))
+        v.on_key(if rtl { .Right } else { .Left },ui.Mods {},send(.Pick(prev)))
+        v.on_key(if rtl { .Left } else { .Right },ui.Mods {},send(.Pick(next)))
+        v.on_key(.Up,ui.Mods {},send(.Pick(prev)))
+        v.on_key(.Down,ui.Mods {},send(.Pick(next)))
+        v.on_input { move e =>
+            if e.kind is .Move || e.kind is .Down { button: .Left,.. } {
+                if round {
+                    let x = e.x-w*0.5
+                    let y = e.y-90.0
+                    let r = std.f32.sqrt(x*x+y*y)
+                    if r > 0.0 && r <= 80.0 {
+                        let j = ((80.0-r)/step).to_u64()
+                        let angle = std.f64.atan2(x.to_f64(),-y.to_f64())/6.283185307179586
+                        if j < rings { return .Send(send(.Sector { ring: j,turn: (angle-std.f64.floor(angle)).to_f32() })) }
+                    }
+                } else if band.nearest(e.x) is .Some(i) { return .Send(send(.Pick(i))) }
+            }
+            .Pass
+        }
+    }
+    if !round && n > 0 {
+        let labels = v.open_row("labels",ui.Box { w: .Fill })
+        for i in 0..n {
+            let cell = v.open_col_ix(i,ui.Box { w: .Fill,align: .Center })
+            if w >= 28.0*n.to_f32() || i == 0 || i == n-1 {
+                v.text("day",m.rows[i].sample.label,caption)
+            }
+            v.end(move cell)
+        }
+        v.end(move labels)
+    }
+    v.end(move area)
+    v.end(move frame)
+    if n == 0 { v.text_box("readout",m.summary,.Fill,.Hug,body) }
+    else { v.text_box("readout",m.rows[at].readout,.Fill,.Hug,body) }
+    v.end(move root)
+}

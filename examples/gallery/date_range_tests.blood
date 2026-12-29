@@ -1,0 +1,248 @@
+namespace gallery.tests
+
+enum DatePageMsg { Demo(gallery.DateRangeDemoEvent) }
+
+struct DatePage {
+    demo: gallery.DateRangeDemo = gallery.DateRangeDemo {}
+    root: plasma.RootView = plasma.RootView.new(ui.key("window"))
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+    removed: bool = false
+}
+
+priv fn date_send(move e: gallery.DateRangeDemoEvent) -> DatePageMsg { .Demo(move e) }
+priv fn dates_parent() -> ui.Id { ui.key("shell").child("page") }
+priv fn dates_id(pair: bool) -> ui.Id { dates_parent().child("dates").child(if pair { "pair" } else { "single" }) }
+priv fn opener(pair: bool) -> ui.Id { plasma.date_range_trigger(dates_id(pair)) }
+priv fn feb(n: u64) -> plasma.CalendarDay { plasma.CalendarDay { year: 2024,month: 2,day: n } }
+
+priv fn dates_draw(a: DatePage, mut v: ui.View<DatePageMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_stack("shell",ui.Box { h: .Fill,style })
+    if !a.removed {
+        let page = v.open_col("page",ui.Box {})
+        a.demo.draw(mut v,a.root,270.0,a.theme.palette(),date_send)
+        v.end(move page)
+        a.demo.panels(mut v,dates_parent(),a.root,a.theme.palette(),date_send)
+    }
+    v.end(move host)
+}
+
+priv fn dates_on(mut a: DatePage, move msg: DatePageMsg, move cmds: ui.Cmds<DatePageMsg>) -> ui.Cmds<DatePageMsg> {
+    match move msg { .Demo(e) => a.demo.handle(dates_parent(),mut a.root,mut cmds,move e) }
+    move cmds
+}
+
+priv fn dates_step(mut w: ui.Scene<DatePageMsg>, mut a: DatePage) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(a,mut shell,ui.OutlineText {},dates_draw)
+    if move a.demo.settle(dates_parent(),a.root,mut w,a.rtl) is .Some(e) {
+        ui.dispatch_with(mut w,mut a,.Demo(move e),dates_draw,dates_on)
+        let _ = w.step_with(a,mut shell,ui.OutlineText {},dates_draw)
+    }
+}
+
+priv fn dates_input(mut w: ui.Scene<DatePageMsg>, mut a: DatePage, ev: ui.Input) {
+    w.input_with(mut a,ev,dates_draw,dates_on)
+    dates_step(mut w,mut a)
+}
+
+priv fn dates_press(mut w: ui.Scene<DatePageMsg>, mut a: DatePage, id: ui.Id, keys: bool) {
+    if keys {
+        dates_input(mut w,mut a,.Focus(id))
+        dates_input(mut w,mut a,.Key { key: .Enter })
+        return
+    }
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.h > 0.0
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    dates_input(mut w,mut a,.Move { x,y })
+    dates_input(mut w,mut a,.Down { x,y })
+    dates_input(mut w,mut a,.Up { x,y })
+}
+
+test "date popup focuses leap day, skips Sunday and returns to its opener" {
+    for keys in [false,true] {
+        let a = DatePage { rtl: keys }
+        let w = ui.Scene.new<DatePageMsg>(270.0,400.0)
+        dates_step(mut w,mut a)
+        let pop = gallery.date_popup(dates_parent(),false)
+        let id = opener(false)
+        assert w.a11y.speak(id) == "Pick date, button"
+        dates_press(mut w,mut a,id,keys)
+        assert a.root.overlay_count() == 1
+        let leap = a.demo.single.day_id(pop,feb(29))
+        assert w.focused() == leap
+        assert w.a11y.node(id) is .Some(n) && (n.flags & ui.EXPANDED) != 0
+        assert w.a11y.node(leap) is .Some(n) && n.role is .Button && (n.flags & ui.SELECTED) != 0
+        assert std.text.contains(w.a11y.speak(leap),"29 February 2024")
+        let sunday = a.demo.single.day_id(pop,feb(25))
+        assert w.a11y.node(sunday) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        dates_input(mut w,mut a,.Focus(sunday))
+        assert w.focused() != sunday
+        let .Some(layer) = pop.layer(a.root) else { assert false; return }
+        ui.dispatch_with(mut w,mut a,.Demo(.Single(.Grid(layer,.Pick(feb(25))))),dates_draw,dates_on)
+        assert a.demo.single.start.day == "29" && a.root.overlay_count() == 1
+        dates_press(mut w,mut a,sunday,false)
+        assert a.root.overlay_count() == 1
+        let month = pop.panel().child("month")
+        let prev = month.child("prev").child("target")
+        let next = month.child("next").child("target")
+        dates_press(mut w,mut a,prev,keys)
+        assert w.a11y.node(prev) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        let ninth = plasma.CalendarDay { year: 2024,month: 1,day: 9 }
+        assert w.a11y.node(a.demo.single.day_id(pop,ninth)) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        dates_press(mut w,mut a,next,keys)
+        dates_input(mut w,mut a,.Key { key: .PageDown })
+        let late = plasma.CalendarDay { year: 2024,month: 3,day: 21 }
+        assert w.a11y.node(a.demo.single.day_id(pop,late)) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        dates_input(mut w,mut a,.Key { key: .PageUp })
+        let sat = a.demo.single.day_id(pop,feb(24))
+        dates_input(mut w,mut a,.Focus(sat))
+        dates_input(mut w,mut a,.Key { key: if a.rtl { .Left } else { .Right } })
+        let mon = a.demo.single.day_id(pop,feb(26))
+        assert w.focused() == mon
+        dates_press(mut w,mut a,mon,keys)
+        assert w.focused() == id && a.demo.single.start.date() == .Some(feb(26))
+        dates_press(mut w,mut a,dates_id(false).child("actions").child("clear"),keys)
+        assert a.demo.single.start.date() is .None
+    }
+}
+
+test "range preview, reversed picks, clear, preset and typed errors" {
+    for keys in [false,true] {
+        let a = DatePage {}
+        let w = ui.Scene.new<DatePageMsg>(270.0,400.0)
+        dates_step(mut w,mut a)
+        let pop = gallery.date_popup(dates_parent(),true)
+        dates_press(mut w,mut a,opener(true),keys)
+        dates_press(mut w,mut a,a.demo.pair.day_id(pop,feb(23)),keys)
+        if keys {
+            dates_input(mut w,mut a,.Key { key: .Left })
+            dates_input(mut w,mut a,.Key { key: .Left })
+        } else {
+            let r = w.rect_of(a.demo.pair.day_id(pop,feb(21))) ?? ui.Rect.zero()
+            dates_input(mut w,mut a,.Move { x: r.x+r.w*0.5,y: r.y+r.h*0.5 })
+        }
+        let mid = a.demo.pair.day_id(pop,feb(22))
+        assert w.a11y.node(mid) is .Some(n) && (n.flags & ui.SELECTED) != 0
+        dates_press(mut w,mut a,a.demo.pair.day_id(pop,feb(21)),keys)
+        assert a.demo.pair.start.date() == .Some(feb(21)) && a.demo.pair.end.date() == .Some(feb(23))
+        assert w.focused() == opener(true)
+        let id = dates_id(true)
+        dates_press(mut w,mut a,id.child("preset").index(0).child("apply"),keys)
+        assert a.demo.pair.start.date() == .Some(feb(23)) && a.demo.pair.end.date() == .Some(feb(29))
+        dates_press(mut w,mut a,id.child("actions").child("clear"),keys)
+        assert blank_dates(a)
+        for row in ["start","end"] {
+            for key in ["m","d","y"] {
+                let field = id.child(row).child(key)
+                assert w.a11y.node(field) is .Some(n) && n.role is .TextField
+                if keys { dates_input(mut w,mut a,.Focus(field)) }
+                else { dates_press(mut w,mut a,field,false) }
+                let t = if key == "m" { "02" } else if key == "y" { "2024" } else if row == "start" { "23" } else { "22" }
+                dates_input(mut w,mut a,.Commit { text: t.clone() })
+            }
+        }
+        assert a.demo.pair.error() == "End date is before start" && a.demo.pair.end.day == "22"
+        dates_input(mut w,mut a,.Focus(id.child("end").child("d")))
+        dates_input(mut w,mut a,.Key { key: .Up })
+        assert a.demo.pair.error() == "" && a.demo.pair.end.day == "23"
+    }
+}
+
+priv fn blank_dates(a: DatePage) -> bool {
+    a.demo.pair.start.date() is .None && a.demo.pair.end.date() is .None && a.demo.pair.error() == ""
+}
+
+test "range dismissals discard the pending pick and removal retires the registration" {
+    let a = DatePage {}
+    let w = ui.Scene.new<DatePageMsg>(270.0,400.0)
+    dates_step(mut w,mut a)
+    for outside in [false,true] {
+        dates_press(mut w,mut a,opener(true),true)
+        dates_input(mut w,mut a,.Key { key: .Enter })
+        let down = ui.engine.HostEvent { kind: ui.engine.EV_DOWN,mods: 0,a: 16,b: 390*16,t_ns: 0 }
+        if outside { assert a.demo.host(dates_parent(),a.root,w,down) is .Consume }
+        let ev = if outside { ui.engine.HostEvent { kind: ui.engine.EV_UP,..down } }
+            else { ui.engine.HostEvent { kind: ui.engine.EV_KEY,a: 27,..down } }
+        let route = a.demo.host(dates_parent(),a.root,w,ev)
+        let .Request(r) = route else { assert false; return }
+        ui.dispatch_with(mut w,mut a,.Demo(gallery.DateRangeDemo.dismiss(dates_parent(),r)),dates_draw,dates_on)
+        dates_step(mut w,mut a)
+        assert a.root.overlay_count() == 0 && w.focused() == opener(true)
+        assert a.demo.pair.start.day == "20" && a.demo.pair.end.day == "29"
+    }
+    dates_press(mut w,mut a,opener(true),true)
+    let cmds = ui.Cmds.new<DatePageMsg>()
+    let fallback = plasma.FocusTarget { id: ui.key("back") }
+    a.demo.pair.unmount(gallery.date_popup(dates_parent(),true),mut a.root,mut cmds,w,[fallback])
+    assert cmds.pop() is .Some(.Focus(id)) && id == fallback.id
+    a.removed = true
+    w.invalidate()
+    dates_step(mut w,mut a)
+    assert a.root.overlay_count() == 0 && w.rect_of(opener(true)) is .None
+}
+
+test "date rules handle invalid bounds, weekdays and locale order" {
+    let bad = plasma.DateRules { minimum: feb(22),maximum: feb(20) }
+    assert !bad.allows(feb(21)) && !bad.allows(feb(30))
+    for locale in [plasma.Locale.EnUS,.DeDE,.PlPL] {
+        let a = DatePage {}
+        a.demo.single = plasma.DateRange.new(feb(29),false,locale)
+        a.demo.pair = plasma.DateRange.new(feb(29),true,locale,bad)
+        let w = ui.Scene.new<DatePageMsg>(270.0,400.0)
+        dates_step(mut w,mut a)
+        assert w.a11y.node(opener(true)) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        let row = dates_id(false).child("start")
+        let day = w.rect_of(row.child("d")) ?? ui.Rect.zero()
+        let month = w.rect_of(row.child("m")) ?? ui.Rect.zero()
+        assert (day.x > month.x) == (locale == .EnUS)
+        dates_press(mut w,mut a,opener(false),true)
+        let first = gallery.date_popup(dates_parent(),false).panel().child("names").child("column").index(0).child("name")
+        let weekday = match locale { .EnUS => "Su", .DeDE => "Mo", .PlPL => "Pn" }
+        assert std.text.contains(w.a11y.speak(first),weekday)
+        let title = match locale { .EnUS => "February", .DeDE => "Februar", .PlPL => "Luty" }
+        assert std.text.contains(w.a11y.speak(w.focused()),title)
+    }
+}
+
+test "date editors fit all palettes and directions at 270 points" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let a = DatePage { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<DatePageMsg>(270.0,400.0)
+                dates_step(mut w,mut a)
+                for pair in [false,true] {
+                    dates_press(mut w,mut a,opener(pair),true)
+                    assert a.root.overlay_count() == 1
+                    for i in 0..w.slab.v.decl.len() {
+                        let r = w.rect_of(w.slab.v.decl.id[i]) ?? ui.Rect.new(-1.0,-1.0,0.0,0.0)
+                        assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                    }
+                    dates_input(mut w,mut a,.Key { key: .Escape })
+                    assert w.focused() == opener(pair)
+                }
+            }
+        }
+    }
+}
+
+test "date editors and open preview allocate nothing on 100 warm redraws" {
+    let a = DatePage {}
+    let w = ui.Scene.new<DatePageMsg>(270.0,400.0)
+    dates_step(mut w,mut a)
+    for open in [false,true] {
+        if open {
+            dates_press(mut w,mut a,opener(true),true)
+            dates_input(mut w,mut a,.Key { key: .Enter })
+            assert a.root.overlay_count() == 1
+        }
+        for _ in 0..10 { w.invalidate(); dates_step(mut w,mut a) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100 { w.invalidate(); dates_step(mut w,mut a) }
+        assert std.perf.heap_allocs() == before
+    }
+}

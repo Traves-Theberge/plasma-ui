@@ -295,7 +295,7 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                     else if s.labels.active { labels_example(s.labels,mut v,p) }
                     else if s.media.active { media_example(s.media,s.artwork,mut v,p,inner) }
                     else if s.choices.active { choices_example(s.choices,mut v,p) }
-                    else if s.more.active { more_example(s.more,mut v,p,inner) }
+                    else if s.more.active { more_example(s.more,s.root,mut v,p,inner) }
                     else if s.actions.active { actions_example(s.actions,mut v,p) }
                     else if s.surfaces.active { surface_example(s.surfaces,mut v,p,inner) }
                     else if s.shows_menus() { menus_example(s.menus,s.root,mut v,p,s.ui_scale) }
@@ -333,6 +333,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             if s.surfaces.active && s.root.depth() == 0 { surface_float(s,mut v,p) }
             if s.shows_menus() { menus_layer(s.menus,s.root,mut v,p,s.ui_scale) }
             if s.shows_desk() { desk_hint(s.more.desk,s.root,mut v,p) }
+            if s.shows_picker() { pickers_layer(s.more,s.root,mut v,p) }
             if s.shows_bars() { bars_layer(s.more.bars,s.root,mut v,p) }
             if s.focus.view.active && s.root.overlay_count() != 0 { options_panel(mut v,s,p) }
             else if s.page == FOCUS && !s.focus.placement.active && s.root.overlay_count() != 0 { focus_tip(s.root,mut v,p) }

@@ -41,6 +41,12 @@ This is a short record of changes that affect Blood applications. The [activity 
 - [Prompt](docs/prompt.md): Prompt Input, Suggestions, Context, Model Selector, Sources, Inline Citation and Checkpoint.
 - [Chat](docs/chat.md): a transcript and prompt with streamed replies, stop, retry and long history. Messages gain a Stopped state.
 - [Split button](docs/api.md#menu) that joins an action and its menu in one outline.
+- [Select](docs/components/select.md) with an anchored list, groups, disabled options and typing, plus a compact version.
+- [Combobox](docs/components/combobox.md) with several choices, new items and results that arrive later.
+- [Date Picker](docs/date-picker.md) for one date or a start and end, with limits, blocked weekdays and presets.
+- [Time Field](docs/time-field.md) with 12-hour entry, seconds and limits that can cross midnight.
+- [Chart](docs/components/chart.md) for lines, areas, bars, pies, donuts and candlesticks, and [plot helpers](docs/components/plot.md) for others.
+- [`reveal_focus`](docs/api.md#keep-focus-in-view) scrolls to a control that gains focus from the keyboard or a screen reader.
 
 ### Fixed
 

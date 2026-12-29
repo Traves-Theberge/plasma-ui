@@ -1,0 +1,72 @@
+namespace gallery
+
+priv const SAMPLE_DAY: plasma.CalendarDay = plasma.CalendarDay { year: 2024,month: 2,day: 29 }
+priv const WEEK: [plasma.DatePreset;1] = [plasma.DatePreset { label: "Last 7 days",
+    start: plasma.CalendarDay { year: 2024,month: 2,day: 23 },end: SAMPLE_DAY }]
+
+priv fn sample_dates(pair: bool) -> plasma.DateRange {
+    let limits = plasma.DateRules { minimum: plasma.CalendarDay { year: 2024,month: 1,day: 10 },
+        maximum: plasma.CalendarDay { year: 2024,month: 3,day: 20 },disabled_weekdays: 64 }
+    plasma.DateRange.new(SAMPLE_DAY,pair,.EnUS,limits,
+        .Some(if pair { plasma.CalendarDay { year: 2024,month: 2,day: 20 } } else { SAMPLE_DAY }),.Some(SAMPLE_DAY))
+}
+
+pub struct DateRangeDemo {
+    single: plasma.DateRange = sample_dates(false)
+    pair: plasma.DateRange = sample_dates(true)
+}
+
+pub enum DateRangeDemoEvent { Single(plasma.DateRangeEvent), Pair(plasma.DateRangeEvent) }
+
+pub fn date_popup(parent: ui.Id, pair: bool) -> plasma.Popup {
+    let id = parent.child("dates").child(if pair { "pair" } else { "single" })
+    plasma.Popup.new(ui.key("shell"),plasma.date_range_trigger(id),if pair { "range-calendar" } else { "day-calendar" })
+}
+
+pub fn DateRangeDemo.handle<Msg>(mut d: DateRangeDemo, parent: ui.Id, mut root: plasma.RootView,
+    mut cmds: ui.Cmds<Msg>, move event: DateRangeDemoEvent) {
+    let id = parent.child("dates")
+    let targets = [plasma.FocusTarget { id: plasma.date_range_trigger(id.child("single")) },
+        plasma.FocusTarget { id: plasma.date_range_trigger(id.child("pair")) }]
+    match move event {
+        .Single(e) => d.single.handle(date_popup(parent,false),mut root,mut cmds,targets,[],move e)
+        .Pair(e) => d.pair.handle(date_popup(parent,true),mut root,mut cmds,targets,WEEK,move e)
+    }
+}
+
+pub fn DateRangeDemo.draw<Msg>(d: DateRangeDemo, mut v: ui.View<Msg>, root: plasma.RootView, width: f32,
+    p: plasma.Palette, send: fn(move DateRangeDemoEvent) -> Msg) {
+    let parent = v.scope_id()
+    let group = v.open_col("dates",ui.Box { w: .Fixed(width),gap: 12.0,pad: ui.Insets.all(6.0) })
+    plasma.typography(mut v,"hint","Jan 10 – Mar 20, 2024. No Sundays.",.Caption,p)
+    d.single.render(mut v,"single",date_popup(parent,false),root,[],p,{ move e => send(.Single(move e)) })
+    plasma.rule(mut v,"divider",p)
+    plasma.typography(mut v,"range-hint","Pick the start, then the end.",.Caption,p)
+    d.pair.render(mut v,"pair",date_popup(parent,true),root,WEEK,p,{ move e => send(.Pair(move e)) })
+    v.end(move group)
+}
+
+pub fn DateRangeDemo.panels<Msg>(d: DateRangeDemo, mut v: ui.View<Msg>, parent: ui.Id, root: plasma.RootView,
+    p: plasma.Palette, send: fn(move DateRangeDemoEvent) -> Msg) {
+    d.single.panel(mut v,"day-calendar",date_popup(parent,false),root,p,{ move e => send(.Single(move e)) })
+    d.pair.panel(mut v,"range-calendar",date_popup(parent,true),root,p,{ move e => send(.Pair(move e)) })
+}
+
+pub fn DateRangeDemo.settle<Msg>(mut d: DateRangeDemo, parent: ui.Id, root: plasma.RootView, mut scene: ui.Scene<Msg>,
+    rtl: bool = false) -> Option<DateRangeDemoEvent> {
+    if move d.single.settle(date_popup(parent,false),root,mut scene,rtl) is .Some(e) { return .Some(.Single(move e)) }
+    if move d.pair.settle(date_popup(parent,true),root,mut scene,rtl) is .Some(e) { return .Some(.Pair(move e)) }
+    .None
+}
+
+pub fn DateRangeDemo.host<Msg>(mut d: DateRangeDemo, parent: ui.Id, root: plasma.RootView, scene: ui.Scene<Msg>,
+    ev: ui.engine.HostEvent) -> plasma.DismissRoute {
+    let a = d.single.host(date_popup(parent,false),root,scene,ev)
+    if a is .Pass { return d.pair.host(date_popup(parent,true),root,scene,ev) }
+    a
+}
+
+pub fn DateRangeDemo.dismiss(parent: ui.Id, request: plasma.DismissRequest) -> DateRangeDemoEvent {
+    if request.layer.panel == date_popup(parent,true).panel() { .Pair(.Dismiss(request)) }
+    else { .Single(.Dismiss(request)) }
+}

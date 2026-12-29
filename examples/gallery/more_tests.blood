@@ -72,6 +72,128 @@ test "a toolbar menu opens above the page and goes away with it" {
     }
 }
 
+test "Back scrolls a short window to the opened example and focuses it" {
+    for page in gallery.MORE_PAGES {
+        let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true, page } }
+        let w = ui.Scene.new<gallery.Msg>(480.0,300.0)
+        picker_steps(mut w,mut s)
+        ui.dispatch_with(mut w,mut s,.More(.Back),gallery.draw,gallery.on)
+        picker_steps(mut w,mut s)
+        assert w.focused() == gallery.more_entry(page) && s.more.from == .Index
+    }
+}
+
+test "focus from a screen reader scrolls a partly hidden entry into view and a press does not" {
+    let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true } }
+    let w = ui.Scene.new<gallery.Msg>(480.0,300.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    for page in gallery.MORE_PAGES {
+        let entry = gallery.more_entry(page)
+        w.input_with(mut s,.Focus(entry),gallery.draw,gallery.on)
+        assert w.focused() == entry
+        gallery.settle_reveal(mut s,mut w)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        let view = w.rect_of(gallery.body_id(14)) ?? ui.Rect.zero()
+        let r = w.rect_of(entry) ?? ui.Rect.zero()
+        assert r.h > 0.0 && r.y >= view.y && r.y+r.h <= view.y+view.h
+    }
+    // A wheel may leave the control again.
+    let at = w.scroll_of(gallery.body_id(14))
+    gallery.settle_reveal(mut s,mut w)
+    assert w.scroll_of(gallery.body_id(14)) == at
+    let pressed = false
+    for tall in 0..8u64 {
+        // Some height leaves an entry half in view.
+        let t = gallery.State { page: 14, more: gallery.MoreDemo { active: true } }
+        let short = ui.Scene.new<gallery.Msg>(480.0,300.0+tall.to_f32()*6.0)
+        let _ = short.step_with(t,mut sh,ui.OutlineText {},gallery.draw)
+        let view = short.rect_of(gallery.body_id(14)) ?? ui.Rect.zero()
+        for page in gallery.MORE_PAGES {
+            let r = short.rect_of(gallery.more_entry(page)) ?? ui.Rect.zero()
+            let edge = view.y+view.h
+            if !(r.y+3.0 < edge && r.y+r.h > edge+3.0) { continue }
+            short.input_with(mut t,.Down { x: r.x+20.0,y: (r.y+edge)*0.5 },gallery.draw,gallery.on)
+            gallery.settle_reveal(mut t,mut short)
+            assert short.focused() == gallery.more_entry(page) && short.scroll_of(gallery.body_id(14)) == 0.0
+            pressed = true
+            break
+        }
+    }
+    assert pressed
+}
+
+test "Tab reaches every example in a short window, both ways" {
+    let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true } }
+    let w = ui.Scene.new<gallery.Msg>(480.0,300.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let n = gallery.MORE_PAGES.len
+    w.input_with(mut s,.Focus(gallery.more_entry(gallery.MORE_PAGES[0])),gallery.draw,gallery.on)
+    for i in 0..2*n-1 {
+        let at = if i < n { i } else { 2*n-2-i }
+        assert w.focused() == gallery.more_entry(gallery.MORE_PAGES[at])
+        gallery.settle_reveal(mut s,mut w)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        w.input_with(mut s,.Key { key: .Tab,mods: ui.Mods { shift: i+1 >= n } },gallery.draw,gallery.on)
+    }
+}
+
+priv fn picker_steps(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State) {
+    let sh = ui.FakeShell {}
+    for _ in 0..5u64 {
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        gallery.settle_more(mut s,mut w)
+    }
+}
+
+test "select, combobox and calendar popups open on their pages and go away with them" {
+    let root = gallery.more_root()
+    for page in [gallery.MorePage.Choice,.Find,.Dates] {
+        let opener = match page {
+            .Choice => gallery.output_menu(root,false).id()
+            .Find => gallery.combo_id(root).child("head").child("show")
+            _ => plasma.date_range_trigger(root.child("dates").child("pair"))
+        }
+        for leave in 0..4u64 {
+            let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true, page } }
+            let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+            picker_steps(mut w,mut s)
+            w.input_with(mut s,.Focus(opener),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+            picker_steps(mut w,mut s)
+            assert s.root.overlay_count() == 1
+            if leave == 3 {
+                let escape = ui.engine.HostEvent { kind: ui.engine.EV_KEY,mods: 0,a: 27,b: 0,t_ns: 0 }
+                assert gallery.filter_layer(mut s,mut w,escape)
+                picker_steps(mut w,mut s)
+                assert w.focused() == if page == .Find { plasma.combo_field(gallery.combo_id(root)) } else { opener }
+            } else {
+                ui.dispatch_with(mut w,mut s,if leave == 0 { .More(.Back) } else if leave == 1 { .Page(3) } else { .Reset },gallery.draw,gallery.on)
+                picker_steps(mut w,mut s)
+            }
+            assert s.root.overlay_count() == 0
+        }
+    }
+}
+
+test "the combobox page answers a search by itself, and only while it is open" {
+    let s = gallery.State { page: 14, more: gallery.MoreDemo { active: true, page: .Find } }
+    let w = ui.Scene.new<gallery.Msg>(820.0,486.0)
+    let root = gallery.more_root()
+    picker_steps(mut w,mut s)
+    assert gallery.finds_wakeup(s) is .Idle
+    w.input_with(mut s,.Focus(gallery.combo_id(root).child("head").child("show")),gallery.draw,gallery.on)
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    picker_steps(mut w,mut s)
+    assert s.more.find.box.phase() == .Loading && gallery.finds_wakeup(s) is .At { deadline_ns } && deadline_ns == s.more.find.due
+    assert !gallery.finds_tick(s,s.more.find.due-1) && gallery.finds_tick(s,s.more.find.due)
+    s.more.find.due = 1
+    picker_steps(mut w,mut s)
+    assert s.more.find.box.phase() == .Ready && gallery.finds_wakeup(s) is .Idle
+}
+
 test "every page on the More index fits a wide window and never spills sideways" {
     for width in [820.0f32,480.0] {
         for density in [plasma.Density.Regular,.Compact] {
