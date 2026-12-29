@@ -1,0 +1,269 @@
+namespace plasma
+
+/// Short unique titles and stable nonzero IDs. Locked panels are also required.
+pub struct DockPanel { id: u64, title: str, locked: bool = false, required: bool = false }
+
+/// Leading and trailing follow reading direction. Tab indices are final positions.
+@derive(Copy)
+pub enum DockSite { Tab(u64), Leading, Trailing, Above, Below }
+
+@derive(Copy)
+struct DockNode {
+    tabs: [u64;4] = [0u64;4]
+    count: u64 = 0
+    active: u64 = 0
+    a: u64 = 0
+    b: u64 = 0
+}
+
+@derive(Copy)
+struct DockCut { column: bool = false, percent: u64 = 50 }
+
+/// Four leaves imply at most three binary splits and three levels below root.
+/// Slot zero means absent. Node indices are valid only within one revision.
+pub struct DockLayout {
+    priv nodes: [DockNode;8] = [DockNode {};8]
+    priv cuts: [DockCut;8] = [DockCut {};8]
+    priv root: u64 = 1
+    priv current: u64 = 1
+    priv serial: u64 = 0
+    priv catalog: Vec<DockPanel> = []
+}
+
+pub fn DockLayout.new(panels: [DockPanel]) -> DockLayout {
+    let d = DockLayout {}
+    if panels.len > 4 { return move d }
+    for i in 0..panels.len {
+        let p = panels[i]
+        if p.id == 0 || std.text.trim_start_view(p.title).len() == 0 { return DockLayout {} }
+        for j in 0..i {
+            if panels[j].id == p.id || panels[j].title == p.title { return DockLayout {} }
+        }
+        d.catalog.push(p.clone())
+        d.nodes[1].tabs[i] = p.id
+        d.nodes[1].count += 1
+    }
+    d.nodes[1].active = d.nodes[1].tabs[0]
+    move d
+}
+
+fn DockLayout.find(d: DockLayout, id: u64) -> u64 {
+    for i in 0..d.catalog.len() { if d.catalog[i].id == id { return i } }
+    d.catalog.len()
+}
+
+pub fn DockLayout.revision(d: DockLayout) -> u64 { d.serial }
+pub fn DockLayout.root_index(d: DockLayout) -> u64 { d.root }
+pub fn DockLayout.current_group(d: DockLayout) -> u64 { d.current }
+pub fn DockLayout.selected(d: DockLayout, group: u64) -> u64 {
+    if group < 8 { d.nodes[group].active } else { 0 }
+}
+
+pub fn DockLayout.group_of(d: DockLayout, id: u64) -> u64 {
+    for i in 1u64..8u64 {
+        for j in 0..d.nodes[i].count { if d.nodes[i].tabs[j] == id { return i } }
+    }
+    0
+}
+
+pub fn DockLayout.activate(mut d: DockLayout, id: u64) -> bool {
+    let g = d.group_of(id)
+    if g == 0 { return false }
+    d.current = g
+    d.nodes[g].active = id
+    d.serial += 1
+    true
+}
+
+priv fn DockLayout.replace_node(mut d: DockLayout, old: u64, next: u64) {
+    if d.root == old { d.root = next; return }
+    for i in 1u64..8u64 {
+        if d.nodes[i].a == old { d.nodes[i].a = next; return }
+        if d.nodes[i].b == old { d.nodes[i].b = next; return }
+    }
+}
+
+// Splice the sibling into the parent's place when the last tab leaves.
+priv fn DockLayout.detach(mut d: DockLayout, g: u64, id: u64, keep: bool) {
+    let n = d.nodes[g]
+    let at = 0u64
+    for i in 0..n.count {
+        if n.tabs[i] != id { n.tabs[at] = n.tabs[i]; at += 1 }
+    }
+    n.tabs[at] = 0
+    n.count = at
+    if n.active == id { n.active = n.tabs[0] }
+    d.nodes[g] = n
+    if at > 0 || g == d.root || keep { return }
+    for i in 1u64..8u64 {
+        let parent = d.nodes[i]
+        if parent.a != g && parent.b != g { continue }
+        let sibling = if parent.a == g { parent.b } else { parent.a }
+        d.replace_node(i,sibling)
+        d.nodes[i] = DockNode {}
+        if d.current == g {
+            while d.nodes[sibling].a != 0 { sibling = d.nodes[sibling].a }
+            d.current = sibling
+        }
+        return
+    }
+}
+
+pub fn DockLayout.close(mut d: DockLayout, id: u64) -> bool {
+    let g = d.group_of(id)
+    if g == 0 || d.catalog[d.find(id)].locked { return false }
+    d.detach(g,id,false)
+    d.serial += 1
+    true
+}
+
+priv fn DockLayout.insert_tab(mut d: DockLayout, g: u64, id: u64, index: u64) {
+    let n = d.nodes[g]
+    let j = n.count
+    while j > index { n.tabs[j] = n.tabs[j-1]; j -= 1 }
+    n.tabs[index] = id
+    n.count += 1
+    n.active = id
+    d.nodes[g] = n
+    d.current = g
+    d.serial += 1
+}
+
+pub fn DockLayout.reopen(mut d: DockLayout, id: u64) -> bool {
+    if d.find(id) == d.catalog.len() || d.group_of(id) != 0 { return false }
+    let g = d.current
+    let at = d.nodes[g].count
+    d.insert_tab(g,id,at)
+    true
+}
+
+fn DockLayout.accepts(d: DockLayout, id: u64, g: u64, site: DockSite) -> bool {
+    let from = d.group_of(id)
+    if from == 0 || g >= 8 || d.nodes[g].count == 0 || d.catalog[d.find(id)].locked { return false }
+    let others = d.nodes[g].count
+    if from == g { others -= 1 }
+    if site is .Tab(i) { return i <= others }
+    others > 0
+}
+
+pub fn DockLayout.place(mut d: DockLayout, id: u64, group: u64, site: DockSite) -> bool {
+    if !d.accepts(id,group,site) { return false }
+    let from = d.group_of(id)
+    d.detach(from,id,from == group)
+    if site is .Tab(index) { d.insert_tab(group,id,index); return true }
+    let branch = 0u64
+    let leaf = 0u64
+    for i in 1u64..8u64 {
+        if d.nodes[i].count != 0 || d.nodes[i].a != 0 { continue }
+        if branch == 0 { branch = i } else { leaf = i; break }
+    }
+    d.replace_node(group,branch)
+    let first = site is .Leading | .Above
+    d.nodes[branch] = DockNode { a: if first { leaf } else { group },b: if first { group } else { leaf } }
+    d.cuts[branch] = DockCut { column: site is .Above | .Below }
+    d.insert_tab(leaf,id,0)
+    true
+}
+
+pub fn DockLayout.resize(mut d: DockLayout, split: u64, percent: u64) -> bool {
+    if split >= 8 || d.nodes[split].a == 0 || percent == 0 || percent >= 100 { return false }
+    d.cuts[split].percent = percent
+    d.serial += 1
+    true
+}
+
+// Preorder decimal records. 0,count,active,ids... or 1|2,percent,left,right.
+// Active is a panel ID. The final field identifies the foreground panel.
+priv fn DockLayout.write_node(d: DockLayout, i: u64, mut out: str) {
+    let n = d.nodes[i]
+    if n.a == 0 {
+        out.push("0,${n.count},${n.active},")
+        for j in 0..n.count { out.push("${n.tabs[j]},") }
+    } else {
+        out.push(if d.cuts[i].column { "2," } else { "1," })
+        out.push("${d.cuts[i].percent},")
+        d.write_node(n.a,mut out)
+        d.write_node(n.b,mut out)
+    }
+}
+
+pub fn DockLayout.save(d: DockLayout) -> str {
+    let out = "D1,"
+    d.write_node(d.root,mut out)
+    out.push("${d.nodes[d.current].active},")
+    move out
+}
+
+@derive(Copy)
+struct DockReader { pos: u64 = 0, used: u64 = 0, count: u64 = 0 }
+
+priv fn DockReader.number(mut r: DockReader, text: str) -> Option<u64> {
+    let start = r.pos
+    let x = 0u64
+    while r.pos < text.len {
+        let b = text.byte(r.pos)
+        r.pos += 1
+        if b == 44 && r.pos > start+1 { return .Some(x) }
+        if b < 48 || b > 57 || (r.pos > start+1 && x == 0) { return .None }
+        let digit = b.to_u64()-48
+        if x > (std.u64.MAX-digit)/10 { return .None }
+        x = x*10+digit
+    }
+    .None
+}
+
+priv fn DockReader.read_node(mut r: DockReader, text: str, mut d: DockLayout, depth: u64) -> u64 {
+    if depth > 3 || r.used >= 7 { return 0 }
+    r.used += 1
+    let i = r.used
+    let kind = r.number(text) ?? return 0
+    let size = r.number(text) ?? return 0
+    if kind == 0 {
+        if size > 4-r.count || (size == 0 && depth != 0) { return 0 }
+        r.count += size
+        let active = r.number(text) ?? return 0
+        for j in 0..size {
+            let id = r.number(text) ?? return 0
+            if id == 0 || d.group_of(id) != 0 { return 0 }
+            d.nodes[i].tabs[j] = id
+            d.nodes[i].count += 1
+        }
+        if (size == 0 && active != 0) || (size > 0 && d.group_of(active) != i) { return 0 }
+        d.nodes[i].active = active
+    } else {
+        if kind > 2 || size == 0 || size >= 100 { return 0 }
+        let a = r.read_node(text,mut d,depth+1)
+        if a == 0 { return 0 }
+        let b = r.read_node(text,mut d,depth+1)
+        if b == 0 { return 0 }
+        d.nodes[i] = DockNode { a,b }
+        d.cuts[i] = DockCut { column: kind == 2,percent: size }
+    }
+    i
+}
+
+/// The receiver supplies inventory and fallback. Validate before pruning,
+/// including duplicates among unknown panels.
+pub fn DockLayout.restore(base: DockLayout, text: str) -> DockLayout {
+    if text.len > 256 || !std.text.starts_with(text,"D1,") { return base.clone() }
+    let r = DockReader { pos: 3 }
+    let d = DockLayout {}
+    if r.read_node(text,mut d,0) == 0 { return base.clone() }
+    let .Some(id) = r.number(text) else { return base.clone() }
+    if r.pos != text.len || (r.count == 0 && id != 0) { return base.clone() }
+    if r.count > 0 {
+        d.current = d.group_of(id)
+        if d.current == 0 || d.nodes[d.current].active != id { return base.clone() }
+    }
+    for p in base.catalog { d.catalog.push(p.clone()) }
+    for i in 1u64..8u64 {
+        let n = d.nodes[i]
+        for j in 0..n.count {
+            let key = n.tabs[j]
+            if d.find(key) == d.catalog.len() { d.detach(i,key,false) }
+        }
+    }
+    for p in base.catalog { if p.required || p.locked { let _ = d.reopen(p.id) } }
+    d.serial = base.serial+1
+    move d
+}

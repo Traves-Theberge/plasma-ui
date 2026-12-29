@@ -1,0 +1,70 @@
+namespace gallery
+
+priv fn editor_sample_tokens(line: str, incoming: u64) -> plasma.EditorTokens {
+    if incoming == 1 || line.starts_with("/*") {
+        let out = plasma.EditorTokens { state: if line.contains("*/") { 0 } else { 1 } }
+        out.spans.push(plasma.CodeSpan { start: 0,end: line.len,kind: .Comment })
+        return move out
+    }
+    plasma.EditorTokens { spans: plasma.code_tokens(line,["fn","let","return"]) }
+}
+
+priv fn editor_sample() -> Vec<plasma.Editor> {
+    let out: Vec<plasma.Editor> = []
+    let source = "fn mix() {\n    let gain = 2\n    return gain\n}\n\n/* Studio\n   monitor */\nmix()"
+    if move plasma.Editor.new(move source,4,10) is .Some(e) {
+        let _ = e.highlight(editor_sample_tokens)
+        let _ = e.diagnostic(2,"Check gain")
+        out.push(move e)
+    }
+    move out
+}
+
+pub struct EditorDemo { docs: Vec<plasma.Editor> = editor_sample() }
+
+@derive(Copy)
+pub enum EditorDemoEvent { Edit(plasma.EditorEvent), Undo, Redo, Lock, Find }
+
+pub fn editor_demo_id(parent: ui.Id) -> ui.Id { parent.child("editor").child("source") }
+
+priv fn EditorDemo.color(mut d: EditorDemo) { let _ = d.docs[0].highlight(editor_sample_tokens) }
+
+pub fn EditorDemo.handle<Msg>(mut d: EditorDemo, event: EditorDemoEvent, parent: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Edit(e) => { d.docs[0].handle(e); d.color(); return }
+        .Undo => d.docs[0].command(.Undo)
+        .Redo => d.docs[0].command(.Redo)
+        .Lock => { let locked = d.docs[0].read_only(); d.docs[0].set_read_only(!locked) }
+        .Find => { let _ = d.docs[0].find("gain") }
+    }
+    d.color()
+    cmds.focus(editor_demo_id(parent))
+}
+
+pub fn EditorDemo.host<Msg>(mut d: EditorDemo, mut scene: ui.Scene<Msg>, parent: ui.Id, input: ui.Input,
+    read: () -> Option<str>, write: str -> bool) -> bool {
+    if scene.focused() != editor_demo_id(parent) { return false }
+    if !d.docs[0].input(input,read,write) { return false }
+    d.color()
+    scene.invalidate()
+    true
+}
+
+pub fn EditorDemo.settle<Msg>(mut d: EditorDemo, mut scene: ui.Scene<Msg>, parent: ui.Id) -> bool {
+    let changed = d.docs[0].settle(mut scene,editor_demo_id(parent))
+    d.color()
+    changed
+}
+
+pub fn EditorDemo.draw<Msg>(d: EditorDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette, send: fn(EditorDemoEvent) -> Msg) {
+    let box = v.open_col("editor",ui.Box { w: .Fixed(width),gap: 9.0,pad: ui.Insets.all(6.0) })
+    let tools = v.open_row("tools",ui.Box { w: .Fill,gap: 6.0 })
+    plasma.Button { size: .Small,disabled: !d.docs[0].can_undo() }.render(mut v,"undo","Undo",p,send(.Undo))
+    plasma.Button { size: .Small,disabled: !d.docs[0].can_redo() }.render(mut v,"redo","Redo",p,send(.Redo))
+    plasma.Button { size: .Small }.render(mut v,"find","Find gain",p,send(.Find))
+    v.end(move tools)
+    d.docs[0].render(mut v,"source","Mixer code",width-12.0,p,{ e => send(.Edit(e)) })
+    plasma.Button { size: .Small }.render(mut v,"lock",if d.docs[0].read_only() { "Enable edits" } else { "Read only" },p,send(.Lock))
+    plasma.typography(mut v,"hint",if d.docs[0].rejected() { "File too large" } else { "Ctrl+M folds. Esc then Tab leaves." },.Caption,p)
+    v.end(move box)
+}

@@ -35,7 +35,9 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         return move cmds
     }
     if msg is .More(_) {
-        if s.page == SLIDER && s.root.depth() == 0 {
+        // Only the command dialog can speak for a page while it is modal.
+        let dialog = msg is .More(event) && event is .Palette(_)
+        if s.page == SLIDER && (s.root.depth() == 0 || dialog) {
             let p = s.palette()
             if move msg is .More(event) { s.more.handle(mut s.root,p,move event,mut cmds) }
         }
@@ -204,6 +206,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
     schedule.invalidate(timer.advance(mut state,now))
     schedule.invalidate(slides_tick(mut state,scene,now))
     schedule.invalidate(finds_tick(state,now))
+    schedule.invalidate(palette_tick(mut state,now))
     schedule.invalidate(state.prepare_direction(mut window))
     if state.media.active { schedule.invalidate(state.artwork.prepare(mut window)) }
     else { state.artwork.prepared = false }
@@ -215,7 +218,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
 pub fn poll_delay(state: State, appearance: Appearance, timer: DemoClock,
     schedule: plasma.WindowSchedule, now: u64) -> u64 {
     let visual = state.motion.slide.wakeup().join(state.motion.knob.wakeup()).join(timer.interval.wakeup()).join(timer.alert.wakeup()).join(state.surfaces.wakeup())
-        .join(state.notifications.queue.wakeup()).join(state.loading.clock.wakeup()).join(state.inputs.share_wakeup()).join(state.more.code.block.copy.wakeup()).join(state.more.talk.wakeup()).join(slides_wakeup(state)).join(finds_wakeup(state))
+        .join(state.notifications.queue.wakeup()).join(state.loading.clock.wakeup()).join(state.inputs.share_wakeup()).join(state.more.code.block.copy.wakeup()).join(state.more.talk.wakeup()).join(slides_wakeup(state)).join(finds_wakeup(state)).join(palette_wakeup(state))
     appearance.wait_ms(schedule.wakeup(visual).wait_ms(now,IDLE_MS))
 }
 
@@ -258,6 +261,7 @@ pub fn main() -> u8 {
             if prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
                 let kind = scene.step_host_with_deferred(state,mut window,draw)
                 settle_scroll(mut state,mut scene)
+                settle_text_view(mut state,mut scene,mut window)
                 let settled = settle_inputs(mut state,mut scene,window)
                 if settled || !(kind is .Idle) { window.encode(scene,kind) }
                 let next = scene.wants_frame()
@@ -273,7 +277,7 @@ pub fn main() -> u8 {
             }
             let after = std.perf.now_ns()
             let wait = poll_delay(state,appearance,timer,schedule,after)
-            if state.inputs.active || state.notifications.active || state.surfaces.active || state.page == 8 || state.shows_menus() || state.shows_bars() || state.shows_picker() || state.shows_nav() || state.shows_prompt() || state.shows_commands() || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
+            if state.inputs.active || state.notifications.active || state.surfaces.active || state.page == 8 || state.shows_menus() || state.shows_bars() || state.shows_picker() || state.shows_palette() || state.shows_nav() || state.shows_prompt() || state.shows_commands() || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
                 let count = window.poll_window(wait,mut events,mut scene,ui.OutlineText {})
                 for i in 0..count {
                     if state.inputs.active && filter_inputs(mut state,mut scene,window,events[i]) { continue }

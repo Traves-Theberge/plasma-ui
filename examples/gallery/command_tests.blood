@@ -215,6 +215,30 @@ test "commands are spoken with shortcut, position and state, and groups are head
     assert std.text.contains(w.a11y.speak(palette.child("said")),"Open recent, Ctrl+R, 2 of 15")
 }
 
+test "the highlighted command is announced while open and the one that ran after it closes" {
+    let s = commands()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    let (_,before) = s.feedback()
+    assert before == ""
+    open_commands(mut w,mut s)
+    let (_,first) = s.feedback()
+    assert first == "New note, Ctrl+N, 1 of 15"
+    palette_key(mut w,mut s,.Down)
+    let (_,second) = s.feedback()
+    assert second == "Open recent, Ctrl+R, 2 of 15"
+    ask(mut w,mut s,"nothing here")
+    let (_,none) = s.feedback()
+    assert none == plasma.Labels {}.empty
+    ask(mut w,mut s,"rename")
+    palette_key(mut w,mut s,.Enter)
+    let (_,ran) = s.feedback()
+    assert ran == "Rename"
+    open_commands(mut w,mut s)
+    palette_key(mut w,mut s,.Escape)
+    let (_,after) = s.feedback()
+    assert after == ""
+}
+
 test "the panel stays inside small and scaled windows in every theme" {
     let sizes: Vec<(f32,f32)> = [(480.0,300.0),(320.0,240.0),(900.0,640.0),(1600.0,1000.0)]
     for theme in 0..3u64 {

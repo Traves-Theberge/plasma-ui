@@ -1,0 +1,362 @@
+namespace gallery.tests
+
+priv enum PagesMsg { Demo(gallery.CommandPagesDemoEvent) }
+priv fn pages_root() -> plasma.RootView { plasma.RootView.new(ui.key("pages-test")) }
+priv fn pages_parent() -> ui.Id { ui.key("shell").child("page") }
+priv fn pages_open() -> ui.Id { gallery.command_pages_opener(pages_parent()) }
+priv fn pages_send(move e: gallery.CommandPagesDemoEvent) -> PagesMsg { .Demo(move e) }
+
+priv struct PagesApp {
+    demo: gallery.CommandPagesDemo = gallery.CommandPagesDemo.new()
+    root: plasma.RootView = pages_root()
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+    gone: bool = false
+    now: u64 = 100
+}
+
+priv fn pages_draw(a: PagesApp, mut v: ui.View<PagesMsg>) {
+    let style = plasma.direction_style(mut v,if a.rtl { .RightToLeft } else { .LeftToRight })
+    let shell = v.open_stack("shell",ui.Box { h: .Fill,style })
+    let page = v.open_col("page",ui.Box { h: .Fill })
+    if !a.gone { a.demo.draw(mut v,270.0,a.theme.palette(),pages_send) }
+    v.end(move page)
+    a.demo.layer(mut v,a.root,a.theme.palette(),pages_send)
+    v.end(move shell)
+}
+
+priv fn pages_on(mut a: PagesApp, move msg: PagesMsg, move cmds: ui.Cmds<PagesMsg>) -> ui.Cmds<PagesMsg> {
+    match move msg { .Demo(e) => a.demo.handle(pages_parent(),mut a.root,mut cmds,move e,a.now) }
+    move cmds
+}
+
+priv fn pages_step(mut w: ui.Scene<PagesMsg>, mut a: PagesApp) {
+    let shell = ui.FakeShell {}
+    for _ in 0..3u64 {
+        let _ = w.step_with(a,mut shell,ui.OutlineText {},pages_draw)
+        if move a.demo.settle(a.root,mut w) is .Some(e) {
+            ui.dispatch_with(mut w,mut a,.Demo(move e),pages_draw,pages_on)
+        }
+    }
+}
+
+priv fn pages_input(mut w: ui.Scene<PagesMsg>, mut a: PagesApp, ev: ui.Input) {
+    w.input_with(mut a,ev,pages_draw,pages_on)
+    pages_step(mut w,mut a)
+}
+
+priv fn pages_click(mut w: ui.Scene<PagesMsg>, mut a: PagesApp, id: ui.Id) {
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0 && r.h > 0.0
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    pages_input(mut w,mut a,.Move { x,y })
+    pages_input(mut w,mut a,.Down { x,y })
+    pages_input(mut w,mut a,.Up { x,y })
+}
+
+priv fn pages_key(mut w: ui.Scene<PagesMsg>, mut a: PagesApp, key: ui.KeyIn) {
+    pages_input(mut w,mut a,.Key { key })
+}
+
+priv fn pages_tick(mut w: ui.Scene<PagesMsg>, mut a: PagesApp) {
+    a.now += 180_000_000
+    assert a.demo.advance(a.now)
+    w.invalidate()
+    pages_step(mut w,mut a)
+}
+
+priv fn pages_said(w: ui.Scene<PagesMsg>, a: PagesApp) -> str {
+    w.a11y.speak(a.demo.palette.id().child("panel").child("said"))
+}
+
+test "command pages restore the query and highlight, skip disabled rows and run once" {
+    for pointer in [true,false] {
+        let a = PagesApp {}
+        let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+        pages_step(mut w,mut a)
+        if pointer { pages_click(mut w,mut a,pages_open()) }
+        else { pages_input(mut w,mut a,.Focus(pages_open())); pages_key(mut w,mut a,.Enter) }
+        let field = a.demo.palette.filter_id()
+        assert w.focused() == field && w.a11y.node(field) is .Some(n) && n.role is .TextField
+        assert std.text.contains(pages_said(w,a),"Mute audio, 1 of 3")
+        pages_input(mut w,mut a,.Commit { text: "audio" })
+        assert std.text.contains(pages_said(w,a),"Previous results")
+        assert w.a11y.node(a.demo.palette.command_id(1)) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        pages_key(mut w,mut a,.Enter)
+        pages_tick(mut w,mut a)
+        pages_key(mut w,mut a,.Down)
+        let child = a.demo.palette.command_id(2)
+        assert w.a11y.node(child) is .Some(n) && n.role is .Button && (n.flags & ui.SELECTED) != 0
+        if pointer { pages_click(mut w,mut a,child) } else { pages_key(mut w,mut a,.Enter) }
+        assert a.demo.palette.depth() == 2 && a.root.depth() == 1 && w.focused() == field
+        assert std.text.contains(pages_said(w,a),"Commands, Output")
+        assert std.text.contains(w.a11y.speak(field),"Find a device")
+        let back = a.demo.palette.id().child("panel").child("header").child("back")
+        assert w.a11y.speak(back) == "Back, button"
+        pages_input(mut w,mut a,.Commit { text: "z" })
+        pages_tick(mut w,mut a)
+        assert std.text.contains(pages_said(w,a),"No devices")
+        pages_key(mut w,mut a,.Backspace)
+        assert a.demo.palette.depth() == 2
+        if pointer { pages_click(mut w,mut a,back) } else { pages_key(mut w,mut a,.Backspace) }
+        assert a.demo.palette.query() == "audio" && a.demo.palette.active() == 2 && a.demo.wakeup() is .Idle
+        assert w.focused() == field
+        pages_key(mut w,mut a,.Enter)
+        let off = a.demo.palette.command_id(5)
+        assert w.a11y.node(off) is .Some(n) && (n.flags & ui.DISABLED) != 0
+        pages_click(mut w,mut a,off)
+        assert a.demo.palette.active() == 4
+        let last = a.demo.palette.command_id(6)
+        if pointer { pages_click(mut w,mut a,last) }
+        else { pages_key(mut w,mut a,.Down); pages_key(mut w,mut a,.Enter) }
+        assert a.demo.note == "Headphones" && a.root.depth() == 0 && w.focused() == pages_open()
+    }
+}
+
+test "select all replaces a whole page query and the field links the note" {
+    let a = PagesApp {}
+    let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+    pages_step(mut w,mut a)
+    pages_input(mut w,mut a,.Focus(pages_open()))
+    pages_key(mut w,mut a,.Enter)
+    let said = a.demo.palette.id().child("panel").child("said")
+    let .Some(node) = w.slab.v.decl.find(w.focused()) else { assert false; return }
+    let linked = false
+    for mark in w.slab.v.decl.marks.view_of() {
+        if mark.node == node && mark.extra == plasma.MARK_FIELD_STATE {
+            linked = (mark.aux0.to_u64() | (mark.aux1.to_u64() << 32u64)) == said.bits
+        }
+    }
+    assert linked
+    let long = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    pages_input(mut w,mut a,.Commit { text: long })
+    pages_tick(mut w,mut a)
+    pages_input(mut w,mut a,.Key { key: .Char { ch: 'a' },mods: ui.Mods { cmd: true } })
+    pages_input(mut w,mut a,.Commit { text: "z" })
+    assert a.demo.palette.query() == "z"
+}
+
+test "command pages retry by button or Enter and close the entire stack on Escape" {
+    for pointer in [true,false] {
+        let a = PagesApp {}
+        let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+        pages_step(mut w,mut a)
+        pages_click(mut w,mut a,pages_open())
+        pages_key(mut w,mut a,.Tab)
+        pages_key(mut w,mut a,.Enter)
+        pages_input(mut w,mut a,.Commit { text: "fail" })
+        pages_tick(mut w,mut a)
+        assert std.text.contains(pages_said(w,a),"Search failed")
+        let retry = a.demo.palette.id().child("panel").child("status").child("retry")
+        assert w.a11y.speak(retry) == "Retry, button"
+        if pointer { pages_click(mut w,mut a,retry) } else { pages_key(mut w,mut a,.Enter) }
+        assert a.demo.palette.phase() == .Ready && w.focused() == a.demo.palette.filter_id()
+        pages_key(mut w,mut a,.Escape)
+        assert a.root.depth() == 0 && w.focused() == pages_open() && a.demo.note == "Nothing run yet"
+    }
+}
+
+test "command pages consume outside clicks and retire a removed opener" {
+    let a = PagesApp {}
+    let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+    pages_step(mut w,mut a)
+    pages_click(mut w,mut a,pages_open())
+    let down = ui.engine.HostEvent { kind: ui.engine.EV_DOWN,mods: 0,a: 16,b: 16,t_ns: 0 }
+    let (taken,first) = a.demo.host(a.root,w,down)
+    assert taken && first is .None
+    let (up,msg) = a.demo.host(a.root,w,ui.engine.HostEvent { kind: ui.engine.EV_UP,..down })
+    assert up
+    if move msg is .Some(e) { ui.dispatch_with(mut w,mut a,.Demo(move e),pages_draw,pages_on) }
+    pages_step(mut w,mut a)
+    assert a.root.depth() == 0 && w.focused() == pages_open()
+    pages_click(mut w,mut a,pages_open())
+    a.gone = true
+    w.invalidate()
+    pages_step(mut w,mut a)
+    assert a.root.depth() == 0 && w.rect_of(pages_open()) is .None
+}
+
+priv fn pages_ticket(mut a: PagesApp) -> u64 {
+    let due = a.now+180_000_000
+    assert a.demo.wakeup() is .At { deadline_ns } && deadline_ns == due
+    assert a.demo.palette.advance(due-1) is .None
+    a.now = due
+    let effect = a.demo.palette.advance(due)
+    assert a.demo.wakeup() is .Idle && a.demo.palette.advance(due) is .None
+    if move effect is .Search(ticket,page,q) {
+        assert q == a.demo.palette.query() && page == 1
+        return ticket
+    }
+    0
+}
+
+test "command search invalidates in flight requests immediately and preserves stable IDs" {
+    let a = PagesApp {}
+    let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+    pages_step(mut w,mut a)
+    pages_click(mut w,mut a,pages_open())
+    pages_key(mut w,mut a,.Down)
+    pages_input(mut w,mut a,.Commit { text: "a" })
+    let old = pages_ticket(mut a)
+    assert old != 0
+    pages_input(mut w,mut a,.Commit { text: "b" })
+    assert !a.demo.palette.fail(old) && !a.demo.palette.resolve(old,[])
+    let current = pages_ticket(mut a)
+    assert a.demo.palette.resolve(current,[plasma.CommandResult { id: 3,label: "Other" },
+        plasma.CommandResult { id: 1,label: "First" },plasma.CommandResult { id: 2,label: "Second" }])
+    assert !a.demo.palette.fail(current) && a.demo.palette.active() == 2
+    w.invalidate()
+    pages_step(mut w,mut a)
+    assert std.text.contains(pages_said(w,a),"Second, 3 of 3")
+    pages_input(mut w,mut a,.Commit { text: "c" })
+    let next = pages_ticket(mut a)
+    assert a.demo.palette.resolve(next,[plasma.CommandResult { id: 2,label: "Second",disabled: true },
+        plasma.CommandResult { id: 3,label: "Other" }])
+    assert a.demo.palette.active() == 3
+    w.invalidate()
+    pages_step(mut w,mut a)
+    pages_input(mut w,mut a,.Commit { text: "d" })
+    let pending = pages_ticket(mut a)
+    pages_key(mut w,mut a,.Escape)
+    assert !a.demo.palette.resolve(pending,[])
+}
+
+test "command pages reject invalid batches" {
+    let item = plasma.CommandResult { id: 1,label: "One" }
+    for bad in [plasma.CommandResult { id: 0,label: "Zero" },plasma.CommandResult { id: 2,label: " " },
+        plasma.CommandResult { id: 1,label: "Two" },plasma.CommandResult { id: 2,label: "One" },
+        plasma.CommandResult { id: 2,label: "Two",child: .Some(plasma.CommandPage { id: 0,title: "" }) }] {
+        let a = PagesApp {}
+        let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+        pages_step(mut w,mut a)
+        pages_click(mut w,mut a,pages_open())
+        pages_input(mut w,mut a,.Commit { text: "a" })
+        let ticket = pages_ticket(mut a)
+        assert !a.demo.palette.resolve(ticket,[item.clone(),bad.clone()]) && a.demo.palette.phase() == .Failed
+    }
+}
+
+test "command pages fit narrow windows in both directions, themes and densities" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let a = PagesApp { rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+                pages_step(mut w,mut a)
+                pages_click(mut w,mut a,pages_open())
+                pages_key(mut w,mut a,.Down)
+                pages_key(mut w,mut a,.Enter)
+                for stage in 0..3u64 {
+                    if stage == 1 { pages_input(mut w,mut a,.Commit { text: "fail" }) }
+                    if stage == 2 { pages_tick(mut w,mut a) }
+                    for id in w.slab.v.decl.id {
+                        let r = w.rect_of(id) ?? ui.Rect.zero()
+                        assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "command pages allocate nothing over 100 warm redraws" {
+    let a = PagesApp {}
+    let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+    let shell = ui.FakeShell {}
+    for stage in 0..5u64 {
+        if stage == 1 { pages_click(mut w,mut a,pages_open()) }
+        if stage == 2 { pages_key(mut w,mut a,.Down); pages_key(mut w,mut a,.Enter) }
+        if stage == 3 { pages_input(mut w,mut a,.Commit { text: "fail" }) }
+        if stage == 4 { pages_tick(mut w,mut a) }
+        for _ in 0..10u64 { w.invalidate(); let _ = w.step_with(a,mut shell,ui.OutlineText {},pages_draw) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { w.invalidate(); let _ = w.step_with(a,mut shell,ui.OutlineText {},pages_draw) }
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "a delayed activation cannot run a filtered-out legacy command" {
+    let s = gallery.State { page: gallery.KEYBOARD }
+    s.commands.active = true
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+    w.input_with(mut s,.Activate { id: gallery.commands_opener() },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+    let id = s.commands.palette.command_id(3)
+    let (driver,first) = ui.engine.InputDriver.begin_input_with_meta(mut w,.Activate { id },1,ui.engine.InputMeta {})
+    let pump = first
+    let delayed: Option<gallery.Msg> = .None
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => { gallery.draw(s,mut w.draft); pump = driver.after_draw(mut w) }
+            .On { msg } => { delayed = .Some(move msg); break }
+        }
+    }
+    assert delayed is .Some(_)
+    w.input_with(mut s,.Commit { text: "zoom" },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+    assert std.text.contains(w.a11y.speak(s.commands.palette.id().child("panel").child("said")),"Zoom in")
+    if move delayed is .Some(msg) { ui.dispatch_with(mut w,mut s,move msg,gallery.draw,gallery.on) }
+    assert s.commands.copies == 0 && s.commands.palette.is_open(s.root)
+}
+
+priv fn pages_deeper(mut a: PagesApp, move msg: PagesMsg, move cmds: ui.Cmds<PagesMsg>) -> ui.Cmds<PagesMsg> {
+    if move msg is .Demo(e) && move e is .Send(action) {
+        let order = [plasma.FocusTarget { id: pages_open() }]
+        let _ = a.demo.palette.handle(mut a.root,mut cmds,move action,order,a.now)
+        if move a.demo.palette.advance(a.now) is .Search(ticket,_,_) {
+            let page = plasma.CommandPage { id: 2,title: "More" }
+            assert a.demo.palette.resolve(ticket,[plasma.CommandResult { id: 2,label: "Next",child: .Some(move page) }])
+        }
+    }
+    move cmds
+}
+
+test "command pages bound recursive branches without nesting modal scopes" {
+    let a = PagesApp {}
+    let w = ui.Scene.new<PagesMsg>(270.0,400.0)
+    pages_step(mut w,mut a)
+    pages_click(mut w,mut a,pages_open())
+    pages_key(mut w,mut a,.Down)
+    for depth in 2..9u64 {
+        w.input_with(mut a,.Key { key: .Enter },pages_draw,pages_deeper)
+        pages_step(mut w,mut a)
+        assert a.demo.palette.depth() == depth && a.root.depth() == 1
+    }
+    let next = a.demo.palette.command_id(2)
+    assert w.a11y.node(next) is .Some(n) && (n.flags & ui.DISABLED) != 0
+    pages_key(mut w,mut a,.Enter)
+    assert a.demo.palette.depth() == 8
+    pages_key(mut w,mut a,.Escape)
+    assert a.root.depth() == 0 && w.focused() == pages_open()
+}
+
+test "command pages work through the gallery shell and announce the highlighted command" {
+    let w = ui.Scene.new<gallery.Msg>(720.0,480.0)
+    let s = gallery.State { page: 14 }
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+    ui.dispatch_with(mut w,mut s,.More(.Show),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+    ui.dispatch_with(mut w,mut s,.More(.Open(.Palette)),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+    ui.dispatch_with(mut w,mut s,.More(.Palette(.Open)),gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+    assert s.root.depth() == 1
+    w.invalidate()
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+    let (_,first) = s.feedback()
+    assert std.text.contains(first,"Mute audio")
+    w.input_with(mut s,.Focus(s.more.command.palette.filter_id()),gallery.draw,gallery.on)
+    w.input_with(mut s,.Key { key: .Down },gallery.draw,gallery.on)
+    let (_,next) = s.feedback()
+    assert std.text.contains(next,"Audio output, opens page")
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    assert s.more.command.palette.depth() == 2
+    // Page controls behind the dialog stay inert.
+    ui.dispatch_with(mut w,mut s,.More(.Back),gallery.draw,gallery.on)
+    assert s.more.page == .Palette
+}

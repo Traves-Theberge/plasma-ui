@@ -1,0 +1,326 @@
+namespace plasma
+
+@derive(Copy)
+pub enum EditorEvent {
+    Focus(bool), Release, Wheel(f32), Key(ui.KeyIn,ui.Mods)
+    Hit { slot: u64, column: u64, gutter: bool, extend: bool, drag: bool }
+}
+
+fn Editor.column(e: Editor, row: u64, at: u64) -> u64 {
+    let raw = e.rows[row].raw
+    let end = at.saturating_sub(e.rows[row].start)
+    let col = 0u64
+    let i = 0u64
+    while i < raw.len && i < end {
+        col += if raw.byte(i) == 9 { e.tab-col%e.tab } else { 1u64 }
+        i = raw.next_grapheme(i)
+    }
+    col
+}
+
+priv fn Editor.offset(e: Editor, row: u64, col: u64) -> u64 {
+    let raw = e.rows[row].raw
+    let x = 0u64
+    let i = 0u64
+    while i < raw.len && x < col {
+        x += if raw.byte(i) == 9 { e.tab-x%e.tab } else { 1u64 }
+        i = raw.next_grapheme(i)
+    }
+    e.rows[row].start+i
+}
+
+pub fn Editor.handle(mut e: Editor, event: EditorEvent) {
+    match event {
+        .Focus(on) => if !on { e.dragging = false; e.leaving = false; e.joining = false }
+        .Release => e.dragging = false
+        .Wheel(dy) => {
+            if dy < 0.0 { e.top = e.top.saturating_sub(3) }
+            if dy > 0.0 { e.top = std.num.min<u64>(e.top+3,e.visible.len().saturating_sub(e.page)) }
+        }
+        .Key(key,mods) => { let _ = e.key(key,mods) }
+        .Hit { slot,column,gutter,extend,drag } => {
+            if slot >= e.visible.len() || (drag && !e.dragging) { return }
+            let row = e.visible[slot]
+            let at = e.offset(row,column)
+            let anchor = if extend || drag { e.pos.anchor } else { at }
+            e.dragging = !gutter || drag
+            e.select(anchor,at)
+            if gutter && !drag { e.command(.Fold) }
+        }
+    }
+}
+
+// Escape arms one ordinary Tab traversal. Ctrl+M toggles the fold,
+// Ctrl+] jumps to the matching bracket. Alt+arrows move a line.
+priv fn Editor.key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    if e.composing() {
+        if key is .Escape { e.unmark() }
+        return !(key is .Tab)
+    }
+    if key is .Tab && e.leaving { return false }
+    e.leaving = key is .Escape
+    if key is .Escape { return true }
+    let ctrl = mods.ctrl || mods.cmd
+    let n = e.doc.len()
+    let c = e.pos.caret
+    let (a,b) = e.limits()
+    let row = e.row_at(c)
+    if ctrl && key is .Char { ch } {
+        match ch {
+            65 | 97 => e.select(0,n)
+            90 | 122 => e.command(if mods.shift { .Redo } else { .Undo })
+            89 | 121 => e.command(.Redo)
+            77 | 109 => e.command(.Fold)
+            68 | 100 => e.command(.Duplicate)
+            47 => e.command(.Comment)
+            93 => e.command(.Match)
+            _ => return false
+        }
+        return true
+    }
+    if mods.opt && key is .Up | .Down {
+        e.command(if key is .Up { .MoveUp } else { .MoveDown })
+        return true
+    }
+    if mods.opt || (ctrl && !(key is .Home | .End)) { return false }
+    let dest = c
+    match key {
+        .Home => dest = if ctrl { 0 } else { e.rows[row].start }
+        .End => dest = if ctrl { n } else { e.rows[row].start+e.rows[row].raw.len }
+        .Left => dest = if !mods.shift && a < b { a } else { ui.doc.boundary(e.value(),c.saturating_sub(1),.Before) }
+        .Right => dest = if !mods.shift && a < b { b } else { ui.doc.boundary(e.value(),c+1,.After) }
+        .Up | .Down | .PageUp | .PageDown => {
+            let step = if key is .Up | .Down { 1u64 } else { e.page }
+            let target = if key is .Up | .PageUp { row.saturating_sub(step) } else { std.num.min<u64>(row+step,e.rows.len()-1) }
+            dest = e.offset(target,e.column(row,c))
+        }
+        .Enter => { e.command(.Enter); return true }
+        .Tab => { e.command(if mods.shift { .Outdent } else { .Indent }); return true }
+        .Backspace | .Delete => {
+            if e.locked { return true }
+            let lo = if a == b && key is .Backspace { ui.doc.boundary(e.value(),a.saturating_sub(1),.Before) } else { a }
+            let hi = if a == b && key is .Delete { ui.doc.boundary(e.value(),b+1,.After) } else { b }
+            let _ = e.replace_range(lo,hi,"",ui.doc.Selection { anchor: lo,caret: lo },false)
+            return true
+        }
+        .Space | .Char { .. } => {
+            let .Some(text) = textarea_insert(ui.Input.Key { key,mods }) else { return false }
+            let _ = e.splice(text,true)
+            return true
+        }
+        _ => return false
+    }
+    e.select(if mods.shift { e.pos.anchor } else { dest },dest)
+    true
+}
+
+/// Route focused platform input before ordinary scene shortcuts. Composition
+/// is a projection only. A commit replaces the original selection once.
+pub fn Editor.input(mut e: Editor, input: ui.Input, read: () -> Option<str>, write: str -> bool) -> bool {
+    match input {
+        .Key { key,mods } => {
+            let edit = ui.edit_key(key,mods)
+            if !e.composing() && edit is .Copy | .Cut | .Paste {
+                if edit is .Paste {
+                    if !e.locked && read() is .Some(text) && text.len > 0 { let _ = e.insert(text) }
+                } else if !e.locked || edit is .Copy {
+                    let chosen = e.selected()
+                    if chosen.len > 0 && write(chosen) && edit is .Cut { let _ = e.insert("") }
+                }
+                return true
+            }
+            e.key(key,mods)
+        }
+        .Commit { text,composed } => {
+            let typing = !composed && !e.composing() && text.len > 0 && text.next_grapheme(0) == text.len
+            e.unmark()
+            if text.len > 0 { let _ = e.splice(text,typing) }
+            true
+        }
+        .Preedit { text,cursor_start,cursor_end } => {
+            if e.locked { return true }
+            e.joining = false
+            let (a,b) = e.limits()
+            e.full = text.len > EDITOR_BYTES-(e.doc.len()-(b-a))
+            if text.len == 0 || e.full { e.unmark(); return true }
+            let out = ""
+            out.push(e.value()[0..a])
+            out.push(text)
+            out.push(e.value()[b..e.doc.len()])
+            e.preview = move out
+            e.marked = text.clone()
+            e.clause = ui.doc.Selection { anchor: a+ui.doc.boundary(text,cursor_start.to_u64(),.Before),
+                caret: a+ui.doc.boundary(text,cursor_end.to_u64(),.Before) }
+            e.index_rows(0)
+            true
+        }
+        _ => false
+    }
+}
+
+@derive(Copy)
+priv struct EditorGeometry { cell: f32, gutter: f32, height: f32, columns: u64, left: u64 }
+
+priv fn Editor.geometry<Msg>(e: Editor, mut v: ui.View<Msg>, width: f32, p: Palette) -> EditorGeometry {
+    let cell = std.num.max<f32>(1.0,code_cell(mut v,p))
+    let gutter = code_digits(mut v,p,e.rows.len())+cell*2.0+8.0
+    let columns = std.num.max<u64>(1,(std.num.max<f32>(0.0,width-gutter-5.0)/cell).to_u64())
+    let left = e.column(e.line()-1,e.head()).saturating_sub(columns)
+    EditorGeometry { cell,gutter,height: code_height(p),columns,left }
+}
+
+priv fn editor_mark<Msg>(mut v: ui.View<Msg>, key: str, g: EditorGeometry, a: u64, b: u64, style: ui.StyleId) {
+    let x = std.num.max<u64>(g.left,a)
+    let end = std.num.min<u64>(g.left+g.columns,b)
+    if end > x { text_mark(mut v,key,(x-g.left).to_f32()*g.cell,(end-x).to_f32()*g.cell,style) }
+}
+
+priv fn Editor.draw_row<Msg>(e: Editor, mut v: ui.View<Msg>, i: u64, g: EditorGeometry, p: Palette, focused: bool) {
+    let current = i+1 == e.line()
+    let bg = if current { v.style(ui.Style { bg: .Some(ink(p.control)) }) } else { ui.StyleId.none() }
+    let row = v.open_row_at("line",i,ui.Box { w: .Fill,h: .Fixed(g.height),align: .Center,style: bg })
+    let size = p.tokens.type_scale.body
+    let muted = type_style(mut v,size,ui.FACE_MONO,if current { p.text } else { p.muted })
+    let alert = type_style(mut v,size,ui.FACE_MONO,p.error)
+    v.text_box("alert",if e.diagnostic_line == i+1 { "!" } else { "" },.Fixed(g.cell+2.0),.Hug,alert)
+    v.text_box("number",e.rows[i].number,.Fixed(g.gutter-g.cell*2.0-6.0),.Hug,muted)
+    v.text_box("fold",if e.rows[i].folded { "+" } else if e.fold_end(i) > i+1 { "-" } else { "" },.Fixed(g.cell+4.0),.Hug,muted)
+    let stack = v.open_stack("code",ui.Box { w: .Fill,h: .Fill })
+    let start = e.rows[i].start
+    let end = start+e.rows[i].raw.len
+    let (a,b) = if e.composing() { (std.num.min<u64>(e.clause.anchor,e.clause.caret),std.num.max<u64>(e.clause.anchor,e.clause.caret)) } else { e.limits() }
+    if a < b && a <= end && b > start {
+        let fill = v.style(ui.Style { bg: .Some(p.text_selection()) })
+        editor_mark(mut v,"selection",g,e.column(i,a),e.column(i,b)+(if b > end { 1u64 } else { 0u64 }),fill)
+    }
+    let runs = v.open_row("runs",ui.Box { w: .Fill,h: .Fill,align: .Center })
+    let col = 0u64
+    let off = 0u64
+    let token = 0u64
+    let count = e.rows[i].tokens.spans.len()
+    let expanded = e.rows[i].expanded
+    let raw = e.rows[i].raw
+    let byte = 0u64
+    while byte < raw.len && col < g.left+g.columns {
+        while token < count && e.rows[i].tokens.spans[token].end <= byte { token += 1 }
+        let stop = raw.len
+        let kind = CodeKind.Plain
+        if token < count {
+            let span = e.rows[i].tokens.spans[token]
+            if span.start > byte { stop = span.start } else { stop = span.end; kind = span.kind }
+        }
+        let from = off
+        let x = col
+        while byte < stop && col < g.left+g.columns {
+            let cells = if raw.byte(byte) == 9 { e.tab-col%e.tab } else { 1u64 }
+            for _ in 0..cells {
+                if col >= g.left+g.columns { break }
+                off = expanded.next_grapheme(off)
+                col += 1
+                if col <= g.left { from = off; x = col }
+            }
+            byte = raw.next_grapheme(byte)
+        }
+        if off > from {
+            let run = v.open_row_ix(byte,ui.Box { w: .Fixed((col-x).to_f32()*g.cell),h: .Fill,align: .Center })
+            let style = type_style(mut v,size,ui.FACE_MONO,code_ink(kind,p))
+            v.text_box("run",expanded[from..off],.Fill,.Hug,style)
+            v.end(move run)
+        }
+    }
+    v.end(move runs)
+    let bar = v.style(ui.Style { bg: .Some(ink(p.focus)) })
+    if e.composing() {
+        let (lo,_) = e.limits()
+        let line = v.open_col("ime",ui.Box { w: .Fill,h: .Fill,justify: .End })
+        let strip = v.open_row("underline",ui.Box { w: .Fill,h: .Fixed(2.0) })
+        editor_mark(mut v,"mark",g,e.column(i,lo),e.column(i,lo+e.marked.len),bar)
+        v.end(move strip)
+        v.end(move line)
+    }
+    if current && focused && (!e.composing() || a == b) {
+        text_mark(mut v,"caret",(e.column(i,e.head())-g.left).to_f32()*g.cell,1.5,bar)
+    }
+    v.end(move stack)
+    v.end(move row)
+}
+
+/// One focus stop. Keep source order left-to-right in mirrored shells.
+pub fn Editor.render<Msg>(e: Editor, mut v: ui.View<Msg>, key: str, label: str, width: f32, p: Palette, send: |EditorEvent| -> Msg) {
+    let id = v.scope_id().child(key)
+    let g = e.geometry(mut v,width,p)
+    let style = direction_style(mut v,.LeftToRight,ui.Style { focus_for: id,clip_children: true,..card_surface(p,.Some(ink(p.border))) })
+    let node = v.decl.len().to_u32()
+    let body = v.open_col(key,ui.Box { w: .Fixed(width),h: .Fixed(g.height*e.page.to_f32()),style })
+    let at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items,label)
+    if e.diagnostic_line > 0 {
+        std.buf.push_str(mut v.decl.bytes.items,", ")
+        std.buf.push_str(mut v.decl.bytes.items,e.diagnostic_text)
+    }
+    let current = e.line()-1
+    let flags = if e.locked { ui.READ_ONLY } else { 0u8 }
+    std.buf.push_str(mut v.decl.bytes.items,", line ")
+    std.buf.push_str(mut v.decl.bytes.items,e.rows[current].number)
+    if e.rows[current].folded { std.buf.push_str(mut v.decl.bytes.items,", folded") }
+    else if e.fold_end(current) > current+1 { flags = flags | ui.EXPANDED }
+    let value_at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items,e.value())
+    v.decl.marks.push(ui.engine.Mark { node,multiline_field: true,field_label: .Some((at,value_at-at)),
+        flags,value_at,value_len: e.doc.len().to_u32() })
+    editor_state(mut v,ui.Id.none(),false,false,true)
+    let top = e.top
+    let dragging = e.dragging
+    let leave = e.leaving || e.composing()
+    let lines = v.open_col("lines",ui.Box { w: .Fill,h: .Fill })
+    v.decorative()
+    for j in top..std.num.min<u64>(top+e.page,e.visible.len()) {
+        e.draw_row(mut v,e.visible[j],g,p,e.active)
+    }
+    v.end(move lines)
+    v.end(move body)
+    v.on_input(|move ev| match ev.kind {
+        .Down { button: .Left,.. } | .Move => {
+            let drag = ev.kind is .Move
+            if drag && !dragging { .Pass } else {
+                let column = g.left+(std.num.max<f32>(0.0,ev.x-g.gutter)/g.cell+0.5).to_u64()
+                let slot = top+(std.num.max<f32>(0.0,ev.y)/g.height).to_u64()
+                .Send(send(.Hit { slot,column,gutter: ev.x < g.gutter,extend: ev.mods.shift,drag }))
+            }
+        }
+        .Up { button: .Left } | .Cancel => if dragging { .Send(send(.Release)) } else { .Pass }
+        .Wheel { dy,.. } => .Send(send(.Wheel(dy)))
+        .Focus => .Send(send(.Focus(true)))
+        .Blur => .Send(send(.Focus(false)))
+        .Key { key: k,.. } => if leave && k is .Tab { .Pass } else { .Send(send(.Key(k,ev.mods))) }
+        _ => .Pass
+    })
+}
+
+/// After step and before encode, anchor the platform candidate window to
+/// the actual rendered caret. Losing focus cancels the provisional value.
+pub fn Editor.settle<Msg>(mut e: Editor, mut scene: ui.Scene<Msg>, id: ui.Id) -> bool {
+    let active = scene.focused() == id
+    let changed = active != e.active
+    e.active = active
+    if changed { scene.invalidate() }
+    if !active {
+        e.leaving = false
+        if e.composing() {
+            e.unmark()
+            scene.slab.shown.cancel_ime = true
+            scene.invalidate()
+            return true
+        }
+        return changed
+    }
+    let code = id.child("lines").child("line").index(e.line()-1).child("code")
+    let cursor = ui.ImeCursor.inactive()
+    if !e.locked && scene.rect_of(code) is .Some(r) {
+        let caret = scene.rect_of(code.child("caret").child("fill")) ?? r
+        cursor = ui.ImeCursor.at(caret,0u32,0u32)
+    }
+    if cursor == scene.slab.shown.ime_cursor { return changed }
+    scene.slab.shown.ime_cursor = cursor
+    true
+}

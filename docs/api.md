@@ -1064,7 +1064,7 @@ In the application update, hit-test `input.point` in logical window coordinates,
 | `.Wheel(id,dy)`, `.Middle(id)` | Handle independent source actions. Blood supports one pointer capture, so a second button can cancel a held gesture. |
 | `.Cancel` | Clear any pending move without applying it. |
 
-See the [board](../examples/drag/board.blood) for circular and rectangular hit tests, group selection and hover. Keyboard routing, assistive actions and OS transfers remain separate work.
+See the [board](../examples/drag/board.blood) for circular and rectangular hit tests, group selection and hover. To move items between lists by pointer or keyboard, use [`ItemTransfer`](components/item-transfer.md). Files from other applications cannot be dropped on a Blood 0.0.25 window.
 
 ## Focus trap
 
@@ -1348,6 +1348,12 @@ let _ = s.palette.open(mut s.root,mut cmds,commands,opener,order)
 
 Focus stays in the field, so a polite live region says the highlighted command, its shortcut and its position. Each command is also a named button with its state. Blood 0.0.25 cannot link a field to its highlighted option.
 
+Do not call `v.describe` with text on a `v.field`. Blood 0.0.25 then uses that text's length for the selection, and typing over a longer value leaves its end behind.
+
+The highlight moves while focus stays in the field, and Orca does not repeat a note that changes there. Announce `s.palette.announcement(commands,spec,words)` as a [live announcement](#live-announcements) as well. It is empty when the palette is closed.
+
+For results that arrive later, or commands that open further pages, use [`CommandPages`](components/command-pages.md).
+
 ## Overlay examples
 
 The [session example](../examples/gallery/examples.blood) combines a live chart, switch rows and a separate source form. The application owns the draft and the saved settings. An invalid draft disables Apply. Escape cancels. Both closing paths return focus to the source button. Disabling both inputs leaves the controls available and explains how to start. A running demo locks its inputs and source until stopped. Changing pages or resetting invalidates the timer generation.
@@ -1411,6 +1417,13 @@ Call `cursor.apply(event, column_count, cell_count, visible_rows)` on each event
 ### Keep focus in view
 
 Blood 0.0.25 does not scroll to a control that gains focus, and Tab skips a control that is fully out of sight. Call `reveal_focus(scene, viewport)` when `Scene.focused` changes. It scrolls the focused control into view and leaves part of the next one showing. A press with the pointer does not scroll.
+
+## Desktop building blocks
+
+- [`DockLayout`](components/dock.md) arranges panels in tabs and splits that people can move, and saves the layout.
+- [`Editor`](components/editor.md) edits code with highlighting, folding, search and undo.
+- [`TextView`](components/text-view.md) shows Markdown or HTML that people can select and copy.
+- [`TitleBar`](components/title-bar.md) draws a title and window buttons. Blood 0.0.25 cannot act on them yet, so keep the system title bar.
 
 ## Calendar
 

@@ -1,0 +1,90 @@
+namespace gallery
+
+pub enum CommandPagesDemoEvent { Open, Send(plasma.CommandPageEvent) }
+
+priv fn command_pages_sample() -> plasma.CommandPages { plasma.CommandPages.new(ui.key("shell"),"command-pages") }
+
+pub struct CommandPagesDemo {
+    palette: plasma.CommandPages = command_pages_sample()
+    note: str = "Nothing run yet"
+    priv failed: bool = false
+}
+
+pub fn CommandPagesDemo.new() -> CommandPagesDemo { CommandPagesDemo {} }
+
+pub fn command_pages_opener(parent: ui.Id) -> ui.Id { parent.child("actions").child("open") }
+
+priv fn command_pages_rows(page: u64) -> Vec<plasma.CommandResult> {
+    if page == 2 {
+        return [plasma.CommandResult { id: 4,label: "Speakers" },
+            plasma.CommandResult { id: 5,label: "Headset",disabled: true },
+            plasma.CommandResult { id: 6,label: "Headphones" }]
+    }
+    [plasma.CommandResult { id: 1,label: "Mute audio" },
+        plasma.CommandResult { id: 2,label: "Audio output",child: .Some(plasma.CommandPage {
+            id: 2,title: "Output",prompt: "Find a device",empty: "No devices" }) },
+        plasma.CommandResult { id: 3,label: "Start recording" }]
+}
+
+pub fn CommandPagesDemo.wakeup(d: CommandPagesDemo) -> ui.Wakeup { d.palette.wakeup() }
+
+pub fn CommandPagesDemo.advance(mut d: CommandPagesDemo, now: u64) -> bool {
+    match move d.palette.advance(now) {
+        .Search(ticket,page,text) => {
+            let q = std.text.lower(text.trim())
+            if q == "fail" && !d.failed { d.failed = true; return d.palette.fail(ticket) }
+            d.failed = false
+            let rows: Vec<plasma.CommandResult> = []
+            for item in command_pages_rows(page) {
+                if q.len == 0 || q == "fail" || std.text.contains(std.text.lower(item.label),q) { rows.push(item.clone()) }
+            }
+            return d.palette.resolve(ticket,move rows)
+        }
+        _ => false
+    }
+}
+
+pub fn CommandPagesDemo.handle<Msg>(mut d: CommandPagesDemo, parent: ui.Id, mut root: plasma.RootView,
+    mut cmds: ui.Cmds<Msg>, move event: CommandPagesDemoEvent, now: u64) {
+    let opener = command_pages_opener(parent)
+    let order = [plasma.FocusTarget { id: opener }]
+    match move event {
+        .Open => {
+            let _ = d.palette.open(mut root,mut cmds,plasma.CommandPage { id: 1,title: "Commands" },opener,order,now)
+        }
+        .Send(e) => if move d.palette.handle(mut root,mut cmds,move e,order,now) is .Run(page,id) {
+            for item in command_pages_rows(page) { if item.id == id { d.note = item.label.clone() } }
+        }
+    }
+    let _ = d.advance(now)
+}
+
+pub fn CommandPagesDemo.draw<Msg>(d: CommandPagesDemo, mut v: ui.View<Msg>, width: f32, p: plasma.Palette,
+    send: fn(move CommandPagesDemoEvent) -> Msg) {
+    let box = v.open_col("actions",ui.Box { w: .Fixed(width),gap: 10.0,pad: ui.Insets.all(6.0) })
+    plasma.button(mut v,"open","Search commands",.Normal,p,send(.Open))
+    plasma.typography(mut v,"hint","Choose Audio output to find a device.",.Body,p)
+    plasma.typography(mut v,"retry","Type fail to try Retry.",.Caption,p)
+    plasma.rule(mut v,"divider",p)
+    plasma.typography(mut v,"last","Last command",.Caption,p)
+    plasma.typography(mut v,"note",d.note,.Body,p)
+    v.end(move box)
+}
+
+pub fn CommandPagesDemo.layer<Msg>(d: CommandPagesDemo, mut v: ui.View<Msg>, root: plasma.RootView,
+    p: plasma.Palette, send: fn(move CommandPagesDemoEvent) -> Msg) {
+    let _ = d.palette.render(mut v,root,p,{ move e => send(.Send(move e)) })
+}
+
+pub fn CommandPagesDemo.settle<Msg>(mut d: CommandPagesDemo, root: plasma.RootView,
+    mut scene: ui.Scene<Msg>) -> Option<CommandPagesDemoEvent> {
+    if move d.palette.settle(root,mut scene) is .Some(e) { return .Some(.Send(move e)) }
+    .None
+}
+
+pub fn CommandPagesDemo.host<Msg>(mut d: CommandPagesDemo, root: plasma.RootView, scene: ui.Scene<Msg>,
+    ev: ui.engine.HostEvent) -> (bool,Option<CommandPagesDemoEvent>) {
+    let (taken,event) = d.palette.host(root,scene,ev)
+    if move event is .Some(e) { return (taken,.Some(.Send(move e))) }
+    (taken,.None)
+}

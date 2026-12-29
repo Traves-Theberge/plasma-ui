@@ -1,0 +1,245 @@
+namespace gallery.tests
+
+@derive(Copy)
+enum DockMsg { Demo(gallery.DockDemoEvent) }
+
+struct DockFixture {
+    demo: gallery.DockDemo = gallery.DockDemo {}
+    theme: plasma.Theme = plasma.Theme {}
+    rtl: bool = false
+    width: f32 = 600.0
+}
+
+priv fn dock_send(e: gallery.DockDemoEvent) -> DockMsg { .Demo(e) }
+
+priv fn dock_draw(s: DockFixture, mut v: ui.View<DockMsg>) {
+    let style = plasma.direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+    let host = v.open_col("host",ui.Box { w: .Fill,style })
+    s.demo.draw(mut v,s.width,s.theme.palette(),dock_send)
+    v.end(move host)
+}
+
+priv fn dock_on(mut s: DockFixture, move msg: DockMsg, move cmds: ui.Cmds<DockMsg>) -> ui.Cmds<DockMsg> {
+    match move msg { .Demo(e) => s.demo.handle(e,ui.key("host"),mut cmds) }
+    move cmds
+}
+
+priv fn dock_step(mut w: ui.Scene<DockMsg>, s: DockFixture) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},dock_draw)
+}
+
+priv fn dock_input(mut w: ui.Scene<DockMsg>, mut s: DockFixture, ev: ui.Input) {
+    w.input_with(mut s,ev,dock_draw,dock_on)
+    dock_step(mut w,s)
+}
+
+priv fn dock_press(mut w: ui.Scene<DockMsg>, mut s: DockFixture, id: ui.Id, keyboard: bool) {
+    if keyboard {
+        dock_input(mut w,mut s,.Focus(id))
+        dock_input(mut w,mut s,.Key { key: .Enter })
+    } else {
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && r.h > 0.0
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        dock_input(mut w,mut s,.Move { x,y })
+        dock_input(mut w,mut s,.Down { x,y })
+        dock_input(mut w,mut s,.Up { x,y })
+    }
+}
+
+priv fn dock_root() -> ui.Id { ui.key("host").child("dock") }
+
+test "dock validates inventory and restores only complete bounded trees" {
+    let demo = gallery.DockDemo {}
+    let base = demo.layout.save()
+    let huge = "D1,"
+    for _ in 0..260u64 { huge.push("0") }
+    for bad in ["","D2,0,1,1,1,1,","D1,0,1,9,1,1,","D1,0,2,1,1,1,1,","D1,0,5,1,1,2,3,4,5,1,",
+        "D1,0,1,1,1,1,x","D1,0,1,1,1,1","D1,1,100,0,1,1,1,0,1,2,2,2,","D1,0,1,1,18446744073709551616,1,",
+        "D1,1,40,0,0,0,0,1,2,2,2,","D1,0,2,9,9,9,9,",huge.clone()] {
+        assert demo.layout.restore(bad).save() == base
+    }
+    let restored = demo.layout.restore("D1,2,40,0,1,9,9,0,1,3,3,9,")
+    assert restored.group_of(9) == 0 && restored.group_of(3) == restored.root_index()
+    assert restored.group_of(2) == restored.root_index() && restored.group_of(1) == 0
+    let bad = plasma.DockLayout.new([plasma.DockPanel { id: 4,title: "A" },plasma.DockPanel { id: 4,title: "B" }])
+    assert bad.group_of(4) == 0
+}
+
+test "dock edits preserve IDs, collapse siblings and round trip all split directions" {
+    for side in [plasma.DockSite.Leading,.Trailing,.Above,.Below] {
+        let d = plasma.DockLayout.new([plasma.DockPanel { id: 1,title: "A",required: true },
+            plasma.DockPanel { id: 2,title: "B",locked: true },plasma.DockPanel { id: 3,title: "C" },
+            plasma.DockPanel { id: std.u64.MAX,title: "D" }])
+        assert !d.close(2) && !d.place(2,1,side)
+        assert d.place(1,1,side) && d.place(3,1,side) && d.place(std.u64.MAX,1,side)
+        assert d.resize(d.root_index(),33)
+        let text = d.save()
+        assert d.restore(text).save() == text
+        assert d.place(3,1,.Tab(0)) && !d.place(3,1,.Tab(2))
+        assert d.close(1) && d.restore(d.save()).group_of(1) != 0
+        assert d.reopen(1) && !d.reopen(1)
+        assert d.close(std.u64.MAX) && d.root_index() == 1
+    }
+    let d = plasma.DockLayout.new([plasma.DockPanel { id: 7,title: "A" }])
+    assert d.close(7) && d.selected(d.root_index()) == 0 && d.reopen(7)
+}
+
+test "dock buttons expose selection, locks, destinations and return focus" {
+    for keyboard in [false,true] {
+        let s = DockFixture { rtl: keyboard }
+        let w = ui.Scene.new<DockMsg>(600.0,400.0)
+        dock_step(mut w,s)
+        let root = dock_root()
+        let mix = plasma.dock_tab(root,1,1)
+        let mic = plasma.dock_tab(root,1,2)
+        let pick = plasma.dock_control(root,1,"move")
+        let close = plasma.dock_control(root,1,"close")
+        assert w.a11y.node(mix) is .Some(n) && n.role is .Button && (n.flags & ui.SELECTED) != 0
+        assert w.a11y.speak(pick) == "Move Mix, button"
+        assert w.a11y.speak(close) == "Close Mix, button"
+        dock_press(mut w,mut s,mic,keyboard)
+        assert s.demo.layout.selected(1) == 2
+        for id in [pick,close] {
+            assert w.a11y.node(id) is .Some(n) && (n.flags & ui.DISABLED) != 0
+            dock_press(mut w,mut s,id,keyboard)
+            assert s.demo.layout.selected(1) == 2 && s.demo.edit.detail == ""
+        }
+        dock_press(mut w,mut s,mix,keyboard)
+        dock_press(mut w,mut s,pick,keyboard)
+        dock_input(mut w,mut s,.Key { key: .Down })
+        assert std.text.contains(w.a11y.speak(pick),"tab 2")
+        dock_input(mut w,mut s,.Key { key: .Escape })
+        assert w.focused() == pick && s.demo.edit.detail == ""
+        dock_press(mut w,mut s,pick,keyboard)
+        dock_input(mut w,mut s,.Key { key: if keyboard { .Left } else { .Right } })
+        dock_input(mut w,mut s,.Key { key: .Enter })
+        assert w.focused() == mix && std.text.contains(s.demo.layout.save(),"0,2,1,2,1,")
+        dock_press(mut w,mut s,close,keyboard)
+        assert w.focused() == mic && s.demo.layout.group_of(1) == 0
+        dock_press(mut w,mut s,ui.key("host").child("dock-open"),keyboard)
+        assert s.demo.layout.group_of(1) == 1 && w.focused() == mix
+    }
+}
+
+test "dock drag previews, cancels outside, rejects stale drops and splits at edges" {
+    for attempt in 0..6u64 {
+        let s = DockFixture { rtl: attempt == 5 }
+        let w = ui.Scene.new<DockMsg>(600.0,400.0)
+        dock_step(mut w,s)
+        let root = dock_root()
+        let id = plasma.dock_tab(root,1,1)
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        let end = if attempt == 4 { 210.0f32 } else if attempt == 5 { 140.0f32 } else { 450.0f32 }
+        let bottom = if attempt == 4 { y } else if attempt == 5 { 310.0f32 } else { 150.0f32 }
+        dock_input(mut w,mut s,.Move { x,y })
+        dock_input(mut w,mut s,.Down { x,y })
+        dock_input(mut w,mut s,.Move { x: end,y: bottom })
+        assert s.demo.edit.detail.len > 0
+        if attempt == 0 { dock_input(mut w,mut s,.Key { key: .Escape }) }
+        if attempt == 1 { let _ = s.demo.layout.activate(2); w.invalidate(); dock_step(mut w,s) }
+        dock_input(mut w,mut s,.Up { x: if attempt == 2 { 610.0 } else { end },y: bottom })
+        assert s.demo.edit.detail == ""
+        let g = s.demo.layout.group_of(1)
+        if attempt < 3 { assert g == 1 }
+        if attempt == 3 { assert g == s.demo.layout.group_of(3) }
+        if attempt == 4 { assert std.text.contains(s.demo.layout.save(),"0,2,1,2,1,") }
+        if attempt == 5 { assert g != 1 && g != s.demo.layout.group_of(3) }
+    }
+}
+
+test "dock split handles resize by arrows and pointer" {
+    for column in [false,true] {
+        let s = DockFixture {}
+        if column { assert s.demo.layout.place(3,1,.Below) }
+        let w = ui.Scene.new<DockMsg>(600.0,400.0)
+        dock_step(mut w,s)
+        let handle = plasma.dock_handle(dock_root(),s.demo.layout.root_index())
+        assert std.text.contains(w.a11y.speak(handle),"Resize after Mix")
+        dock_input(mut w,mut s,.Focus(handle))
+        dock_input(mut w,mut s,.Key { key: if column { .Down } else { .Right } })
+        assert std.text.contains(s.demo.layout.save(),",52,")
+        let r = w.rect_of(handle) ?? ui.Rect.zero()
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        dock_input(mut w,mut s,.Move { x,y })
+        dock_input(mut w,mut s,.Down { x,y })
+        dock_input(mut w,mut s,.Move { x: x-10.0,y: y-10.0 })
+        dock_input(mut w,mut s,.Up { x: x-10.0,y: y-10.0 })
+        assert !std.text.contains(s.demo.layout.save(),",52,")
+    }
+}
+
+test "dock compact switch fits both directions and all themes" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for rtl in [false,true] {
+                let s = DockFixture { width: 270.0,rtl,theme: plasma.Theme { mode,density } }
+                let w = ui.Scene.new<DockMsg>(270.0,400.0)
+                dock_step(mut w,s)
+                for _ in 0..2u64 {
+                    let g = s.demo.layout.current_group()
+                    for id in w.slab.v.decl.id {
+                        let r = w.rect_of(id) ?? ui.Rect.zero()
+                        assert r.x >= 0.0 && r.right() <= 270.0 && r.y >= 0.0 && r.bottom() <= 400.0
+                    }
+                    dock_press(mut w,mut s,plasma.dock_control(dock_root(),g,"next"),rtl)
+                    assert g != s.demo.layout.current_group()
+                }
+            }
+        }
+    }
+}
+
+test "dock warm redraws allocate nothing" {
+    for width in [270.0f32,600.0f32] {
+        let s = DockFixture { width }
+        let w = ui.Scene.new<DockMsg>(width,400.0)
+        for _ in 0..10u64 { w.invalidate(); dock_step(mut w,s) }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 { w.invalidate(); dock_step(mut w,s) }
+        assert std.perf.heap_allocs() == before
+    }
+}
+
+test "dock keyboard chooses another group and all four edges with a visible preview" {
+    for step in 2u64..7u64 {
+        let s = DockFixture {}
+        let w = ui.Scene.new<DockMsg>(600.0,400.0)
+        dock_step(mut w,s)
+        let root = dock_root()
+        dock_press(mut w,mut s,plasma.dock_control(root,1,"move"),true)
+        for _ in 0..step { dock_input(mut w,mut s,.Key { key: .Down }) }
+        let marker = w.rect_of(root.child("preview").child("line")) ?? ui.Rect.zero()
+        assert marker.w > 0.0 && marker.h > 0.0
+        if step == 6 { assert s.demo.edit.detail == "Cues, tab 1" }
+        dock_input(mut w,mut s,.Key { key: .Enter })
+        let g = s.demo.layout.group_of(1)
+        assert g != 1 && w.focused() == plasma.dock_tab(root,g,1)
+        assert (g == s.demo.layout.group_of(3)) == (step == 6)
+        assert w.rect_of(root.child("preview")) is .None
+    }
+}
+
+test "dock minimum pane sizes constrain restored splits and stale keyboard moves cancel" {
+    let s = DockFixture {}
+    let w = ui.Scene.new<DockMsg>(600.0,400.0)
+    assert s.demo.layout.resize(s.demo.layout.root_index(),1)
+    dock_step(mut w,s)
+    let root = dock_root()
+    let r = w.rect_of(root.child("slot").index(1).child("pane")) ?? ui.Rect.zero()
+    assert r.w >= 224.0
+    dock_press(mut w,mut s,plasma.dock_control(root,1,"move"),true)
+    dock_input(mut w,mut s,.Key { key: .Down })
+    assert s.demo.layout.activate(3)
+    w.invalidate()
+    dock_step(mut w,s)
+    let before = s.demo.layout.save()
+    dock_input(mut w,mut s,.Key { key: .Enter })
+    assert s.demo.layout.save() == before && s.demo.edit.detail == ""
+    s.demo.unmount()
+}

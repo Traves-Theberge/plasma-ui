@@ -60,6 +60,18 @@ def speak(h, p):
         assert 'reading list' in say('row')
         assert 'open' in say('context', 'Shift+F10')
         assert 'reading list' in say('close context', 'Escape')
+        p.click('Keyboard navigation')
+        p.click('Command palette', TOGGLE)
+        opener = 'Search commands   Ctrl K'
+        assert Atspi.Component.grab_focus(p.at(opener))
+        say('palette button')
+        words = say('palette', 'Return')
+        assert 'commands' in words and 'new note' in words, words
+        words = say('palette next', 'Down')
+        assert 'open recent' in words and '2 of 15' in words, words
+        words = say('palette disabled', 'Down', 'Down', 'Down')
+        assert 'zoom in' in words, words
+        assert 'zoom in' in say('palette run', 'Return')
     finally:
         voice.log.close()
 
